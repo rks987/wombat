@@ -7,8 +7,8 @@ by great programming languages of the past.
  effectively a memory address. In honour of Algol68 we sometimes use backward
  words for closing brackets (do-od, if-fi).
 - In Python everything is a class. Wombat Structures are the nearest thing to
- classes, and every Type is a Structure. In honour of Python we use double
- dunder identiers for significant characteristics.
+ classes, and every Type is a Structure, or is defined by a unique specification
+ structure.
 - In Simula67 a class is formed by an interrupted bit of code that is left with
  its innards accessible. Structures work the same. In wombat there is a 1-1
  correspondence between Types and the constraints imposed by an expression.
@@ -52,7 +52,7 @@ and `else` are called "suboperators").
 
 == Types and Structures
 
-A structure has the form `< parent : expression >`. The value of the expression is ignored,
+A structure has the form `< optional-parent : expression >`. The value of the expression is ignored,
 and we can end the expression with a semicolon to indicate that there is no useful
 value produced. We can define basic mathematical structures:
 ```
@@ -68,8 +68,8 @@ then we can access its `op` property as `S.op`.
 A value of type `Semigroup` has an `assoc` property value. But since it is a
 `Prop` type it has in this case one value, and hence takes up 0 bits. It just
 constrains the other properties. There is information in `assoc`'s type. and that can be
-accessed, but it will vary as to how much of that needs to carried around at 
-run time.
+accessed, but it will vary as to how much of a `Prop`s (or other `Type`s) data
+needs to carried around at run time.
 
 We can constrain things more explicitly.
 ```

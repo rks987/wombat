@@ -1,0 +1,4 @@
+We will use identifiers beginning with $ for builtin. This instead 
+of double dunder.
+
+Input and output of closures are $in and $out, but $ is allowed for $in.

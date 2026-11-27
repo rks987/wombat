@@ -1,7 +1,11 @@
 
 Creating types
 
-Structure types are automatically created s needed.
+Structure types are automatically created as needed. The property of the type 
+is .ids which is a set of name-value pairs giving the types of the
+exposed identifiers. The .$restriction property has any additional
+restrictions -- restrictions at the individual ids are in their type.
+
 
 Other types are defined by structure type that is unique, in the sense that if 
 you have two values of that structure type then there is an isomorphism
@@ -28,11 +32,18 @@ NewType = < :
                    Q(ns1.zero,ns2.zero) And% 
         ∀%{Q(N1`a*N2`b)=>>Prop: Q(a,b) Implies%% Q(ns1.succ(a),ns2.succ(b))}
       };
-    `R = {N1`x*N2`y=>>Prop:∀%{Qok`qok=>>Prop:qok(x,y)}};
-    `f:N1=>>N2;
-    # `` indicates free variable. These can be reused.
-    f ``x = (@ ∃!% {`y:N2=>>Prop: R(x,y)}).pickIt; # a constraint on f
-    `Pex ``x = ∃% {`y:N2=>>Prop: R(x,y)} # a Prop type
+    `Rtype = {N1`x*N2`y=>>Prop:∀%{Qok`qok=>>Prop:qok(x,y)}};
+    `AssumeR = <:
+        `R:Rtype;
+        `f:N1=>>N2; # will be defined by R
+        # `` indicates free variable. These can be reused.
+        f ``x = (@ ∃!% {`y:N2=>>Prop: R(x,y)}).pickIt; # a constraint on f
+        `Pex ``x = ∃% {`y:N2=>>Prop: R(x,y)}; # a Prop type
+        ∀%{Qok`qok=>>Prop: 
+            `qr = Qok.restriction(qok); #witness
+            qr.left = qok(ns1.zero,ns2.zero) }
+        : Rtype(ns1.zero,ns2.zero);
+        Qok.restriction (ns1.zero,ns2.zero)
     R(Ns1.zero,ns2.zero) = ∀%{Qok`qok=>>Prop:qok(ns1.zero,ns2.zero)};
     Qok.restriction (ns1.zero,ns2.zero) implies% 
     ns1.induct.at(Pex ns1.zero) = 
