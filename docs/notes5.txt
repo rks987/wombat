@@ -12,11 +12,10 @@ you have two values of that structure type then there is an isomorphism
 between them:
 
 NewType = < :
-    `Spec : StructureType;
+    `Spec : Type(`Equvalence(`Impl))=>>StructureType; # from
     `Unique : Spec`s1*Spec`s=>>Isomorphism%(s1,s2)'
 >;
-`NatSpec = < : 
-    `Nat:Type
+`NatSpec ``Nat:Type = < : 
     `zero:Nat;
     `succ:Nat<=>>Nat; # TEmbed, backwards fails for zero.
     `succNotZero:∀%{Nat`n=>>Prop: Neq%(Nat)(succ n,zero)};
