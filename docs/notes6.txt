@@ -1,4 +1,15 @@
-We will use identifiers beginning with $ for builtin. This instead 
+1. We will use identifiers beginning with $ for builtin. This instead 
 of double dunder.
 
 Input and output of closures are $in and $out, but $ is allowed for $in.
+
+2. Quotient types
+
+quotients are common in math. However quotients don't preserve properties
+(e.g a group with a quotient loses algebraic structure).
+
+`QuotientType: (Type`T*Equivalence(T))<=>>Type;
+
+has values being Set(T) with T values in a given set being all equivalent
+to each other, and not equvalent to any other values. 
+This can be used as the implementation type of a NewType. 

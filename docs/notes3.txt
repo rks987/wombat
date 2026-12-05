@@ -1,20 +1,17 @@
 1. The meaning of decorated types
-In a closure, the input is unified with $ and the output with `$. 
+In a closure, the input is unified with $in=$ and the output with $out. 
 We have the alternative of decorating the types in the closure
 header. Consider {X`x=>Y*Z`z: ...}. The decoration means:
 (a) apply the decorations as constraints, so Z`z, equivalently `z:Z.
 (b) change decorated type to be constrained to that value and
-    constrain `$ to that type: `$:Y*(Z//{:$=%z}).
+    constrain $out to that type: `$:Y*(Z//{:$=%z}).
 (c) Since sets convert to types, and lists convert to sets, we
     could have written our closure as {X`x=>Y*[`z:Z]: ...}.
 
-2. Behaviours, properties and compatibility
-There is a $builtin structure type BaseHow, eg
-  Monoid = Behaviour of Type by {Type`T: < <(__Base__=T):__BaseType__=Type> Op:T*T=>>T;...> }
-  Nat ConformsTo Monoid by < ++Base__=Nat; etc
+2. deleted
 
 3. Decideable Distinguishable
-A Prop expression has 0 or more subexpressions. It is is Decideable if
+A Prop expression has 0 or more subexpressions. It is Decideable if
 (a) Prop subexpressions are Decideable and in the following they are 
 converted; and (b) Given values for all the subexpressions (and converted
 values for Props) there is a total procedure which will return a value
@@ -22,12 +19,21 @@ of the Union of the Proposition with its negation. Note that it is a
 very small stepp from there to a Bool value.
 A type T is Distinguishable if Eq%(T) is Decideable.
 
+If a Prop expression, P, has a corresponding boolean expression then
+P.bool returns the Union of the Prop and its negation. I.e. a witness
+for one or the other. You can use it where a witness for the truth
+is required, and that expression will fail if it is the negation.
+
 4. A list of arbitrary procedures has type List(``X:Type=>``Y:Type). This converts
 to List(foreach X:,Y:Type do X=>Y od). The arg is a Set(Type) which converts
-to the Union of that Set in this context where a type is required.
+to the Union of that Set in this context where a type is required. ???
 
 5. If we have a value t, and we want it's type we can write
 (`T:Type)t, since a type returns itself as well as constraining
 its parameter. However this will commonly occur in a context
 requiring a type, in which case we can just write `T:t. If we
 don't want to create an identifier then use TypeOf(t).
+
+Note that types of values go down during execution, including 
+at compile time. So this type goes down, but since lower types
+have all properties of higher, this doesn't matter.

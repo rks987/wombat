@@ -15,3 +15,5 @@ Check that if more than one procedure gives an answer in a combine
 then the answers agree.
 ALSO: procedure with combine are a monoid with @(Empty=>Empty) as unit.
 
+...more...
+

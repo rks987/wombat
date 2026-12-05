@@ -95,7 +95,7 @@ the best arrow it can infer, and the output type must also be missing.
 If the input type is missing then `Any` is assumed. The input value can 
 be accessed as `$` and this is the 
 only way when the input type is omitted from the head of the closure.
-The output value can be accessed as ``` `$```. whose
+The output value can be accessed as ``` $out```, whose
 value will determine the closure's result.
 
 If the arrow in the closure head is `<=>>` then that implies that the 
@@ -126,7 +126,7 @@ Combining procedures is implicitly used in many ways in wombat when there
 are multiple ways to do things that need to be compatible. For example
 integers have there own addition, but also inherit addition from the
 rationals and we combine them and they agree when both succeed which is
-when the arguments are both integer. This, including the meaning of "agree",
+when the arguments are both integer. This (including the meaning of "agree")
 is an aspect of the type hierarchy described later.
 == Types
 A type has a defining collection of properties. It is either primitive, 
@@ -221,10 +221,13 @@ example becomes:
   `AddTo3 = <: `x:Nat; `y:Nat; `makes3: x+y =% 3;>;
 ```
 
-The parent structure type will be above in the type hierarchy. So we can 
-add new fields (which are properties) to those of the parent, or constrain existing ones.
+The parent structure type will be above in the type hierarchy if we  
+add new named values (which are properties) to those of the parent, or constrain existing ones. If we add new named fields that can have 2 or more possible
+values then that creates a new type that is neither abover or below the
+parent. Note that if a name is declared to have some `Prop` type then
+it is a property of the new type.
 
-Structure types are `Prop`s if all the fields are.
+Structure types are `Prop`s if all the fields are -- effectively "and".
 
 The fields in Structure types can depend on each other. This roughly 
 correspond to dependent pairs in languages that support dependent types.
@@ -243,7 +246,7 @@ some declarations that `X` `isa` `Y`, such as:
 ```
   Int isa Rational by {Int`n<=>>Rational: n/1}  # can run backwards
 ```
-This returns a value of the proposition type `Isa%(Int,Rational)`,
+This returns, and remembers, a value of the proposition type `Isa%(Int,Rational)`.
 
 The lower type converts when required to the higher and that will always 
 succeed. The higher type can be converted down to the lower when 
@@ -292,7 +295,7 @@ of many infinite things in this document.
 
 There is now a general rule for conversions within the hierarchy: When
 we need to convert an `X` to a `Y`, first convert the `X` value to
-`Intersection(X,Y)` (possibly failing), then convert from there to `Y`.
+`Intersection(X,Y)` (possibly failing), then convert from there to `Y`. This is actually part of an even more general rule that also covers `ConvertsTo`.
 
 We now need to define what are the values and properties of these types.
 === The definition of `UnionType`
@@ -331,10 +334,9 @@ the `Union` or `Intersection` is the empty set of types, $emptyset$.
 `Union(∅) = Empty`, the type with no values and all properties. It 
 is at the bottom of the hierarchy with links up to all types, though, 
 of course, it has no values to convert up, and all downward conversions 
-to it will fail. So for any property identified by a Behaviour and
-an atom identifier, `Empty` has that property in the form of a
-`combine` of all the values of that property in any type that conforms
-to that Behaviour. This constrains all instances of a particular
+to it will fail. So for any property of any type, `Empty` has 
+that property in the form of a
+`combine` of all the values of that property in any type. This constrains all instances of a particular
 Behaviour to be somewhat compatible. The properties we deal with
 most are procedures that map to operators, and these are combinable
 if their inputs have empty intersection.
@@ -359,6 +361,8 @@ is a lift of `isa` relations to `List`s that is implemented like this:
 Where the code constructs `ly` from `lx` and vice versa. But since 
 `Empty` is below all other types, this converts `[]` to an empty 
 list of any other type.
+=== Type equality
+
 === Subset types
 The next aspect of the type hierarchy is subset types, which are 
 similar to refinement types in some other languages. For type `T`, 
@@ -388,7 +392,7 @@ Two important subset types are:
 - A subset with no values is the type of a failed expression evaluation.
 == W3 Aspects, Part 2
 The `foreach` construct allows us to, effectively, execute an infinite 
-number of declaration operations. These can be `isa`, `conformsTo`, just 
+number of declaration operations. These can be `isa`, `convertsTo`, just 
 procedure declarations, or other constraints.
 
 When using a closure to define an embedding we need the code to work 
@@ -404,8 +408,8 @@ that will run backwards for input greater than 1:
     {Nat`n=>>Nat`fn:
       fn = n | ({Nat 0: 1} + {Nat(`m+1): n*factorial(m)});
       `f2n = fn | (
-        {: fn>1; {Nat`k*Nat`f=>Nat: if k==f then {:k} else {:f2n(k+1,(f/k)} fi }
-      +   # note f/k is Rational, converting to Nat and might fail
+        {: fn>1; {Nat`k*Nat`f=>Nat: if k==f then {:k} else {:f2n(k+1,(f/k)} }
+      +   # note f/k is Rational converting to Nat, and might fail
         {: fn<2; {Nat`k*Nat`f=>Nat: n} } # won't advance n's determination
       ); 
       n = f2n(2,fn);
@@ -419,15 +423,8 @@ value, then do the 1st line which will act as a check. One consequence
 of this is that the arms of an `if` are passed as procedures, because 
 otherwise they would both be evaluated.
 
-Attempts to run non-embeddings backwards which fail are ignored -- they don't directly cause 
-expression failure.
+Attempts to run non-embeddings backwards which fail are ignored -- they don't directly cause expression failure.
 == Conversions extended
-We've seen that if `X` `isa` `Y` then that generates automatic conversions
-between `X` and `Y`. This extends to a general conversion scheme between
-types in the hierarchy, where we convert the source to the `Intersection`
-of the source and destination, then convert up to the destination. This will
-fail iff that first down conversion fails. Of course it always fails for
-types that have an empty intersection.
 
 There is a second conversion mechanism: `ConvertsTo`. This normally applies
 between types that have an empty intersection. Examples in the standard library
@@ -446,6 +443,27 @@ We have the rule that `Isa%(X,Y)` `isa` `ConvertsTo%(X,Y)`, forgetting
 the reverse conversion property. Naturally `ConvertsTo%` is symmetric and
 transitive, forming a partial order.
 
+=== Universal Conversion Rule
+
+In wombat, the type provided and the type required are rarely a perfect match. Often
+this is for the trivial reason that the type provided has got restricted to a
+single value. But more significant mismatches are also common.
+
+The conversion database at any time consists of propositions, mostly universally
+quantified. These are various `Isa%(X,Y)` and `ConvertsTo%(X,Y)`. However every
+`Isa%` is also (converts to / implies) a `ConvertsTo%`.
+
+So suppose we have an expression (or value) of type `X` and we need one of type `Y`.
+There is a single general rule:
+
+    - Find the Set of all `A` such that `Isa%(A,X)` -- call this Set `IsaX`.
+    - Find the `Union` of all types `B` such that `ConvertsTo%(B,Y)` -- call 
+     this `ConvertsToY`.
+    - Call the `Intersection` of `IsaX` and `ConvertsToY`, `BelowXandY`.
+    - Convert `X` to `BelowXandY` (might fail in which case there is no conversion)
+    - Then convert up to `Y` which will succeed.
+
+
 The rule for conflict is that, if there are multiple conversions defined 
 between `X` and `Y`, then they have to agree, when more than one succeed.
 To be more exact: the procedures are combined (see the section on `case` and
@@ -460,7 +478,7 @@ These propositions types can be extended by adding new definitions, but
 new definitions have to be compatible with previous ones, and, particularly
 and commonly with the initial version automatically generated from the
 implementation of type `T`. Extending a definition like this is the same
-as when we define a procedure with multiple constraints, for example:
+as when we define a procedure with multiple constraintsas in:
 ```
   `not:Bool=>>Bool; not true = false; not false = true; ...
 ```
@@ -475,10 +493,10 @@ the other 2. They are:
 - A function that takes two values of the type and returns the value
  if they are equal, otherwise fails. This is the `=` operator, though
  this operator is more often used to make expressions equal than to check them.
-- A pair of procedures: one creates a witness for the `Eq%` `Prop` or fails,
- and the other creates a witness for the `Neq%` `Prop` or fails. One of
- these succeeds as they derive from a total procedure to the `Union` of
- the two `Prop`s.
+- A function that returns a value of the `Union` of the `Eq%` `Prop` and
+ the `Neq%` `Prop`. If you know which answer you'll get, you can convert
+ the result to that `Prop`. Or you can use the case construction to follow
+ both paths. 
 Simple data types and all primitive types are `Distinguishable`. The
 main exceptions are procedures (and types which include or are defined 
 in terms of procedures) and approximate numbers.

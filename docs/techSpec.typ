@@ -95,25 +95,50 @@ We will soon need equivalence and equality.
 `Equality:Type`T=>>Equivalence(T) = $builtin.Equality;
 `Eq%(``T:Type) = Equality(T).Rel% ;
 ```
+=== Quotient types
+
+quotients are common in math. However quotients don't preserve properties
+(e.g a group with a quotient loses algebraic structure).
+```
+`QuotientType: (Type`T*Equivalence(T))<=>>Type = $builtin.QuotientType;
+```
+has values being Set(T) with T values in a given set being all equivalent
+to each other, and not equvalent to any other values. 
+This can be used as the implementation type of a NewType.
 
 Types are defined by a structure that uniquely characterises it.
 Uniqueness means that if there are 2 implementations then there is 
 a one to one correspondence between them and exactly
 one way to create it.
 
-Here is the definition of the natural numbers:
+Structure types are automatically created as needed. The property of the type 
+is `.ids` which is a collection of name-value pairs giving the types of the
+exposed identifiers. The `.$restriction` property has any additional
+restrictions -- restrictions at the individual ids are in their type.
 
+Other types are defined by structure type that is unique, in the sense that if 
+you have two values of that structure type then there is an isomorphism
+between them:
 ```
-`Nat = NewType < : 
-      `Nat = __self__; # create a more natural convenient name
-      `zero:Nat;
-      `succ:Nat<=>>Nat; # TEmbed, backwards fails for zero.
-      `succNotZero:∀%{Nat`n=>>Prop: Neq%(Nat)(succ n,zero)};
-      `induct:∀%{(Nat=>>Prop)`p=>>Prop:
+NewTypeData = < :
+    `Spec : Type`Implementation =>> StructureType;
+    `Unique : Spec`s1*Spec`s2=>>Isomorphism%(s1,s2)'
+> = $builtin.NewTypeData;
+# note we use Nat for the implementation in the following structure -
+# we don't use any properties thereof.
+`NatSpec = Type`Implementation =>> < : 
+    `Nat=Implementation;
+    `zero:Nat;
+    `succ:Nat<=>>Nat; # TEmbed, backwards fails for zero.
+    `succNotZero:∀%{Nat`n=>>Prop: Neq%(Nat)(succ n,zero)};
+    `induct:∀%{(Nat=>>Prop)`p=>>Prop:
           (p(zero) And% ∀%{Nat`n=>>Prop: p(n) Implies% p(succ n)})
           Implies% ∀%{Nat`n=>>Prop: p(n)} };
-    >
+>;
+# $TBS returns a witness, like "sorry" in Lean.
+`Nat = NewType @< NewTypeData : Spec = NatSpec; Unique = $TBS>;
 ```
+
 We don't guarantee that the type exists in wombat's necessarily 
 computable world. It is permitted that only computable values of
 the type can be constructed in the implementations.
@@ -123,37 +148,29 @@ of the type are axioms. Primitive types, and functions returning
 primitive types, are identified by an atom name in the `$builtin`
 namespace.
 
-Alternatively a type has an implementation.
-An implementation uses the defining properties of the implementing
-type to construct an instance of the implemented type's spec.
-It also provides an equivalence relation on the implementing type
-which becomes the default equality for the implemented type.
-```
-`Rational = NewType < :
-        `Rational = __self__;
-        `numerator: Integer;
-        `denominator: Integer//{:$ >% 0};
-        `mutuallyPrime: Integer.gcd(numerator,denominator) =% 1;
-    >;
-Rational ImplementedBy (
-    `UnNormRat = < : `n:Integer; `d:Integer; `dNot0: d ≠% 0;>,
-    @< Equivalence(UnNormRat): # refl%, etc left for compiler to do
-        Rel% (``x,``y) = (x.n * y.d =% y.n * x.d);
-    >,
-    {UnNormRat`unr=>>Rational: @ < Rational :
-        numerator = unr.n / Integer.gcd(unr.n,unr.d);
-        denominator = unr.d / Integer.gcd(unr.n,unr.d);
-        > # we left mutuallyPrime for the compiler
-    }
-```
-```
-Nat implementedBy @< Nat.__specification__ : 
-                       Nat = List(Unit); zero = []:List(Unit); ...>
-```
-An implementation need only (and can only) implement the computable
-values of the type. For example if we define the `Real` type via
-convergent series of `Rational`s then perforce the infinite series of 
-rationals we can define arise from code and are computable.
+Alternatively, as we've seen, a type has an implementation.
+The easy way to define the Rationals is to start with a tuple
+of an integer and a Nat greater than 0, with GCD 1. But the
+alternative is to (a) start with all pairs of an integer and
+a Nat greater than 0, and then (b) define the equivalence relation
+by a/b = c/d if and only if a*d = b*c. To create the equivalence 
+relation structure we have to prove the laws. The properties of 
+the Rationals are the numerator and denominator, found by
+dividing the top and bottom by their GCD. So we have to prove
+that all elements in the same equivalence class have the same
+properties.
+
+We might then define the Reals as convergent sequences of Rationals,
+quotenting by the rule that two are equal if their difference
+converges to 0. The point to notice here is that the only way
+to make an infinite sequence of rationals is as a function from
+the natural numbers to the Rationals. But this means that the only
+values we can actually create are computable (and hence countable).
+However this doesn't stop us proving things about Reals because
+the type of functions from Nat to Real conceptualy extends beyond
+ones that can be represented in a finite block of code.
+
+For relevant wombat code, see Appendix C.
 
 === Equality
 Primitive types have computable equality and inequality. This is
@@ -167,8 +184,7 @@ types properties, that can confirm that 2 values are equal or not.
 However there can be a definition of the `Prop` type that declares
 what needs to be proved to establish equality or inequality.
 
-Other types inherit some equality from their implmentations which come
-with an equivalence relation that turns into the new type's equality. Every type
+Other types inherit some equality from their implmentations. Every type
 `T` has a function from pairs of `T` values to a `Prop` type `Eq%(T)(x,y)`,
 and another to `Neq%(T)(x,y)`. Suppose that `T` is the type of total functions
 from `X` to `Y`. Then we declare `Eq%(X=>>Y)(f,g)` to specify that
@@ -186,26 +202,4 @@ just a constraint. The rule is that constraints turn into declarations
 when not meeting contrary constraints. We have another constraint
 when `f` and `g` have the same implementation, and those constraints
 agree where both are defined.
-```
 
-
-
-
-
-`Nat:Type definedBy < Equality(Nat): # equality from implementing type
-       `zero:Nat;
-       `succ:Nat<=>>Nat; # TEmbed, backwards fails for zero.
-       `succNotZero:∀%{Nat`n=>>Prop:Neq%(Nat)(succ n,zero)};
-       `induct:∀%{(Nat=>>Prop)`p=>>Prop:
-           (p(zero) And% ∀%{Nat`n=>>Prop: p(n) Implies% p(succ n)})
-           Implies% ∀%{Nat`n=>>Prop: p(n)} };
-       `IsDistinguishable = 
-           <Distinguishable(Nat)=Decideable(Nat*Nat,Eq%(Nat)): 
-               decideBool (Nat``x*Nat``y) = (x,y) | (
-                   {:$=(zero,zero); Bool.true } +
-                   {:$:[(zero,succ _),(succ _,zero)]; Bool.false } +
-                   {:$=(succ`xx,succ`yy): decideBool(xx,yy)}
-               ); # other properties of Decideable get created
-           >
-    > ; creates a $DefinedBy%(Nat, <...>) proposition witness
-```
