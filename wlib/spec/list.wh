@@ -1,0 +1,147 @@
+%/include ../wombat.wh
+# wlib/spec/list.wh -- Predicative, rigid specification-only interface for List(X).
+#
+# List(X) is the initial algebra of F_X(L) = 1 + X * L (free monoid on X).
+# By initialAlgebraUniqueIso in wombat.spec.rigidity, ANY two implementations
+# (ConsList, ArrayList, RopeList, FingerTree) are UNIQUELY isomorphic.
+# Level-preserving under mugen: for X : Type↑ℓ, List(X) : Type↑ℓ.
+
+%^package wombat.spec.list
+%^import wombat.spec.rigidity
+%^import wombat.spec.nat
+
+`ListStep (``X:Type, ``L:Type) = DisjointUnion(.nil -> Unit, .cons -> X * L);
+
+`ListFunctor (``X:Type) : TypeEndofunctor = @< TypeEndofunctor :
+  mapOb = { Type`L =>> Type : ListStep(X, L) };
+  mapHom = { (``A =>> ``B)`f =>> (ListStep(X, A) =>> ListStep(X, B)) :
+    { ListStep(X, A)`s =>> ListStep(X, B) :
+      s | (
+        { : $ = ListStep(X, A).nil(unit) ; ListStep(X, B).nil(unit) }
+      + { : $ = ListStep(X, A).cons(`x, `a) ; ListStep(X, B).cons(x, f a) }
+      )
+    }
+  };
+  presId = $TBS;
+  presComp = $TBS;
+>;
+
+`ListSpec (``X:Type) = { Type`Impl =>> StructureType : < :
+  `List = Impl;
+  `nil : List;
+  `cons : X * List <=>> List;
+  `consNotNil : ∀%{ X`x * List`xs =>> Prop : Neq%(List)(cons(x, xs), nil) };
+
+  # Predicative universal property (initiality)
+  `foldUnique : ∀%{ Type`A * A`z * (X * A =>> A)`step =>> Prop :
+    ∃!%{ (List =>> A)`h =>> Prop :
+      (h(nil) =% z) And%
+      ∀%{ X`x * List`xs =>> Prop : h(cons(x, xs)) =% step(x, h xs) }
+    }
+  };
+
+  `induct : ∀%{ (List =>> Prop)`p =>> Prop :
+    (p(nil) And% ∀%{ X`x * List`xs =>> Prop : p(xs) Implies% p(cons(x, xs)) })
+    Implies% ∀%{ List`xs =>> Prop : p(xs) }
+  };
+> };
+
+`ListHom (``X:Type, ``ls1:ListSpec(X)(``L1), ``ls2:ListSpec(X)(``L2)) = < :
+  `fn : L1 =>> L2;
+  `presNil : fn(ls1.nil) =% ls2.nil;
+  `presCons : ∀%{ X`x * L1`xs =>> Prop : fn(ls1.cons(x, xs)) =% ls2.cons(x, fn xs) };
+>;
+
+`listSpecUniqueIso (``X:Type) : ∀%{ ListSpec(X)(``L1)`ls1 * ListSpec(X)(``L2)`ls2 =>> Prop :
+  ∃!%{ StructureIsomorphism(ls1, ls2)`i =>> Prop : i =% i }
+} = $TBS;
+
+`List : Type <=>> Type = { Type`X <=>> Type :
+  NewType @< NewTypeData :
+    Spec = ListSpec(X);
+    Unique = listSpecUniqueIso(X);
+  >
+};
+
+# --- Derived operations attached via isEqual ---
+foreach X:Type do
+  `ListWithOps = NewType < List(X).$spec :
+    `fold = { Type`A * A`z * (X * A =>> A)`step =>> (List(X) =>> A) :
+      foldUnique.at(A, z, step).pickIt
+    };
+
+    `len : List(X) =>> Nat = fold(Nat, Nat.zero, { X _ * Nat`acc =>> Nat : Nat.succ acc });
+
+    `append : List(X) * List(X) =>> List(X) = { List(X)`xs * List(X)`ys =>> List(X) :
+      fold(List(X), ys, { X`h * List(X)`acc =>> List(X) : cons(h, acc) })(xs)
+    };
+
+    `head : List(X) => X = { List(X)`xs => X :
+      xs | { : $ = cons(`h, _) ; h }
+    };
+
+    `tail : List(X) => List(X) = { List(X)`xs => List(X) :
+      xs | { : $ = cons(_, `t) ; t }
+    };
+
+    `index : List(X) * Nat => X = { List(X)`xs * Nat`i => X :
+      (xs, i) | (
+        { : $ = (cons(`h, _), Nat.zero) ; h }
+      + { : $ = (cons(_, `t), Nat.succ `k) ; index(t, k) }
+      )
+    };
+
+    `reverse : List(X) =>> List(X) = { List(X)`xs =>> List(X) :
+      `revAcc = { List(X)`rem * List(X)`acc =>> List(X) :
+        rem | (
+          { : $ = nil ; acc }
+        + { : $ = cons(`h, `t) ; revAcc(t, cons(h, acc)) }
+        )
+      };
+      revAcc(xs, nil)
+    };
+
+    `splitAt : List(X) * Nat => List(X) * List(X) = { List(X)`xs * Nat`k => List(X) * List(X) :
+      (xs, k) | (
+        { : $ = (`ys, Nat.zero) ; (nil, ys) }
+      + { : $ = (cons(`h, `t), Nat.succ `j) ;
+          (`l, `r) = splitAt(t, j);
+          (cons(h, l), r)
+        }
+      )
+    };
+
+    `addMonoid = @< Monoid :
+      T = List(X);
+      op = append;
+      unit = nil;
+      assoc = $TBS;
+      twoSidedUnit = $TBS;
+    >;
+  >;
+
+  List(X) isEqual ListWithOps;
+od;
+
+`map = { (``X =>> ``Y)`f * List(X)`xs =>> List(Y) :
+  List(X).fold(List(Y), List(Y).nil, { X`h * List(Y)`acc =>> List(Y) :
+    List(Y).cons(f h, acc)
+  })(xs)
+};
+
+foreach X:Type, Y:Type, p:Isa%(X, Y) do
+  List(X) isa List(Y) by { List(X)`lx <=>> List(Y)`ly :
+    ly = map({ X`x =>> Y : x : Y }, lx);
+    lx = map({ Y`y => X : y : X }, ly);
+  };
+od;
+
+foreach X:Type do
+  List(X) convertsTo MultiSet(X) by { List(X)`xs =>> MultiSet(X) :
+    List(X).fold(MultiSet(X), MultiSet(X).empty, { X`h * MultiSet(X)`m =>> MultiSet(X) :
+      MultiSet(X).insert(h, m)
+    })(xs)
+  };
+od;
+
+%^export ListStep, ListFunctor, ListSpec, ListHom, listSpecUniqueIso, List, map

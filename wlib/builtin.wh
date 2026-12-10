@@ -1,0 +1,229 @@
+# wlib/builtin.wh -- Canonical Wombat4 builtin operators, stratified universe
+# primitives (mugen displacement algebras, Option A predicative Prop↑ℓ),
+# proof combinators, rigid NewType machinery, and core algebraic interfaces.
+#
+# Precedence summary (higher binds tighter):
+#   200/201  "" (tight juxtaposition: f(x), T.prop, Nat`n)
+#   100/101  " " (space application: f x)
+#   95       postfix ⁻¹; prefix @, ∀%, ∃%, ∃!%, NewType, ⋃, ⋂
+#   90/91    // (subset type)
+#   85/84    ^ (exponentiation)
+#   80/80    * (tuple product), ×, /
+#   75/75    +, -, ~ (74), ∩ (76), ∪ (75), -> (72)
+#   70/69    =>, =>>, ~>, ~>>, <=>>, <<=>>, 🕱=>, 🕱=>>, 🕱~>, 🕱~>>
+#   60/60    comparisons & membership (<, <=, >, >=, =?, ==, =%, @=%, ≠..., in...)
+#   55/55    And%, and%
+#   54/54    Or%
+#   52/51    Implies% (right-assoc), Iff% (51/51)
+#   48/47    :, :,, :%, :?, @:%
+#   40/40    , (tuple)
+#   19/19    = (Equal)
+#   15/15    isa..by, convertsTo..by, isEqual, implementedBy, fastOverride, fastConvert
+#   10/9     | (infix pipe)
+#   3        | (prefix success targeting)
+#   2/2      ; (Semicolon)
+
+%^package wombat.builtin
+
+# --- Tuple type product (* is repeating, non-associative) ---
+`{(80)["*" repeating1 prepend](80)} = $builtin.product;
+
+# --- Type-constraint 4-way operators ---
+`{(48)[":," repeating0 prepend]() [":"] (47)} = $builtin.specifyType;
+`{(48)[":%"] (47)} = $builtin.specifyTypeProp;
+`{(48)[":?"] (47)} = $builtin.specifyTypeBool;
+`{(48)["@:%"] (47)} = $builtin.specifyTypePropWitness;
+
+# --- Stratified Universe Hierarchy (mugen displacement polymorphism) ---
+# Type↑ℓ : Type↑(ℓ+1), with cumulativity Type↑ℓ isa Type↑(ℓ+1).
+# Prop↑ℓ isa Type↑ℓ and Prop↑ℓ : Type↑(ℓ+1) (predicative Prop, preserving <=>> reflection).
+# Unannotated `Type`, `Prop`, `Empty`, `Any` receive fresh level metavariables
+# (typical ambiguity) and default to the minimal valid level.
+`Type = $builtin.Type : Type↑+1;
+`Prop = $builtin.Prop : Type↑+1;
+`Empty = $builtin.Empty : Type;
+`Any = $builtin.Any : Type;
+`StructureType = $builtin.StructureType : Type↑+1;
+`QuotientType = $builtin.QuotientType : Type↑+1;
+
+# --- Ground / Primitive Types (all live in Type↑0) ---
+`Atom = $builtin.Atom : Type↑0;
+`Bool = $builtin.Bool : Type↑0;
+`String = $builtin.String : Type↑0;      # Supports String.fromConstant
+`Nat = $builtin.Nat : Type↑0;            # Formal rigid spec in wlib/spec/nat.wh
+`Int = $builtin.Int : Type↑0;
+`Rational = $builtin.Rational : Type↑0;
+`Real = $builtin.Real : Type↑0;
+`TimeOrder = $builtin.TimeOrder : Type↑0;
+
+# --- Procedure, Action, Embedding, Isomorphism & Evil arrows ---
+`{(70)["=>"](69)} = $builtin.PartialProcedure;
+`{(70)["=>>"](69)} = $builtin.TotalProcedure;
+`{(70)["~>"](69)} = $builtin.PartialAction;
+`{(70)["~>>"](69)} = $builtin.TotalAction;
+`{(70)["<=>>"](69)} = $builtin.EmbedProcedure;
+`{(70)["<<=>>"](69)} = $builtin.IsoProcedure;
+`{(70)["🕱=>"](69)} = $builtin.EvilPartialProcedure;
+`{(70)["🕱=>>"](69)} = $builtin.EvilTotalProcedure;
+`{(70)["🕱~>"](69)} = $builtin.EvilPartialAction;
+`{(70)["🕱~>>"](69)} = $builtin.EvilTotalAction;
+`{(95)["⁻¹"]} = $builtin.embedRev;
+
+`Assignable = $builtin.Assignable : Type <=>> Type;
+
+# --- Collection type constructors & literals ---
+`List = $builtin.List : Type <=>> Type;  # Formal rigid spec in wlib/spec/list.wh
+`MultiSet = $builtin.MultiSet : Type <=>> Type;
+`Set = $builtin.Set : Type <=>> Type;
+`Tuple = $builtin.Tuple : List Type <=>> Type;
+`Vector = $builtin.Vector;
+
+# [], [a, b, c], [head | tail], ∅
+``{["["] ["]"]} = $builtin.emptyList : List Empty;
+`{["["] () ["," repeating0 prepend] () ["]"]} = $builtin.listOperator;
+`{["["] () ["|"] () ["]"]} = $builtin.prependList;
+``{["∅"]} = $builtin.emptySet;
+
+# () -- 0-tuple, aka unit : Unit
+``{["("] [")"]} = $builtin.zeroTuple = `unit : (Tuple[] = `Unit);
+# ,x -- 1-tuple
+`{[","] (41)} = $builtin.oneTuple : ``T <<=>> Tuple[T];
+# a, b, c -- repeating non-associative n-tuple
+`{(40)["," repeating1 prepend](40)} = $builtin.nTuple;
+
+# --- Piping, combining & algebraic operators ---
+`{(10)["|"](9)} = $builtin.pipe;
+`{(75)["+"](75)} = $builtin.addOrCombine;
+`{(74)["~" ](74)} = $builtin.fallbackCombine;
+`{(75)["-"](76)} = $builtin.subtract;
+`{(80)["×"](80)} = $builtin.multiply;
+`{(80)["/"](81)} = $builtin.divide;
+`{(85)["^"](84)} = $builtin.exponent;
+
+# --- Type lattice, subsets & conversions ---
+`Isa% = $builtin.Isa% : Tuple[Type, Type] <=>> Prop↑+1;
+`{(15)["isa"](15)["by"](15)} = $builtin.isa;
+`ConvertsTo% = $builtin.ConvertsTo% : Tuple[Type, Type] <=>> Prop↑+1;
+`{(15)["convertsTo"](15)["by"](15)} = $builtin.convertsTo;
+`{(15)["isEqual"](15)} = $builtin.isEqual;
+`{(90)["//"](91)} = $builtin.SubsetType;
+
+`UnionType = $builtin.UnionType : Type↑+1;
+`Union = $builtin.Union : Set(Type) =>> Type;
+`IntersectionType = $builtin.IntersectionType : Type↑+1;
+`Intersection = $builtin.Intersection : Set(Type) =>> Type;
+`{(75)["∪"](75)} = $builtin.unionInfix;
+`{(76)["∩"](76)} = $builtin.intersectionInfix;
+`{["⋃"](95)} = $builtin.Union;
+`{["⋂"](95)} = $builtin.Intersection;
+
+# --- Membership & 4-way comparison chains ---
+`{(60)["in"](60)} = $builtin.inOrFail;
+`{(60)["in?"](60)} = $builtin.inBool;
+`{(60)["in%"](60)} = $builtin.inProp;
+`{(60)["@in%"](60)} = $builtin.inPropWitness;
+
+`{(60)["<"|"<="|">"|">="|"≠" repeating1 prepend](60)} = $builtin.compareChainLeftOrFail;
+`{(60)["<?"|"<=?"|">?"|">=?"|"=?"|"=="|"≠?" repeating1 prepend](60)} = $builtin.compareChainBool;
+`{(60)["<%"|"<=%"|">%"|">=%"|"=%"|"≠%" repeating1 prepend](60)} = $builtin.compareChainProp;
+`{(60)["@<%"|"@<=%"|"@>%"|"@>=%"|"@=%"|"@≠%" repeating1 prepend](60)} = $builtin.compareChainPropWitness;
+
+# --- Propositions, quantifiers & proof combinators ---
+`{(55)["And%"](55)} = $builtin.And% : Tuple[Prop, Prop] <=>> Prop;
+`{(55)["and%"](55)} = $builtin.and% : Tuple[``P:Prop, ``Q:Prop] <=>> (P And% Q);
+`{(54)["Or%"](54)} = $builtin.Or% : Tuple[Prop, Prop] <=>> Prop;
+`toOr = $builtin.toOr;
+`Not% = $builtin.Not% : Prop =>> Prop;
+`contradict = $builtin.contradict;
+`{(52)["Implies%"](51)} = $builtin.Implies%;
+`toImplies% = $builtin.toImplies%;
+`{(51)["Iff%"](51)} = $builtin.Iff%;
+`{["∀%"](95)} = $builtin.Forall% : (``X =>> Prop) =>> Prop;
+`{["∃%"](95)} = $builtin.Exists% : (``X =>> Prop) =>> Prop;
+`{["∃!%"](95)} = $builtin.ExistsUnique% : (``X =>> Prop) =>> Prop;
+`toForAll% = $builtin.toForAll%;
+`toExists% = $builtin.toExists%;
+
+# @ extracts the unique value of a singleton type (or fails)
+`{["@"](95)} = $builtin.At : Type``T => T;
+
+# --- Disjoint unions, named values & Totalise ---
+`NamedValue(``T:Type) = < : `name : Atom; `value : T; >;
+`{(72)["->"](71)} = $builtin.namedValue;
+`DisjointUnion = $builtin.DisjointUnion : List(NamedValue(Type)) <=>> Type;
+`Total(``Y:Type) = DisjointUnion(.succeed -> Y, .fail -> Unit);
+`Totalise = { (``X => ``Y)`f =>> (X =>> Total(Y)) :
+  { X`x =>> Total(Y) :
+    x | ({ : Total(Y).succeed(f $) } ~ { : Total(Y).fail(unit) })
+  }
+};
+
+# --- Equality, Equivalence, Decidable & Distinguishable ---
+`Relation(``X:Type, ``Y:Type) = < : `Rel% : X * Y <=>> Prop; >;
+`Equivalence(``T:Type) = < Relation(T, T) :
+  `refl% : ∀%{ T`x =>> Prop : Rel%(x, x) };
+  `sym% : ∀%{ T`x * T`y =>> Prop : Rel%(x, y) Implies% Rel%(y, x) };
+  `trans% : ∀%{ T`x * T`y * T`z =>> Prop : (Rel%(x, y) And% Rel%(y, z)) Implies% Rel%(x, z) };
+>;
+`Equality : Type`T =>> Equivalence(T) = $builtin.Equality;
+`Eq%(``T:Type) = Equality(T).Rel%;
+`Neq%(``T:Type) : T * T =>> Prop;
+Neq%(T)(``x:T, ``y:T) = Not%(Eq%(T)(x, y));
+
+`Decidable(``T:Type, ``TP:T =>> Prop) = < :
+  `decideWitness : T`t =>> Union(TP(t), Not%(TP(t)));
+  `decideBool : T =>> Bool;
+  `decideSucceed : T`t => (T // { : $ =% t });
+>;
+`Distinguishable(``T:Type) = Decidable(T * T, Eq%(T));
+
+# --- Rigid NewType & Multi-Implementation Declarations ---
+`StructureIsomorphism = $builtin.StructureIsomorphism;
+
+# A NewType requires a RIGID spec: unique StructureIsomorphism (∃!%) between any two models.
+`NewTypeData = < :
+  `Spec : Type`Implementation =>> StructureType;
+  `Unique : ∀%{ Spec(``I1)`s1 * Spec(``I2)`s2 =>> Prop :
+    ∃!%{ StructureIsomorphism(s1, s2)`i =>> Prop : i =% i }
+  };
+> = $builtin.NewTypeData;
+
+`{["NewType"](95)} = $builtin.NewType;
+`{(15)["implementedBy"](15)} = $builtin.implementedBy;
+`{(15)["fastOverride"](15)["by"](15)} = $builtin.fastOverride;
+`{(15)["fastConvert"](15)["by"](15)} = $builtin.fastConvert;
+
+# --- Core algebraic structures (non-categorical interfaces -> StructureType) ---
+`Magma = < :
+  $base = `T : Type;
+  `op : T * T =>> T;
+>;
+`Semigroup = < Magma :
+  `assoc : ∀%{ T`x * T`y * T`z =>> Prop : op(x, op(y, z)) =% op(op(x, y), z) };
+>;
+`Monoid = < Semigroup :
+  `unit : T;
+  `twoSidedUnit : ∀%{ T`x =>> Prop : op(x, unit) =% x =% op(unit, x) };
+>;
+`CommutativeMonoid = < Monoid :
+  `comm : ∀%{ T`x * T`y =>> Prop : op(x, y) =% op(y, x) };
+>;
+`Group = < Monoid :
+  `inv : T =>> T;
+  `invLaw : ∀%{ T`x =>> Prop : op(x, inv x) =% unit =% op(inv x, x) };
+>;
+`AbelianGroup = < Group :
+  `comm : ∀%{ T`x * T`y =>> Prop : op(x, y) =% op(y, x) };
+>;
+
+`TotalOrder = < :
+  $base = `T : Type;
+  `le% : T * T =>> Prop;
+  `refl% : ∀%{ T`x =>> Prop : le%(x, x) };
+  `antisym% : ∀%{ T`x * T`y =>> Prop : (le%(x, y) And% le%(y, x)) Implies% (x =% y) };
+  `trans% : ∀%{ T`x * T`y * T`z =>> Prop : (le%(x, y) And% le%(y, z)) Implies% le%(x, z) };
+  `total% : ∀%{ T`x * T`y =>> Prop : le%(x, y) Or% le%(y, x) };
+  `decidable : Decidable(T * T, le%);
+>;
+
+%^export all

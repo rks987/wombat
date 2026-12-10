@@ -1,0 +1,23 @@
+# Python bytecode & caches
+__pycache__/
+*.py[codz]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Compiled specification PDFs & Wombat build artifacts
+docs/*.pdf
+*.wi
+*.wo
+
+# Editor & OS metadata
+.vscode/
+.idea/
+.DS_Store
+tempCodeRunnerFile.py
