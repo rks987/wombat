@@ -69,7 +69,9 @@
 >;
 
 # Binding & referencing explicit universe level variables (using Wombat's ` and ``):
-`explicitId = { Type↑``u`T * T`x =>>↑u T : x };
+# Note: `Type↑u` lives in `Type↑(u+1)`, so a function quantifying over `Type↑u`
+# lives at arrow level `=>>↑(u+1)`!
+`explicitId = { Type↑``u`T * T`x =>>↑(u+1) T : x };
 `explicitId0 : Nat = explicitId↑0(Nat, 7);
 `explicitId1 : Type↑0 = explicitId↑1(Type↑0, Nat);
 

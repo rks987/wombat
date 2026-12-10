@@ -21,6 +21,7 @@ class AstNode:
     start_col: Optional[int]
     end_line: Optional[int]
     end_col: Optional[int]
+    level_annot: Optional[Any]
 
     def __init__(self, parent: Optional['AstNode'] = None, closure: Optional['AstScope'] = None) -> None:
         self.parent = parent
@@ -32,6 +33,12 @@ class AstNode:
         self.start_col = None
         self.end_line = None
         self.end_col = None
+        self.level_annot = None
+
+    def _lvl(self) -> str:
+        if self.level_annot is None:
+            return ""
+        return f"↑{self.level_annot}"
 
     def fixUp(
         self,
@@ -284,13 +291,15 @@ class AstClosure(AstScope):
             self.expr = AstEqual(AstClRslt(), self.expr)
 
     def __str__(self) -> str:
+        lvl = self._lvl()
         if self.domain is not None:
             if self.arrow is not None:
-                arrow_str = self.arrow.const.strip('"') if isinstance(self.arrow, AstLiteral) else str(self.arrow).strip()
+                arrow_base = self.arrow.const.strip('"') if isinstance(self.arrow, AstLiteral) else str(self.arrow).strip()
+                arrow_str = f"{arrow_base}{self.arrow._lvl()}" if isinstance(self.arrow, AstLiteral) else arrow_base
                 codom_str = str(self.codomain).strip() if self.codomain is not None else ""
-                return f'{{{self.domain} {arrow_str} {codom_str} : {self.expr}}}'
-            return f'{{{self.domain} : {self.expr}}}'
-        return f'{{: {self.expr}}}'
+                return f'{{{lvl}{self.domain} {arrow_str} {codom_str} : {self.expr}}}'
+            return f'{{{lvl}{self.domain} : {self.expr}}}'
+        return f'{{{lvl}: {self.expr}}}'
 
     def pp(self, indent: int = 1) -> List[str]:
         if self.domain is not None:
@@ -339,9 +348,10 @@ class AstStructureType(AstScope):
         self.body = body
 
     def __str__(self) -> str:
+        lvl = self._lvl()
         if self.parent_expr is not None:
-            return f'<{self.parent_expr} : {self.body}>'
-        return f'<: {self.body}>'
+            return f'<{lvl}{self.parent_expr} : {self.body}>'
+        return f'<{lvl}: {self.body}>'
 
     def pp(self, indent: int = 1) -> List[str]:
         header = f'< {self.parent_expr} :' if self.parent_expr is not None else '< :'
@@ -410,7 +420,7 @@ class AstForeach(AstScope):
 
     def __str__(self) -> str:
         b = ', '.join(str(x) for x in self.bindings)
-        return f'foreach {b} do {self.body} od'
+        return f'foreach{self._lvl()} {b} do {self.body} od'
 
     def pp(self, indent: int = 1) -> List[str]:
         b = ', '.join(str(x) for x in self.bindings)
@@ -463,7 +473,7 @@ class AstIdentifier(AstNode):
                 closure.extIds[id_name] = [self]
 
     def __str__(self) -> str:
-        return self.identifier
+        return f'{self.identifier}{self._lvl()}'
 
 
 class AstNewIdentifier(AstIdentifier):
@@ -482,7 +492,7 @@ class AstNewIdentifier(AstIdentifier):
                 closure.myIds[id_name] = [self]
 
     def __str__(self) -> str:
-        return f'`{self.identifier}'
+        return f'`{self.identifier}{self._lvl()}'
 
 
 class AstNewFreeIdentifier(AstIdentifier):
@@ -512,7 +522,7 @@ class AstNewFreeIdentifier(AstIdentifier):
                 closure.myIds[id_name] = [self]
 
     def __str__(self) -> str:
-        return f'``{self.identifier}'
+        return f'``{self.identifier}{self._lvl()}'
 
 
 class AstCall(AstNode):
@@ -528,7 +538,7 @@ class AstCall(AstNode):
         self.procParam = procParam
 
     def __str__(self) -> str:
-        return f'CALL({self.funct()}, {self.param()})'
+        return f'CALL{self._lvl()}({self.funct()}, {self.param()})'
 
     def funct(self) -> AstNode:
         return self.procParam.members[0]

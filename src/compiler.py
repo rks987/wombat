@@ -11,6 +11,15 @@ import utility as U
 import wast as A
 import lexer as L
 import woperator as op
+import wuniverse as WUniv
+
+
+def _attach_level(node: A.AstNode, tok: Optional[L.Token]) -> None:
+    if tok is not None and tok.level_annot is not None:
+        try:
+            node.level_annot = WUniv.parse_level_annot(tok.level_annot)
+        except WUniv.LevelParseError as exc:
+            U.die(str(exc), *tok.location)
 
 
 class TrackingIterator:
@@ -279,10 +288,13 @@ def getExpr(
             op.doOperatorCmd(astFun=A.AstIdentifier(identifier=internal_id), sopSpecText=tok.tT.text)
         elif tok.tT.tType == 'Identifier':
             ast = A.AstIdentifier(identifier=tok.tT.text)
+            _attach_level(ast, tok)
         elif tok.tT.tType == 'NewIdentifier':
             ast = A.AstNewIdentifier(identifier=tok.tT.text)
+            _attach_level(ast, tok)
         elif tok.tT.tType == 'NewFreeIdentifier':
             ast = A.AstNewFreeIdentifier(identifier=tok.tT.text)
+            _attach_level(ast, tok)
         else:
             U.die(f"Unexpected token '{tok.tT.text}' ({tok.tT.tType})", *tok.location)
             raise AssertionError("unreachable")
@@ -295,6 +307,7 @@ def getExpr(
             left=left,
         )
         ast = opFunL(opInfo.astFun, tuple(pAsts))
+        _attach_level(ast, tok)
 
     if start_pos is not None:
         ast.start_line = start_pos[0]
@@ -302,7 +315,8 @@ def getExpr(
         ast.filename = get_real_path(start_pos[2])
         if isinstance(toks, TrackingIterator) and toks.last_tok is not None:
             ast.end_line = toks.last_tok.location[1]
-            ast.end_col = toks.last_tok.location[2] + len(toks.last_tok.tT.text)
+            extra_len = len(toks.last_tok.level_annot) if toks.last_tok.level_annot else 0
+            ast.end_col = toks.last_tok.location[2] + len(toks.last_tok.tT.text) + extra_len
 
     tok, toks = getNextNonComment(toks)
     if tok is None or posSubop(tok.tT, opCtx):
@@ -362,6 +376,7 @@ def getSubops(
             choicePos = oiL[0].subops[indx].v.get('choicePos')
             if choicePos is not None:
                 lit = A.AstLiteral(const=f'"{tok.tT.text}"')
+                _attach_level(lit, tok)
                 lit.start_line = tok.location[1]
                 lit.start_col = tok.location[2]
                 lit.end_line = tok.location[1]
@@ -427,6 +442,7 @@ def getSubops(
             choicePos = oiL[0].subops[indx].v.get('choicePos')
             if choicePos is not None:
                 lit = A.AstLiteral(const=f'"{tok.tT.text}"')
+                _attach_level(lit, tok)
                 lit.start_line = tok.location[1]
                 lit.start_col = tok.location[2]
                 lit.end_line = tok.location[1]
@@ -458,6 +474,7 @@ def getSubops(
                         if tok_opt.tT.tType == 'NewIdentifier'
                         else A.AstIdentifier(identifier=tok_opt.tT.text)
                     )
+                    _attach_level(p, tok_opt)
                     p.start_line = tok_opt.location[1]
                     p.start_col = tok_opt.location[2]
                     p.end_line = tok_opt.location[1]
