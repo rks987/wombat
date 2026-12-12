@@ -1,0 +1,142 @@
+%/include ../wombat.wh
+# wlib/spec/rigidity.wh -- Generic categorical machinery for proving
+# NewTypeData.Unique (rigidity) once for all universal-property types:
+# initial objects, terminal objects, and initial F-algebras (inductive types).
+#
+# All definitions are implicitly shift-polymorphic under mugen (Appendix B):
+# zero universe annotations are required here!
+
+%^package wombat.spec.rigidity
+
+`Category = < :
+  `Ob : Type;
+  `Hom : Ob * Ob <=>> Type;
+  `id : Ob`A <=>> Hom(A, A);
+  `comp : Hom(``B, ``C) * Hom(``A, B) =>> Hom(A, C);
+  `assoc : ∀%{ Hom(``A, ``B)`f * Hom(B, ``C)`g * Hom(C, ``D)`h =>> Prop :
+    comp(comp(h, g), f) =% comp(h, comp(g, f))
+  };
+  `idLaw : ∀%{ Ob`A * Ob`B * Hom(A, B)`f =>> Prop :
+    comp(f, id A) =% f =% comp(id B, f)
+  };
+>;
+
+`CatIso (``C:Category, ``A:C.Ob, ``B:C.Ob) = < :
+  `to : C.Hom(A, B);
+  `from : C.Hom(B, A);
+  `fromTo : C.comp(from, to) =% C.id(A);
+  `toFrom : C.comp(to, from) =% C.id(B);
+>;
+
+`InitialObject (``C:Category) = < :
+  `obj : C.Ob;
+  `uniqMor : ∀%{ C.Ob`X =>> Prop : ∃!%{ C.Hom(obj, X)`f =>> Prop : f =% f } };
+>;
+
+# Generic Theorem 1: Any two initial objects in any category C are UNIQUELY isomorphic.
+`initialUniqueIso = { Category`C * InitialObject(C)`I1 * InitialObject(C)`I2 =>>
+    ∃!%{ CatIso(C, I1.obj, I2.obj)`iso =>> Prop : iso =% iso } :
+
+  `f : C.Hom(I1.obj, I2.obj) = I1.uniqMor.at(I2.obj).pickIt;
+  `g : C.Hom(I2.obj, I1.obj) = I2.uniqMor.at(I1.obj).pickIt;
+
+  `endo1Unique = { C.Hom(I1.obj, I1.obj)`h1 * C.Hom(I1.obj, I1.obj)`h2 =>> (h1 =% h2) :
+    (`u, `wu) = I1.uniqMor.at(I1.obj).pickOne;
+    `e1 : h1 =% u = wu.right.at(h1).given(@(h1 =% h1));
+    `e2 : h2 =% u = wu.right.at(h2).given(@(h2 =% h2));
+    e1.trans(e2.sym)
+  };
+  `endo2Unique = { C.Hom(I2.obj, I2.obj)`h1 * C.Hom(I2.obj, I2.obj)`h2 =>> (h1 =% h2) :
+    (`u, `wu) = I2.uniqMor.at(I2.obj).pickOne;
+    `e1 : h1 =% u = wu.right.at(h1).given(@(h1 =% h1));
+    `e2 : h2 =% u = wu.right.at(h2).given(@(h2 =% h2));
+    e1.trans(e2.sym)
+  };
+
+  `gf_id : C.comp(g, f) =% C.id(I1.obj) = endo1Unique(C.comp(g, f), C.id(I1.obj));
+  `fg_id : C.comp(f, g) =% C.id(I2.obj) = endo2Unique(C.comp(f, g), C.id(I2.obj));
+
+  `theIso = @< CatIso(C, I1.obj, I2.obj) :
+    to = f; from = g; fromTo = gf_id; toFrom = fg_id;
+  >;
+
+  `onlyIso = toForAll% { CatIso(C, I1.obj, I2.obj)`other =>>
+      ((other =% other) Implies% (other =% theIso)) :
+    toImplies% { (other =% other) _ =>> (other =% theIso) :
+      (`u12, `w12) = I1.uniqMor.at(I2.obj).pickOne;
+      `sameTo : other.to =% f =
+        w12.right.at(other.to).given(@(other.to =% other.to))
+          .trans(w12.right.at(f).given(@(f =% f)).sym);
+      (`u21, `w21) = I2.uniqMor.at(I1.obj).pickOne;
+      `sameFrom : other.from =% g =
+        w21.right.at(other.from).given(@(other.from =% other.from))
+          .trans(w21.right.at(g).given(@(g =% g)).sym);
+      @(other =% theIso)
+    }
+  };
+  toExists%(theIso, @(theIso =% theIso) and% onlyIso)
+};
+
+# --- Endofunctor & Category of F-Algebras ---
+`TypeEndofunctor = < :
+  `mapOb : Type =>> Type;
+  `mapHom : (``A =>> ``B) =>> (mapOb A =>> mapOb B);
+  `presId : ∀%{ Type`A =>> Prop : mapHom({ A`x =>> A : x }) =% { mapOb(A)`y =>> mapOb(A) : y } };
+  `presComp : ∀%{ (``A =>> ``B)`f * (B =>> ``C)`g =>> Prop :
+    mapHom({ A`x =>> C : g(f x) }) =% { mapOb(A)`y =>> mapOb(C) : mapHom(g)(mapHom(f)(y)) }
+  };
+>;
+
+`FAlgebra (``F:TypeEndofunctor) = < :
+  `Carrier : Type;
+  `alg : F.mapOb(Carrier) =>> Carrier;
+>;
+
+`FAlgHom (``F:TypeEndofunctor, ``A:FAlgebra(F), ``B:FAlgebra(F)) = < :
+  `fn : A.Carrier =>> B.Carrier;
+  `commutes : ∀%{ F.mapOb(A.Carrier)`fa =>> Prop :
+    fn(A.alg fa) =% B.alg(F.mapHom(fn)(fa))
+  };
+>;
+
+`FAlgCat (``F:TypeEndofunctor) : Category = @< Category :
+  Ob = FAlgebra(F);
+  Hom = { FAlgebra(F)`A * FAlgebra(F)`B <=>> Type : FAlgHom(F, A, B) };
+  id = { FAlgebra(F)`A <=>> FAlgHom(F, A, A) :
+    @< FAlgHom(F, A, A) :
+      fn = { A.Carrier`x =>> A.Carrier : x };
+      commutes = $TBS;
+    >
+  };
+  comp = { FAlgHom(F, ``B, ``C)`g * FAlgHom(F, ``A, B)`f =>> FAlgHom(F, A, C) :
+    @< FAlgHom(F, A, C) :
+      fn = { A.Carrier`x =>> C.Carrier : g.fn(f.fn x) };
+      commutes = $TBS;
+    >
+  };
+  assoc = $TBS;
+  idLaw = $TBS;
+>;
+
+`InitialAlgebra (``F:TypeEndofunctor) = InitialObject(FAlgCat F);
+
+`initialAlgebraUniqueIso = { TypeEndofunctor`F * InitialAlgebra(F)`I1 * InitialAlgebra(F)`I2 =>>
+    ∃!%{ CatIso(FAlgCat F, I1.obj, I2.obj)`iso =>> Prop : iso =% iso } :
+  initialUniqueIso(FAlgCat F, I1, I2)
+};
+
+# Corollary: Any fast F-algebra homomorphism between initial F-algebras equals the canonical iso!
+`fastConverterAgrees = {
+    TypeEndofunctor`F * InitialAlgebra(F)`I1 * InitialAlgebra(F)`I2 *
+    FAlgHom(F, I1.obj, I2.obj)`fast =>>
+      (fast =% initialAlgebraUniqueIso(F, I1, I2).pickIt.to) :
+  `canon : CatIso(FAlgCat F, I1.obj, I2.obj) = initialAlgebraUniqueIso(F, I1, I2).pickIt;
+  (`u, `wu) = I1.uniqMor.at(I2.obj).pickOne;
+  `e1 : fast =% u = wu.right.at(fast).given(@(fast =% fast));
+  `e2 : canon.to =% u = wu.right.at(canon.to).given(@(canon.to =% canon.to));
+  e1.trans(e2.sym)
+};
+
+%^export Category, CatIso, InitialObject, initialUniqueIso,
+         TypeEndofunctor, FAlgebra, FAlgHom, FAlgCat,
+         InitialAlgebra, initialAlgebraUniqueIso, fastConverterAgrees

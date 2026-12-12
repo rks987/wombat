@@ -1,59 +1,34 @@
 %/include ../wombat.wh
-# wlib/spec/list.wh -- Predicative, rigid specification-only interface for List(X).
+# wlib/spec/list.wh -- Rigid specification for List(X) (free monoid / initial algebra).
 #
-# List(X) is the initial algebra of F_X(L) = 1 + X * L (free monoid on X).
-# By initialAlgebraUniqueIso in wombat.spec.rigidity, ANY two implementations
-# (ConsList, ArrayList, RopeList, FingerTree) are UNIQUELY isomorphic.
-# Level-preserving under mugen: for X : Type↑ℓ, List(X) : Type↑ℓ.
+# Any two implementations of ListSpec(X) (ConsList, ArrayList, RopeList, FingerTree)
+# are uniquely isomorphic (`Unique%(StructureIso(ls1, ls2))`).
 
 %^package wombat.spec.list
 %^import wombat.spec.rigidity
 %^import wombat.spec.nat
 
-`ListStep (``X:Type, ``L:Type) = DisjointUnion(.nil -> Unit, .cons -> X * L);
-
-`ListFunctor (``X:Type) : TypeEndofunctor = @< TypeEndofunctor :
-  mapOb = { Type`L =>> Type : ListStep(X, L) };
-  mapHom = { (``A =>> ``B)`f =>> (ListStep(X, A) =>> ListStep(X, B)) :
-    { ListStep(X, A)`s =>> ListStep(X, B) :
-      s | (
-        { : $ = ListStep(X, A).nil(unit) ; ListStep(X, B).nil(unit) }
-      + { : $ = ListStep(X, A).cons(`x, `a) ; ListStep(X, B).cons(x, f a) }
-      )
-    }
-  };
-  presId = $TBS;
-  presComp = $TBS;
->;
-
-`ListSpec (``X:Type) = { Type`Impl =>> StructureType : < :
-  `List = Impl;
+`ListSpec (``X:Type) = < :
+  $base = `List : Type;
   `nil : List;
   `cons : X * List <=>> List;
   `consNotNil : ∀%{ X`x * List`xs =>> Prop : Neq%(List)(cons(x, xs), nil) };
-
-  # Predicative universal property (initiality)
-  `foldUnique : ∀%{ Type`A * A`z * (X * A =>> A)`step =>> Prop :
-    ∃!%{ (List =>> A)`h =>> Prop :
-      (h(nil) =% z) And%
-      ∀%{ X`x * List`xs =>> Prop : h(cons(x, xs)) =% step(x, h xs) }
-    }
-  };
-
   `induct : ∀%{ (List =>> Prop)`p =>> Prop :
     (p(nil) And% ∀%{ X`x * List`xs =>> Prop : p(xs) Implies% p(cons(x, xs)) })
     Implies% ∀%{ List`xs =>> Prop : p(xs) }
   };
-> };
-
-`ListHom (``X:Type, ``ls1:ListSpec(X)(``L1), ``ls2:ListSpec(X)(``L2)) = < :
-  `fn : L1 =>> L2;
-  `presNil : fn(ls1.nil) =% ls2.nil;
-  `presCons : ∀%{ X`x * L1`xs =>> Prop : fn(ls1.cons(x, xs)) =% ls2.cons(x, fn xs) };
 >;
 
-`listSpecUniqueIso (``X:Type) : ∀%{ ListSpec(X)(``L1)`ls1 * ListSpec(X)(``L2)`ls2 =>> Prop :
-  ∃!%{ StructureIsomorphism(ls1, ls2)`i =>> Prop : i =% i }
+`ListHom (``X:Type, ``ls1:ListSpec(X), ``ls2:ListSpec(X)) = < :
+  `fn : ls1.List =>> ls2.List;
+  `presNil : fn(ls1.nil) =% ls2.nil;
+  `presCons : ∀%{ X`x * ls1.List`xs =>> Prop : fn(ls1.cons(x, xs)) =% ls2.cons(x, fn xs) };
+>;
+
+# Rigidity theorem: contractible model category (proved identically to natUniqueIso
+# in any Elementary Topos via functional relations + unique choice `.pickIt`!)
+`listSpecUniqueIso (``X:Type) : ∀%{ ListSpec(X)`ls1 * ListSpec(X)`ls2 =>> Prop :
+  Unique%(StructureIso(ls1, ls2))
 } = $TBS;
 
 `List : Type <=>> Type = { Type`X <=>> Type :
@@ -67,7 +42,8 @@
 foreach X:Type do
   `ListWithOps = NewType < List(X).$spec :
     `fold = { Type`A * A`z * (X * A =>> A)`step =>> (List(X) =>> A) :
-      foldUnique.at(A, z, step).pickIt
+      # Unique recursor derived from ListSpec(X).induct + topos `.pickIt`
+      $TBS
     };
 
     `len : List(X) =>> Nat = fold(Nat, Nat.zero, { X _ * Nat`acc =>> Nat : Nat.succ acc });
@@ -144,4 +120,4 @@ foreach X:Type do
   };
 od;
 
-%^export ListStep, ListFunctor, ListSpec, ListHom, listSpecUniqueIso, List, map
+%^export ListSpec, ListHom, listSpecUniqueIso, List, map

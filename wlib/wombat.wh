@@ -8,10 +8,10 @@
 #   %^export  <id1>, <id2>, ... | all       -- export public symbols & operators
 #   %/include <relative-path>               -- textual include (bootstrapping)
 #
-# Universe suffixes (handled uniformly by lexer on any identifier or operator):
-#   ↑<spec>   (primary Unicode, e.g. Type↑0, Category↑+1, =>>↑u, ∀%↑(u+1))
-#   ^^<spec>  (ASCII fallback,  e.g. Type^^0, Category^^+1, =>>^^u)
-#   ⁰¹²...    (superscript digit shorthand for ↑0, ↑1, ↑2, ...)
+# Optional size/displacement suffixes (rare; for higher category theory / CAT):
+#   ↑<spec>   (primary Unicode, e.g. Class↑+1, Category↑(1, 0), =>>↑1)
+#   ^^<spec>  (ASCII fallback,  e.g. Class^^+1, =>>^^1)
+#   ⁰¹²...    (superscript digit shorthand)
 
 # --- Lexical tokens ---
 %/token NewOperator 200 `{(?P<token>.*?)}
@@ -48,7 +48,8 @@
 %^operator Closure ["{"] () [":"] () ["}"]
 %^operator Closure ["{"] [":"] () ["}"]
 
-# Pure structure types: < : body > or < Parent : body > (colon ':' always required)
+# Unified structures: < : body > or < Parent : body > (colon ':' always required)
+# Small structures (all fields in Type) live in Type; large structures live in Class.
 %^operator StructureType ["<"] [":"] () [">"]
 %^operator StructureType ["<"] () [":"] () [">"]
 

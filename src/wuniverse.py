@@ -529,13 +529,19 @@ class MugenSolver:
 # 3. First-Pass AST Universe Checker (Appendix B Rules)
 # ============================================================================
 
+# Small Topos E objects (size 0): ground types, Empty, Prop (Ω), $Top (⊤), $Bottom (⊥).
 GROUND_TYPES = frozenset({
+    "Empty", "Prop", "$Top", "$Bottom",
     "Unit", "Atom", "Bool", "String", "Nat", "Int", "Rational", "Real",
     "TimeOrder", "PosNat", "Nat64",
 })
 
-UNIVERSE_CONSTRUCTORS = frozenset({"Type", "Prop", "StructureType", "QuotientType"})
-LATTICE_EXTREMES = frozenset({"Empty", "Any"})
+# Large Class-level classifiers (enforcing strict stratification: member < classifier).
+#   - `Type`  : size 1 (classifies small objects of the topos E at size 0; Type : Class)
+#   - `Class` : floating size >= 2 (default Class = Class¹ has size 2, classifying size-1
+#               large objects like `Type` and `Monoid`; Class↑+1 = Class² has size 3, etc.)
+LARGE_CLASSIFIERS = frozenset({"Type", "Class"})
+CLASS_LEVEL_BUILTINS = frozenset({"Any", "StructureType", "QuotientType", "UnionType", "IntersectionType"})
 LEVEL_PRESERVING_CONTAINERS = frozenset({"List", "MultiSet", "Set", "Vector", "Assignable", "Total"})
 
 
@@ -566,11 +572,18 @@ class AstUniverseChecker:
         self._init_builtins()
 
     def _init_builtins(self) -> None:
-        # Category has 2 level slots (Ob level, Hom level) with single-shift default
+        # Category is a locally small category: Ob : Class (index >= 1), Hom : Type (index >= 0)
         cat_ob = self.solver.fresh("Cat.ob")
         cat_hom = self.solver.fresh("Cat.hom")
-        self.solver.add_leq(cat_hom, cat_ob, 0, "Category(hom <= ob via cumulativity)")
+        self.solver.add_const_leq(1, cat_ob, "Category.Ob : Class")
+        self.solver.add_leq(cat_hom, cat_ob, 0, "Category(hom <= ob)")
         self.binding_sigs["Category"] = self.solver.generalize([cat_ob, cat_hom])
+
+        # SmallCategory is an internal category in E: Ob : Type (index 0), Hom : Type (index 0)
+        sc_ob = self.solver.fresh("SmallCat.ob")
+        sc_hom = self.solver.fresh("SmallCat.hom")
+        self.solver.add_leq(sc_hom, sc_ob, 0, "SmallCategory(hom <= ob)")
+        self.binding_sigs["SmallCategory"] = self.solver.generalize([sc_ob, sc_hom])
 
     def _record(self, node: object, vid: int) -> int:
         self.node_vars[id(node)] = vid
@@ -629,9 +642,9 @@ class AstUniverseChecker:
         if isinstance(node, A.AstIdentifier):
             name = node.identifier
             return (
-                name in UNIVERSE_CONSTRUCTORS
+                name in LARGE_CLASSIFIERS
+                or name in CLASS_LEVEL_BUILTINS
                 or name in GROUND_TYPES
-                or name in LATTICE_EXTREMES
                 or name in self.binding_sigs
             )
         if isinstance(node, A.AstCall):
@@ -676,23 +689,40 @@ class AstUniverseChecker:
                     self.solver.add_eq(v, target, reason=f"{name} is ground Type↑0")
                 return self._record(node, v)
 
-            if name in UNIVERSE_CONSTRUCTORS:
-                # `Type↑ℓ` is an expression of type `Type↑(ℓ+1)`; its own level index is `ℓ`
-                # so its universe level as a value is `ℓ + 1`.
-                idx = self.solver.fresh(f"{name}.idx")
+            if name == "Type":
+                # `Type` is the Class of small types (objects of the topos E).
+                # Its own size is 1 (unless shifted explicitly with ↑k -> size k+1).
+                idx = self.solver.fresh("Type.idx")
                 if annot is not None:
                     if isinstance(annot, LevelShift) and annot.base is None:
-                        base_idx = self.solver.fresh(f"{name}.base")
-                        shifted = self.solver.eval_level_expr(annot, self.level_env, base_for_relative=base_idx, reason=name)
-                        self.solver.add_eq(idx, shifted, reason=f"{name}{format_level_suffix(annot)}")
+                        shifted = self.solver.eval_level_expr(annot, self.level_env, base_for_relative=self.solver.ZERO, reason="Type")
+                        self.solver.add_eq(idx, shifted, reason=f"Type{format_level_suffix(annot)}")
                     else:
-                        target = self.solver.eval_level_expr(annot, self.level_env, reason=f"{name}{format_level_suffix(annot)}")
-                        self.solver.add_eq(idx, target, reason=f"{name}{format_level_suffix(annot)}")
-                univ_lvl = self.solver.make_succ(idx, 1, reason=f"{name}↑ℓ : Type↑(ℓ+1)")
-                return self._record(node, univ_lvl)
+                        target = self.solver.eval_level_expr(annot, self.level_env, reason=f"Type{format_level_suffix(annot)}")
+                        self.solver.add_eq(idx, target, reason=f"Type{format_level_suffix(annot)}")
+                else:
+                    self.solver.add_eq_const(idx, 0, reason="Type classifies size-0 topos objects")
+                return self._record(node, self.solver.make_succ(idx, 1, reason="Type : Class"))
 
-            if name in LATTICE_EXTREMES:
-                v = self.solver.fresh(name)
+            if name == "Class":
+                # `Class` floats smoothly via mugen (default Class = Class¹ classifies size-1
+                # large collections like Type/Monoid, so Class itself has size 2; Class↑+1 = Class²
+                # has size 3, classifying Class and Category).
+                idx = self.solver.fresh("Class.idx")
+                if annot is not None:
+                    if isinstance(annot, LevelShift) and annot.base is None:
+                        base_one = self.solver.make_const(1, "Class base=1")
+                        shifted = self.solver.eval_level_expr(annot, self.level_env, base_for_relative=base_one, reason="Class")
+                        self.solver.add_eq(idx, shifted, reason=f"Class{format_level_suffix(annot)}")
+                    else:
+                        target = self.solver.eval_level_expr(annot, self.level_env, reason=f"Class{format_level_suffix(annot)}")
+                        self.solver.add_eq(idx, target, reason=f"Class{format_level_suffix(annot)}")
+                else:
+                    self.solver.add_eq_const(idx, 1, reason="Class classifies size-1 large collections")
+                return self._record(node, self.solver.make_succ(idx, 1, reason="Class : Class↑+1"))
+
+            if name in CLASS_LEVEL_BUILTINS:
+                v = self.solver.make_const(1, f"{name} : Class")
                 return self._record(node, self._apply_explicit_annot(node, v, name))
 
             if name in self.binding_sigs:
@@ -703,9 +733,12 @@ class AstUniverseChecker:
                     label_prefix=f"{name}.",
                     reason=f"instantiate {name}",
                 )
-                # Structure containing `Type↑ℓ` lives at `ℓ + 1`
                 top = self.solver.make_join(slots, reason=f"join({name})")
-                return self._record(node, self.solver.make_succ(top, 1, reason=f"{name} : Type↑(ℓ+1)"))
+                # Builtin category signatures store (ob_idx, hom_idx) so Category↑(1, 0)
+                # has size ob_idx + 1 = 2; user-defined Structures already store their exact size.
+                if name in ("Category", "SmallCategory"):
+                    return self._record(node, self.solver.make_succ(top, 1, reason=f"{name} : Class↑(ℓ+1)"))
+                return self._record(node, top)
 
             if name in scope:
                 v = scope[name]
@@ -828,13 +861,10 @@ class AstUniverseChecker:
             self.solver.add_lt(val_vid, type_vid, reason=f"self-membership {val_node.identifier} {reason} {type_node.identifier}")
             return
 
-        # Typing against an explicit universe (`Type↑ℓ`, `Prop↑ℓ`): member lives strictly below the universe!
-        if isinstance(type_node, A.AstIdentifier) and type_node.identifier in UNIVERSE_CONSTRUCTORS:
-            if self._is_type_expr(val_node):
-                self.solver.add_lt(val_vid, type_vid, reason=f"{val_node} {reason} {type_node}")
-            else:
-                # Non-type value typed at `Type` (e.g. `t0 : Type` where `t0` holds a type)
-                self.solver.add_lt(val_vid, type_vid, reason=f"{val_node} {reason} {type_node}")
+        # Typing against a large classifier (`Type`, `Class`): member lives strictly below it!
+        # (`Prop` is a small object Ω : Type, NOT a large classifier, so `⊤ : Prop` has 0 <= 0.)
+        if isinstance(type_node, A.AstIdentifier) and type_node.identifier in LARGE_CLASSIFIERS:
+            self.solver.add_lt(val_vid, type_vid, reason=f"{val_node} {reason} {type_node}")
             return
 
         self.solver.add_leq(val_vid, type_vid, 0, reason=f"{val_node} {reason} {type_node}")

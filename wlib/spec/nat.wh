@@ -1,48 +1,38 @@
 %/include ../wombat.wh
-# wlib/spec/nat.wh -- Predicative, rigid specification-only interface for Nat.
+# wlib/spec/nat.wh -- Dedekind / Emily Riehl 4-axiom specification for Nat.
 #
-# Under Option A (predicative Prop↑ℓ, Appendix B), NatSpec includes the
-# universal-property recursor `foldUnique` (Lawvere natural numbers object /
-# initial algebra of 1 + X), making uniqueness of isomorphisms completely
-# predicative via `initialAlgebraUniqueIso` in `wombat.spec.rigidity`.
+# Because `Prop` is the small subobject classifier Ω of Wombat's Elementary Topos,
+# `NatSpec` needs ONLY Dedekind's 4 axioms (`zero`, injective `succ`, `succNotZero`,
+# and `induct`) — no extra `foldUnique` recursor axiom is needed! Dedekind's
+# uniqueness theorem (`tests/big/natUniqueIso.w`) holds directly in any topos.
 
 %^package wombat.spec.nat
 %^import wombat.spec.rigidity
 
-# --- Rigid, predicative specification for Nat ---
-`NatSpec = { Type↑0`Impl =>> StructureType↑1 : < :
-  `Nat = Impl;
+# --- Rigid large Structure defining Nat (contractible model category) ---
+`NatSpec = < :
+  $base = `Nat : Type;
   `zero : Nat;
   `succ : Nat <=>> Nat;
-  `succNotZero : ∀%{ Nat`n =>> Prop↑0 : Neq%(Nat)(succ n, zero) };
-
-  # Universal property (Lawvere NNO / initiality): for any (A, z, step) at any
-  # universe level (mugen shift-polymorphic), there is a unique recursor h : Nat =>> A.
-  `foldUnique : ∀%{ Type`A * A`z * (A =>> A)`step =>> Prop :
-    ∃!%{ (Nat =>> A)`h =>> Prop :
-      (h(zero) =% z) And% ∀%{ Nat`n =>> Prop : h(succ n) =% step(h n) }
-    }
-  };
-
-  # Induction principle (polymorphic in predicate universe level via mugen)
+  `succNotZero : ∀%{ Nat`n =>> Prop : Neq%(Nat)(succ n, zero) };
   `induct : ∀%{ (Nat =>> Prop)`p =>> Prop :
     (p(zero) And% ∀%{ Nat`n =>> Prop : p(n) Implies% p(succ n) })
     Implies% ∀%{ Nat`n =>> Prop : p(n) }
   };
-> };
-
-`NatHom (``ns1:NatSpec(``N1), ``ns2:NatSpec(``N2)) = < :
-  `fn : N1 =>> N2;
-  `presZero : fn(ns1.zero) =% ns2.zero;
-  `presSucc : ∀%{ N1`x =>> Prop↑0 : fn(ns1.succ x) =% ns2.succ(fn x) };
 >;
 
-# Predicative rigidity theorem: direct corollary of foldUnique / initialUniqueIso!
-`natSpecUniqueIso : ∀%{ NatSpec(``N1)`ns1 * NatSpec(``N2)`ns2 =>> Prop↑0 :
-  ∃!%{ StructureIsomorphism(ns1, ns2)`i =>> Prop↑0 : i =% i }
+`NatHom (``ns1:NatSpec, ``ns2:NatSpec) = < :
+  `fn : ns1.Nat =>> ns2.Nat;
+  `presZero : fn(ns1.zero) =% ns2.zero;
+  `presSucc : ∀%{ ns1.Nat`x =>> Prop : fn(ns1.succ x) =% ns2.succ(fn x) };
+>;
+
+# Dedekind's uniqueness theorem (fully proved in tests/big/natUniqueIso.w)
+`natSpecUniqueIso : ∀%{ NatSpec`ns1 * NatSpec`ns2 =>> Prop :
+  Unique%(StructureIso(ns1, ns2))
 } = $TBS;
 
-# Define the abstract rigid NewType Nat : Type↑0
+# Define the small rigid NewType `Nat : Type`
 `Nat = NewType @< NewTypeData :
   Spec = NatSpec;
   Unique = natSpecUniqueIso;
@@ -64,8 +54,8 @@
     )
   };
 
-  `leNat% : Nat * Nat =>> Prop↑0 = { Nat`m * Nat`n =>> Prop↑0 :
-    ∃%{ Nat`k =>> Prop↑0 : addNat(m, k) =% n }
+  `leNat% : Nat * Nat =>> Prop = { Nat`m * Nat`n =>> Prop :
+    ∃%{ Nat`k =>> Prop : addNat(m, k) =% n }
   };
 
   `eqNatBool : Nat * Nat =>> Bool = { Nat`m * Nat`n =>> Bool :
@@ -114,7 +104,7 @@
 
 Nat isEqual NatWithArith;
 
-# --- Bounded machine-word subsets (subset types, not full Nat models) ---
+# --- Bounded machine-word subsets (subobjects of Nat in the topos) ---
 `PosNat = Nat // { : $ ≠% Nat.zero };
 `Nat64  = Nat // { : $ <% (2 ^ 64) };
 `Fin (``n:Nat) = Nat // { : $ <% n };

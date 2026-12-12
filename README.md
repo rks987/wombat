@@ -1,69 +1,66 @@
 # Wombat4
 
-**Wombat4** is a general-purpose programming language designed to unify practical software engineering with formal mathematical statements and proofs.
+**Wombat4** is a general-purpose programming language unifying practical software engineering with formal mathematics. Its pure core is the internal language (Mitchell–Bénabou language) of an **Elementary Topos** with adhesive subtyping and a Kelly/Lawvere hierarchy of **Types**, **Propositions**, **Classes**, and **Structures** — while hiding all of that foundational machinery from ordinary programmers.
 
 ## Key Ideas
 
-- **Execution as type narrowing:** Every expression lives in a bounded distributive type lattice (`isa`, `Union`, `Intersection`, `Empty`, `Any`). Compilation (execution before time `0`) and runtime both narrow types downward — a singleton subset `T // { : $ =% v }` is a value, and `Empty` is failure ("look elsewhere").
-- **Rigid, multi-implementation `NewType`s:** Types are specified by rigid structures unique up to *unique* isomorphism (`∃!%`). A single abstract type (such as `Nat` or `List(X)`) can have multiple concrete implementations (`ConsList`, `ArrayList`, `RopeList`) switched via pragmas, static cost-model specialization, or adaptive runtime migration — with automatic diamond commutation and `🕱`-discharged fast overrides.
-- **Proof-irrelevant `Prop` & stratified universes:** Propositions (`Prop↑ℓ isa Type↑ℓ`) occupy 0 bits at runtime. Universe levels use `mugen`-style displacement algebras with automatic typical-ambiguity defaulting and uniform explicit suffixes (`↑`, ASCII `^^`, or superscripts `⁰¹²`) attachable to any identifier or operator.
-- **Bidirectional embeddings & combinators:** Embeddings (`<=>>`) and isomorphisms (`<<=>>`) run both forward and backward. Branching replaces `if`/`case` with commutative combine (`+`, requiring branch agreement on overlap) and ordered fallback (`~`).
-- **Pure computation vs. time-ordered `Action`s:** Pure functions (`=>>`, `=>`) execute outside time; side effects and mutable `Assignable` cells are isolated in `Action`s (`~>>`, `~>`) ordered by `TimeOrder`.
-- **Mixfix user-defined operators:** Almost all syntax is declared as mixfix/repeating library operators mapping directly to procedure calls.
+- **Elementary Topos pure core (`Type` & `Prop` = $\Omega$):** Ordinary programs live in small `Type`s and extensional truth values `Prop` (with `⊤` = `$Top`, `⊥` = `$Bottom`, `Bool isa Prop`, and `T // P` as subobject pullbacks). Because `Prop` is the small subobject classifier $\Omega$, Dedekind's classic 4-axiom `Nat` works directly in every topos, and pure Wombat has both a computable model in Hyland's *Effective Topos* ($\mathbf{Eff}$) and a classical model in $\mathbf{Set}$.
+- **Adhesive type lattice & narrowing execution:** Subtyping (`isa` via monomorphisms `<=>>`), unions (`UnionType` = pushouts along monos), intersections (`IntersectionType` = pullbacks), subsets (`Nat//[42]`), and failure (`Total(Y)` = partial-map classifier) form a unified distributive lattice. Compilation (before time `0`) and runtime both narrow types downward.
+- **Unified `Structure`s & rigid multi-implementation `NewType`s:**
+  - *Small `Structure`s* (all fields in `Type`, e.g. `` `Complex = < : `re:Real; `im:Real; > ``) are finite limits in the topos — directly usable as rigid `Type`s with zero ceremony.
+  - *Large `Structure`s* (with `Type`/`Class` fields, e.g. `Monoid`, `Vect(F)`, `Category`) define categorical theories/sketches and their categories of models $\mathbf{Mod}(S)$.
+  - Whenever $\mathbf{Mod}(S)$ is *contractible* (`Unique%(StructureIso(s1, s2))`), `NewType` packages it as a small `Type` whose implementations (`ConsList`, `ArrayList`, `RopeList`) can be swapped freely via pragmas, compiler specialization, or adaptive runtime migration, with `🕱`-discharged fast overrides.
+- **`Class`es with hidden floating size (`mugen`):** `Type` is a `Class` (blocking Russell's paradox without universe-number clutter). Under the hood, a `mugen` displacement solver lets `Class` float smoothly so higher category theory (`Category`, `CAT`, functor categories) never hits a 2-level NBG wall.
+- **Bidirectional embeddings & time-ordered `Action`s:** Embeddings (`<=>>`) run forward and backward; `+` (commutative combine) and `~` (fallback) replace `if`/`case`; impure `Action`s (`~>>`) and mutable `Assignable`s live outside the pure topos ordered by `TimeOrder`.
 
 ## Repository Layout
 
 ```text
 docs/
-  techSpec.typ          Unified Wombat4 technical specification (Typst source)
-                        including Appendices A (Rigidity & Multi-Implementations),
-                        B (mugen Universe System), and C (Separate Compilation & Runtime)
+  techSpec.typ            Unified Wombat4 Technical Specification (Typst)
+                          including Appendices A (Rigidity & Multi-Implementations),
+                          B (Types, Classes & Hidden mugen Stratification), and
+                          C (Separate Compilation, Compiler & Runtime)
 src/
-  lexer.py              Configurable token lexer (with uniform universe-suffix parsing)
-  woperator.py          Mixfix & repeating operator table
-  wast.py               AST definitions
-  compiler.py           Operator-precedence parser & MCT directive handler
-  wbuiltin.py           Bootstrap builtin types & minimal evaluator
-  utility.py            Error reporting & helpers
+  lexer.py                Configurable lexer (with optional uniform size suffixes)
+  woperator.py            Mixfix & repeating operator table
+  wast.py                 AST definitions
+  compiler.py             Operator-precedence parser & MCT directives
+  wuniverse.py            mugen size-stratification solver (Type / Class / paradox detection)
+  wbuiltin.py             Bootstrap builtins & minimal evaluator
+  utility.py              Error reporting & helpers
 wlib/
-  wombat.wh             Core lexical rules & AST operators (wombat.core)
-  builtin.wh            Standard operators, stratified universes, logic & algebraic structures
+  wombat.wh               Core lexical rules & AST operators (wombat.core)
+  builtin.wh              Topos builtins (`Type`, `Prop`, `⊤`, `⊥`, `Class`, `Unique%`, `NewTypeData`)
   spec/
-    rigidity.wh         Generic categorical theorems (initialUniqueIso, initialAlgebraUniqueIso)
-    nat.wh              Predicative rigid Nat spec, arithmetic via isEqual, Nat64/Fin subsets
-    list.wh             Predicative rigid List(X) spec, derived ops, covariant isa lift
+    rigidity.wh           `SmallCategory`, locally small `Category`, `initialUniqueIso`
+    nat.wh                Dedekind's 4-axiom `NatSpec`, arithmetic via `isEqual`, `Nat64`/`Fin`
+    list.wh               Rigid `List(X)` spec, derived ops, covariant `isa` lift
 examples/
-  universes.w           mugen defaulting, cumulativity, explicit ↑/^^/⁰¹ syntax, paradox check
-  nat_impls.w           NatUnary & canonical NatBinary, O(log n) 🕱-discharged add, fast converter
-  list_impls.w          ConsList, ArrayList, and quotient RopeList with fast overrides & pragmas
-  vect_rigidity.w       Baez Stuff/Structure/Property: coordinate-free Vect vs rigid CoordVect
-  rational_and_set.w    Quotient vs reduced Rational; FinSet(X) and order-independence
-  nat_monoid_clean.w    Proof that (Nat, addNat, zero) is a Monoid against wlib/spec/nat.wh
+  topos_and_classes.w     Small Topos (`Complex`, `⊤`/`⊥`, `Nat//[42]`) vs `Class`, `TypeCat`, `CAT`
+  complex_impls.w         `Complex` both as small rigid `Structure` and Cartesian/Polar `NewType`
+  nat_impls.w             `NatUnary` & canonical `NatBinary`, O(log n) `🕱` add, fast converter
+  list_impls.w            `ConsList`, `ArrayList`, and quotient `RopeList` with pragmas
+  vect_rigidity.w         Baez Stuff/Structure/Property: coordinate-free `Vect` vs rigid `CoordVect`
+  rational_and_set.w      Quotient vs reduced `Rational`; `FinSet(X)` order-independence
+  nat_monoid_clean.w      Monoid proof for `(Nat, addNat, zero)` against `wlib/spec/nat.wh`
 tests/
-  test_pipeline.py      Parser, lexer, universe-suffix, and evaluator test suite
-  a/                    Minimal runnable programs (strings, closures, structures)
-  big/natUniqueIso.w    Full Dedekind uniqueness theorem proof for NatSpec
+  test_pipeline.py        Parser, lexer, and evaluator tests
+  test_topos_sizes.py     Topos/Class size stratification, `natUniqueIso.w`, and paradox rejection tests
+  a/                      Minimal runnable programs
+  big/natUniqueIso.w      Complete Dedekind uniqueness proof for `NatSpec`
 ```
 
 ## Quick Start
 
-### Run the test suite
 ```bash
-python3 -m unittest tests/test_pipeline.py
-```
+# Run the full test suite
+python3 -m unittest discover -s tests -v
 
-### Build the technical specification PDF
-Requires [Typst](https://typst.app/):
-```bash
+# Build the specification PDF (requires Typst)
 typst compile docs/techSpec.typ docs/techSpec.pdf
 ```
 
-## Current Status & Roadmap
+## License
 
-Wombat4 is in active design and early prototype implementation:
-- **Working now:** Configurable lexer (including uniform `↑` / `^^` / superscript universe suffixes), mixfix/repeating operator parser, canonical standard library headers (`wlib/`), full technical specification (`docs/techSpec.typ`), and minimal string/closure evaluator.
-- **Next milestones:**
-  1. `mugen` difference-constraint universe solver (`src/wuniverse.py`) with cycle detection and ground-0 defaulting,
-  2. Type lattice narrowing engine (`isa`, `Union`, `Intersection`, `//`, `convertsTo` diamond checking),
-  3. Proof-obligation engine & `🕱` evil-override verification,
-  4. Separate compilation (`.wh` → `.wi`, `.w` → `.wo`) and multi-implementation runtime dispatch.
+Licensed under the [Apache License, Version 2.0](LICENSE).

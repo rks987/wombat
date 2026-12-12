@@ -1,0 +1,70 @@
+%/token Comment 100 #(?P<token>.*)
+# wlib/wombat.wh -- Canonical Wombat4 lexical rules, core AST operators,
+# and separate-compilation module directives.
+#
+# Module directives (MCT commands):
+#   %^package <dotted.name>                 -- declare package of this unit
+#   %^import  <dotted.name> [as <Alias>]    -- import compiled interface (.wi)
+#   %^export  <id1>, <id2>, ... | all       -- export public symbols & operators
+#   %/include <relative-path>               -- textual include (bootstrapping)
+#
+# Universe suffixes (handled uniformly by lexer on any identifier or operator):
+#   ↑<spec>   (primary Unicode, e.g. Type↑0, Category↑+1, =>>↑u, ∀%↑(u+1))
+#   ^^<spec>  (ASCII fallback,  e.g. Type^^0, Category^^+1, =>>^^u)
+#   ⁰¹²...    (superscript digit shorthand for ↑0, ↑1, ↑2, ...)
+
+# --- Lexical tokens ---
+%/token NewOperator 200 `{(?P<token>.*?)}
+%/token ValueOperator 200 ``{(?P<token>.*?)}
+%/token Identifier 200 (?P<token>\$[a-zA-Z_][a-zA-Z0-9_]*)
+%/token Pragma 200 {%(?P<token>.*?)%}
+%/token Identifier 100 (?P<token>[a-zA-Z\u0370-\u03ff\u1f00-\u1ffe][_a-zA-Z0-9\u0370-\u03ff\u1f00-\u1ffe]*[%?]?'*)
+%/token NewIdentifier 100 `(?P<token>[a-zA-Z\u0370-\u03ff\u1f00-\u1ffe][_a-zA-Z0-9\u0370-\u03ff\u1f00-\u1ffe]*[%?]?'*)
+%/token NewFreeIdentifier 100 ``(?P<token>[a-zA-Z\u0370-\u03ff\u1f00-\u1ffe][_a-zA-Z0-9\u0370-\u03ff\u1f00-\u1ffe]*[%?]?'*)
+%/token Literal 100 (?P<token>"(\\"|\\\\|[^"\\])*")
+%/token Literal 100 (?P<token>[0-9]+(\.[0-9]+)?)
+%/token Literal 100 (?P<token>\.\$?[a-zA-Z\u0370-\u03ff\u1f00-\u1ffe][_a-zA-Z0-9\u0370-\u03ff\u1f00-\u1ffe]*[%?]?'*)
+%/token MCTcmd 300 %\^(?P<token>[^\n]*)\n?
+
+%^package wombat.core
+
+# --- Core AST-level operators ---
+# Procedure calls: tight juxtaposition (f(x), T.prop, Nat`n) binds tighter than space (f x)
+%^operator ProcedureCall (200) [""] (201)
+%^operator ProcedureCall (100) [" "] (101)
+
+# ( expr ) -- syntactic grouping only
+%^operator None ["("] () [")"]
+# _ -- wildcard / ignored value
+%^operator UnderscoreId ["_"]
+
+# Closure input ($ or $in) and output ($out)
+%^operator ClosureArg ["$"]
+%^operator ClosureArg ["$in"]
+%^operator ClosureResult ["$out"]
+
+# Closures (colon ':' always required; includes evil arrows 🕱...)
+%^operator Closure ["{"] () ["=>"|"=>>"|"~>"|"~>>"|"<=>>"|"<<=>>"|"🕱=>"|"🕱=>>"|"🕱~>"|"🕱~>>"] () [":"] () ["}"]
+%^operator Closure ["{"] () [":"] () ["}"]
+%^operator Closure ["{"] [":"] () ["}"]
+
+# Pure structure types: < : body > or < Parent : body > (colon ':' always required)
+%^operator StructureType ["<"] [":"] () [">"]
+%^operator StructureType ["<"] () [":"] () [">"]
+
+# Explicit foreach (bindings use ':' / ':,' type-constraint operators)
+%^operator Foreach ["foreach"] () ["," repeating0 prepend] () ["do"] () ["od"]
+
+# Semicolon sequences actions and separates statements
+%^operator Semicolon (2) [";" repeating1 prepend associative] (2)
+
+# Prefix | forces success targeting (low precedence, extends to next ';')
+%^operator SuccessTarget ["|"] (3)
+
+# Unification / equality constraint
+%^operator Equal (19) ["="] (19)
+
+%^export all
+
+# Bootstrap builtin library interface
+%/include builtin.wh

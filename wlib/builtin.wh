@@ -1,27 +1,11 @@
-# wlib/builtin.wh -- Canonical Wombat4 builtin operators, stratified universe
-# primitives (mugen displacement algebras, Option A predicative Prop↑ℓ),
-# proof combinators, rigid NewType machinery, and core algebraic interfaces.
-#
-# Precedence summary (higher binds tighter):
-#   200/201  "" (tight juxtaposition: f(x), T.prop, Nat`n)
-#   100/101  " " (space application: f x)
-#   95       postfix ⁻¹; prefix @, ∀%, ∃%, ∃!%, NewType, ⋃, ⋂
-#   90/91    // (subset type)
-#   85/84    ^ (exponentiation)
-#   80/80    * (tuple product), ×, /
-#   75/75    +, -, ~ (74), ∩ (76), ∪ (75), -> (72)
-#   70/69    =>, =>>, ~>, ~>>, <=>>, <<=>>, 🕱=>, 🕱=>>, 🕱~>, 🕱~>>
-#   60/60    comparisons & membership (<, <=, >, >=, =?, ==, =%, @=%, ≠..., in...)
-#   55/55    And%, and%
-#   54/54    Or%
-#   52/51    Implies% (right-assoc), Iff% (51/51)
-#   48/47    :, :,, :%, :?, @:%
-#   40/40    , (tuple)
-#   19/19    = (Equal)
-#   15/15    isa..by, convertsTo..by, isEqual, implementedBy, fastOverride, fastConvert
-#   10/9     | (infix pipe)
-#   3        | (prefix success targeting)
-#   2/2      ; (Semicolon)
+# wlib/builtin.wh -- Canonical Wombat4 Topos-founded builtins:
+#   - Small Topos E:  `Type` (small objects) and `Prop` (subobject classifier Ω
+#                     with `⊤` = $Top and `⊥` = $Bottom, `Bool isa Prop`).
+#   - Large World:    `Class` (large collections: `Type : Class`, `Any : Class`,
+#                     large algebraic Structures like Monoid / Category), backed
+#                     silently by a floating `mugen` size engine under the hood.
+#   - Rigid NewTypes: large Structures with contractible model categories
+#                     (`Unique%(StructureIso(s1, s2))`).
 
 %^package wombat.builtin
 
@@ -34,27 +18,33 @@
 `{(48)[":?"] (47)} = $builtin.specifyTypeBool;
 `{(48)["@:%"] (47)} = $builtin.specifyTypePropWitness;
 
-# --- Stratified Universe Hierarchy (mugen displacement polymorphism) ---
-# Type↑ℓ : Type↑(ℓ+1), with cumulativity Type↑ℓ isa Type↑(ℓ+1).
-# Prop↑ℓ isa Type↑ℓ and Prop↑ℓ : Type↑(ℓ+1) (predicative Prop, preserving <=>> reflection).
-# Unannotated `Type`, `Prop`, `Empty`, `Any` receive fresh level metavariables
-# (typical ambiguity) and default to the minimal valid level.
-`Type = $builtin.Type : Type↑+1;
-`Prop = $builtin.Prop : Type↑+1;
-`Empty = $builtin.Empty : Type;
-`Any = $builtin.Any : Type;
-`StructureType = $builtin.StructureType : Type↑+1;
-`QuotientType = $builtin.QuotientType : Type↑+1;
+# --- Large World: Classes & Floating Size (Kelly / Algebraic Set Theory / mugen) ---
+# `Type` is the Class of small types (objects of the topos E).
+# `Class` floats smoothly via mugen (`Class : Class↑+1`) so `Category` and `CAT` work
+# without forcing universe numbers on ordinary programmers.
+`Class = $builtin.Class : Class↑+1;
+`Type = $builtin.Type : Class;
+`Any = $builtin.Any : Class;
+`StructureType = $builtin.StructureType : Class;
+`QuotientType = $builtin.QuotientType : Class;
 
-# --- Ground / Primitive Types (all live in Type↑0) ---
-`Atom = $builtin.Atom : Type↑0;
-`Bool = $builtin.Bool : Type↑0;
-`String = $builtin.String : Type↑0;      # Supports String.fromConstant
-`Nat = $builtin.Nat : Type↑0;            # Formal rigid spec in wlib/spec/nat.wh
-`Int = $builtin.Int : Type↑0;
-`Rational = $builtin.Rational : Type↑0;
-`Real = $builtin.Real : Type↑0;
-`TimeOrder = $builtin.TimeOrder : Type↑0;
+# --- Small Topos E: Objects (`Type`) and Subobject Classifier (`Prop` = Ω) ---
+`Empty = $builtin.Empty : Type;         # Initial object 0 of the topos (bottom of Type lattice)
+`Prop = $builtin.Prop : Type;           # Subobject classifier Ω (small, extensional!)
+`Atom = $builtin.Atom : Type;
+`Bool = $builtin.Bool : Type;           # Decidable truth values (2 ↣ Ω: Bool isa Prop)
+`String = $builtin.String : Type;       # Supports String.fromConstant
+`Nat = $builtin.Nat : Type;             # Formal Dedekind spec in wlib/spec/nat.wh
+`Int = $builtin.Int : Type;
+`Rational = $builtin.Rational : Type;
+`Real = $builtin.Real : Type;
+`TimeOrder = $builtin.TimeOrder : Type;
+
+# Canonical truth-value propositions in Prop (Ω):
+#   $Top (⊤)    -- always witnessed (1 value, `@⊤` succeeds)
+#   $Bottom (⊥) -- always empty (0 values, `@⊥` fails)
+``{["⊤"]} = $Top;
+``{["⊥"]} = $Bottom;
 
 # --- Procedure, Action, Embedding, Isomorphism & Evil arrows ---
 `{(70)["=>"](69)} = $builtin.PartialProcedure;
@@ -69,12 +59,11 @@
 `{(70)["🕱~>>"](69)} = $builtin.EvilTotalAction;
 `{(95)["⁻¹"]} = $builtin.embedRev;
 
+# --- Collection & State Constructors (Class-level functors Type <=>> Type) ---
 `Assignable = $builtin.Assignable : Type <=>> Type;
-
-# --- Collection type constructors & literals ---
 `List = $builtin.List : Type <=>> Type;  # Formal rigid spec in wlib/spec/list.wh
 `MultiSet = $builtin.MultiSet : Type <=>> Type;
-`Set = $builtin.Set : Type <=>> Type;
+`Set = $builtin.Set : Type <=>> Type;    # Power object P(X) = (X =>> Prop)
 `Tuple = $builtin.Tuple : List Type <=>> Type;
 `Vector = $builtin.Vector;
 
@@ -84,7 +73,7 @@
 `{["["] () ["|"] () ["]"]} = $builtin.prependList;
 ``{["∅"]} = $builtin.emptySet;
 
-# () -- 0-tuple, aka unit : Unit
+# () -- 0-tuple, aka unit : Unit (terminal object 1 of the topos)
 ``{["("] [")"]} = $builtin.zeroTuple = `unit : (Tuple[] = `Unit);
 # ,x -- 1-tuple
 `{[","] (41)} = $builtin.oneTuple : ``T <<=>> Tuple[T];
@@ -100,17 +89,19 @@
 `{(80)["/"](81)} = $builtin.divide;
 `{(85)["^"](84)} = $builtin.exponent;
 
-# --- Type lattice, subsets & conversions ---
-`Isa% = $builtin.Isa% : Tuple[Type, Type] <=>> Prop↑+1;
+# --- Adhesive Type Lattice, Subsets & Conversions ---
+# Note: Isa% and ConvertsTo% return truth values in Prop (=>> Prop, not <=>> Prop),
+# preserving Prop = Ω extensionality and avoiding Cantor's paradox.
+`Isa% = $builtin.Isa% : Tuple[Type, Type] =>> Prop;
 `{(15)["isa"](15)["by"](15)} = $builtin.isa;
-`ConvertsTo% = $builtin.ConvertsTo% : Tuple[Type, Type] <=>> Prop↑+1;
+`ConvertsTo% = $builtin.ConvertsTo% : Tuple[Type, Type] =>> Prop;
 `{(15)["convertsTo"](15)["by"](15)} = $builtin.convertsTo;
 `{(15)["isEqual"](15)} = $builtin.isEqual;
 `{(90)["//"](91)} = $builtin.SubsetType;
 
-`UnionType = $builtin.UnionType : Type↑+1;
+`UnionType = $builtin.UnionType : Class;
 `Union = $builtin.Union : Set(Type) =>> Type;
-`IntersectionType = $builtin.IntersectionType : Type↑+1;
+`IntersectionType = $builtin.IntersectionType : Class;
 `Intersection = $builtin.Intersection : Set(Type) =>> Type;
 `{(75)["∪"](75)} = $builtin.unionInfix;
 `{(76)["∩"](76)} = $builtin.intersectionInfix;
@@ -128,12 +119,13 @@
 `{(60)["<%"|"<=%"|">%"|">=%"|"=%"|"≠%" repeating1 prepend](60)} = $builtin.compareChainProp;
 `{(60)["@<%"|"@<=%"|"@>%"|"@>=%"|"@=%"|"@≠%" repeating1 prepend](60)} = $builtin.compareChainPropWitness;
 
-# --- Propositions, quantifiers & proof combinators ---
-`{(55)["And%"](55)} = $builtin.And% : Tuple[Prop, Prop] <=>> Prop;
-`{(55)["and%"](55)} = $builtin.and% : Tuple[``P:Prop, ``Q:Prop] <=>> (P And% Q);
-`{(54)["Or%"](54)} = $builtin.Or% : Tuple[Prop, Prop] <=>> Prop;
+# --- Propositions (Mitchell-Bénabou internal logic of the topos) ---
+# All Prop connectives are ordinary extensional maps `=>> Prop` (Ω).
+`{(55)["And%"](55)} = $builtin.And% : Tuple[Prop, Prop] =>> Prop;
+`{(55)["and%"](55)} = $builtin.and% : Tuple[``P:Prop, ``Q:Prop] =>> (P And% Q);
+`{(54)["Or%"](54)} = $builtin.Or% : Tuple[Prop, Prop] =>> Prop;
 `toOr = $builtin.toOr;
-`Not% = $builtin.Not% : Prop =>> Prop;
+`Not% = $builtin.Not% : Prop =>> Prop;   # Not% P  =%  (P Implies% ⊥)
 `contradict = $builtin.contradict;
 `{(52)["Implies%"](51)} = $builtin.Implies%;
 `toImplies% = $builtin.toImplies%;
@@ -144,10 +136,13 @@
 `toForAll% = $builtin.toForAll%;
 `toExists% = $builtin.toExists%;
 
-# @ extracts the unique value of a singleton type (or fails)
+# @ extracts the unique value of a singleton type (or fails); @⊤ succeeds, @⊥ fails.
 `{["@"](95)} = $builtin.At : Type``T => T;
 
-# --- Disjoint unions, named values & Totalise ---
+# Clean shorthand for contractibility / unique inhabitation (replaces `i =% i`)
+`Unique%(``T:Type) = ∃!%{ T _ =>> Prop : ⊤ };
+
+# --- Disjoint unions, named values & Partial Map Classifier (Totalise) ---
 `NamedValue(``T:Type) = < : `name : Atom; `value : T; >;
 `{(72)["->"](71)} = $builtin.namedValue;
 `DisjointUnion = $builtin.DisjointUnion : List(NamedValue(Type)) <=>> Type;
@@ -159,7 +154,8 @@
 };
 
 # --- Equality, Equivalence, Decidable & Distinguishable ---
-`Relation(``X:Type, ``Y:Type) = < : `Rel% : X * Y <=>> Prop; >;
+# Note: `Rel% : X * Y =>> Prop` (characteristic map in the topos Ω!)
+`Relation(``X:Type, ``Y:Type) = < : `Rel% : X * Y =>> Prop; >;
 `Equivalence(``T:Type) = < Relation(T, T) :
   `refl% : ∀%{ T`x =>> Prop : Rel%(x, x) };
   `sym% : ∀%{ T`x * T`y =>> Prop : Rel%(x, y) Implies% Rel%(y, x) };
@@ -170,6 +166,7 @@
 `Neq%(``T:Type) : T * T =>> Prop;
 Neq%(T)(``x:T, ``y:T) = Not%(Eq%(T)(x, y));
 
+# Decidable(T, TP) means TP : T =>> Prop factors through `Bool isa Prop` (2 ↣ Ω).
 `Decidable(``T:Type, ``TP:T =>> Prop) = < :
   `decideWitness : T`t =>> Union(TP(t), Not%(TP(t)));
   `decideBool : T =>> Bool;
@@ -177,15 +174,16 @@ Neq%(T)(``x:T, ``y:T) = Not%(Eq%(T)(x, y));
 >;
 `Distinguishable(``T:Type) = Decidable(T * T, Eq%(T));
 
-# --- Rigid NewType & Multi-Implementation Declarations ---
-`StructureIsomorphism = $builtin.StructureIsomorphism;
+# --- Category of Models of a Large Structure & Rigid NewTypes ---
+# Every large Structure S induces StructureHom(s1, s2) and StructureIso(s1, s2).
+`StructureHom = $builtin.StructureHom;
+`StructureIso = $builtin.StructureIso;
 
-# A NewType requires a RIGID spec: unique StructureIsomorphism (∃!%) between any two models.
+# A NewType is a small Type defined by a large Structure whose model category
+# is contractible: every two models are UNIQUELY isomorphic (`Unique%`).
 `NewTypeData = < :
-  `Spec : Type`Implementation =>> StructureType;
-  `Unique : ∀%{ Spec(``I1)`s1 * Spec(``I2)`s2 =>> Prop :
-    ∃!%{ StructureIsomorphism(s1, s2)`i =>> Prop : i =% i }
-  };
+  `Spec : StructureType;
+  `Unique : ∀%{ Spec`s1 * Spec`s2 =>> Prop : Unique%(StructureIso(s1, s2)) };
 > = $builtin.NewTypeData;
 
 `{["NewType"](95)} = $builtin.NewType;
@@ -193,7 +191,7 @@ Neq%(T)(``x:T, ``y:T) = Not%(Eq%(T)(x, y));
 `{(15)["fastOverride"](15)["by"](15)} = $builtin.fastOverride;
 `{(15)["fastConvert"](15)["by"](15)} = $builtin.fastConvert;
 
-# --- Core algebraic structures (non-categorical interfaces -> StructureType) ---
+# --- Core Algebraic Structures (Large Structures in Class) ---
 `Magma = < :
   $base = `T : Type;
   `op : T * T =>> T;

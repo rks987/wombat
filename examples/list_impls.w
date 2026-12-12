@@ -1,21 +1,14 @@
 %/include ../wlib/wombat.wh
-# examples/list_impls.w -- Three implementations of List(X) with different
-# performance profiles:
+# examples/list_impls.w -- Three implementations of List(X):
 #   1. ConsList(X)  -- O(1) cons/head/tail, O(n) len/index/append
 #   2. ArrayList(X) -- O(1) len/index, O(n) cons/append
-#   3. RopeList(X)  -- O(1) len, O(log n) append/splitAt/index/cons
-#
-# Because ListSpec(X) is rigid (initial algebra), all three coexist peacefully,
-# fast converters commute automatically, and pragmas / runtime adaptive policies
-# can switch between them transparently.
+#   3. RopeList(X)  -- O(1) len, O(log n) append/splitAt/index/cons (quotient model)
 
 %^package wombat.examples.list_impls
 %^import wombat.spec.nat
 %^import wombat.spec.list
 
-# ============================================================================
 # Implementation 1: Linked ConsList(X)
-# ============================================================================
 `ConsRep (``X:Type) = DisjointUnion(.nil -> Unit, .cons -> X * ConsRep(X));
 
 foreach X:Type do
@@ -25,22 +18,18 @@ foreach X:Type do
     (h, t) = out | { : $ = ConsRep(X).cons(`a, `b) ; (a, b) };
   };
 
-  `ConsListImpl : ListSpec(X)(ConsRep(X)) = @< ListSpec(X)(ConsRep(X)) :
+  `ConsListImpl : ListSpec(X) = @< ListSpec(X) :
     List = ConsRep(X);
     nil = consNil;
     cons = consOp;
     consNotNil = $TBS;
-    foldUnique = $TBS;
     induct = $TBS;
   >;
 
   List(X) implementedBy ConsListImpl;
 od;
 
-# ============================================================================
-# Implementation 2: Contiguous ArrayList(X) = (length : Nat, at : Fin(length) =>> X)
-# Optimal for random indexing, O(1) length, and cache-local iteration.
-# ============================================================================
+# Implementation 2: Contiguous ArrayList(X)
 `ArrayRep (``X:Type) = < :
   `size : Nat;
   `at : Fin(size) =>> X;
@@ -49,7 +38,7 @@ od;
 foreach X:Type do
   `arrNil : ArrayRep(X) = @< ArrayRep(X) :
     size = Nat.zero;
-    at = { Fin(Nat.zero)`i =>> X : i : Empty }; # vacuous total function from Empty
+    at = { Fin(Nat.zero)`i =>> X : i : Empty };
   >;
 
   `arrCons : (X * ArrayRep(X)) <=>> ArrayRep(X) = { (X`h * ArrayRep(X)`a) <=>> ArrayRep(X)`out :
@@ -71,18 +60,16 @@ foreach X:Type do
     };
   };
 
-  `ArrayListImpl : ListSpec(X)(ArrayRep(X)) = @< ListSpec(X)(ArrayRep(X)) :
+  `ArrayListImpl : ListSpec(X) = @< ListSpec(X) :
     List = ArrayRep(X);
     nil = arrNil;
     cons = arrCons;
     consNotNil = $TBS;
-    foldUnique = $TBS;
     induct = $TBS;
   >;
 
   List(X) implementedBy ArrayListImpl;
 
-  # Fast O(1) overrides for ArrayList (discharging evilness via proof)
   `arrLenFast : ArrayRep(X) 🕱=>> Nat = { ArrayRep(X)`a 🕱=>> Nat : a.size };
   arrLenFast fastOverride List(X).len by $TBS;
 
@@ -92,8 +79,6 @@ foreach X:Type do
   };
   arrIndexFast fastOverride List(X).index by $TBS;
 
-  # Fast O(n) converter ArrayRep(X) -> ConsRep(X)
-  # Proving it preserves nil and cons guarantees equality with canonical unique iso!
   `arrToCons : ArrayRep(X) =>> ConsRep(X) = { ArrayRep(X)`a =>> ConsRep(X) :
     `build = { Nat`idx =>> ConsRep(X) :
       idx | (
@@ -107,10 +92,7 @@ foreach X:Type do
   arrToCons fastConvert (ArrayListImpl, ConsListImpl) by $TBS;
 od;
 
-# ============================================================================
-# Implementation 3: Weight-balanced RopeList(X) (binary tree of ArrayRep chunks)
-# Optimal for O(log n) concatenation, splitting, and balanced indexing.
-# ============================================================================
+# Implementation 3: Weight-balanced RopeList(X) (quotient model)
 `RopeNode (``X:Type) = DisjointUnion(
   .empty -> Unit,
   .leaf  -> ArrayRep(X),
@@ -153,12 +135,9 @@ foreach X:Type do
     )
   };
 
-  # Note: RopeNode(X) itself has multiple trees representing the same sequence!
-  # So RopeList is a QUOTIENT implementation of List(X) modulo sequence equivalence
-  # (two ropes are equivalent iff they flatten to the same ArrayRep/ConsRep).
   `ropeFlatten : RopeNode(X) =>> ConsRep(X) = $TBS;
   `RopeEquiv : Equivalence(RopeNode(X)) = @< Equivalence(RopeNode(X)) :
-    Rel% = { RopeNode(X)`r1 * RopeNode(X)`r2 <=>> Prop : ropeFlatten(r1) =% ropeFlatten(r2) };
+    Rel% = { RopeNode(X)`r1 * RopeNode(X)`r2 =>> Prop : ropeFlatten(r1) =% ropeFlatten(r2) };
     refl% = $TBS;
     sym% = $TBS;
     trans% = $TBS;
@@ -166,18 +145,12 @@ foreach X:Type do
 
   List(X) implementedBy (RopeNode(X), RopeEquiv, $TBS);
 
-  # Fast overrides (each must also respect RopeEquiv, which holds because
-  # length, append, and indexing depend only on the flattened sequence!)
   ropeLen fastOverride List(X).len by $TBS;
   ropeConcat fastOverride List(X).append by $TBS;
   ropeIndexFast fastOverride List(X).index by $TBS;
 od;
 
-# ============================================================================
-# Example workload showing pragmas & adaptive runtime selection
-# ============================================================================
-# Build by repeated cons (optimal in ConsList), then switch to ArrayList for
-# repeated random indexing, or let the runtime choose adaptively.
+# Pragma-guided & adaptive usage
 `buildThenQuery : Nat * List(Nat) =>> Nat = { Nat`n * List(Nat)`queries =>> Nat :
   {% useImpl List.ConsListImpl %}
   `build = { Nat`k =>> List(Nat) :
@@ -188,18 +161,14 @@ od;
   };
   `data : List(Nat) = build(n);
 
-  # Compiler inserts a single O(n) ConsList -> ArrayList conversion at this boundary
   {% useImpl List.ArrayListImpl %}
   `indexed : List(Nat) = data;
 
-  # Sum indexed lookups in O(1) per query instead of O(n) per query
   List(Nat).fold(Nat, Nat.zero, { Nat`q * Nat`acc =>> Nat :
     (q | ({ : List(Nat).index(indexed, $) } ~ { : Nat.zero })) + acc
   })(queries)
 };
 
-# Adaptive policy: compiler emits Dynamic(List(Nat)) and runtime migrates if
-# indexing/concatenation profile crosses amortized hysteresis threshold
 `adaptivePipeline : List(Nat) * List(Nat) =>> List(Nat) = { List(Nat)`a * List(Nat)`b =>> List(Nat) :
   {% implPolicy adaptive %}
   a + b + a + b

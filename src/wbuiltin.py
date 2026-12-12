@@ -183,7 +183,7 @@ class WType:
             return val
         if self is BUILTIN_EMPTY:
             return FAIL
-        if self is BUILTIN_TYPE and isinstance(val, WType):
+        if self in (BUILTIN_TYPE, BUILTIN_CLASS) and isinstance(val, WType):
             return val
         if isinstance(val, WConstant):
             fc = self.get_property(".fromConstant")
@@ -301,18 +301,23 @@ def _atom_from_constant(arg: Any) -> Any:
 
 # --- Core primitive types ---
 
-BUILTIN_ANY = WType("Any")
+BUILTIN_CLASS = WType("Class")
+BUILTIN_ANY = WType("Any", supertypes=(BUILTIN_CLASS,))
 BUILTIN_EMPTY = WType("Empty")
-BUILTIN_TYPE = WType("Type", supertypes=(BUILTIN_ANY,))
+BUILTIN_TYPE = WType("Type", supertypes=(BUILTIN_CLASS, BUILTIN_ANY))
 BUILTIN_PROP = WType("Prop", supertypes=(BUILTIN_TYPE, BUILTIN_ANY))
+BUILTIN_TOP = WType("$Top", supertypes=(BUILTIN_PROP, BUILTIN_TYPE, BUILTIN_ANY))
+BUILTIN_BOTTOM = WType("$Bottom", supertypes=(BUILTIN_PROP, BUILTIN_TYPE, BUILTIN_ANY))
 BUILTIN_UNIT = WType("Unit", supertypes=(BUILTIN_ANY,))
 BUILTIN_ATOM = WType("Atom", supertypes=(BUILTIN_ANY,))
-BUILTIN_BOOL = WType("Bool", supertypes=(BUILTIN_ANY,))
+BUILTIN_BOOL = WType("Bool", supertypes=(BUILTIN_PROP, BUILTIN_ANY))
 BUILTIN_STRING = WType("String", supertypes=(BUILTIN_ANY,))
 BUILTIN_INT = WType("Int", supertypes=(BUILTIN_ANY,))
 BUILTIN_NAT = WType("Nat", supertypes=(BUILTIN_INT, BUILTIN_ANY))
 BUILTIN_RATIONAL = WType("Rational", supertypes=(BUILTIN_ANY,))
 BUILTIN_REAL = WType("Real", supertypes=(BUILTIN_ANY,))
+BUILTIN_TIME_ORDER = WType("TimeOrder", supertypes=(BUILTIN_ANY,))
+BUILTIN_ASSIGNABLE = WTypeConstructor("Assignable", supertypes=(BUILTIN_ANY,))
 BUILTIN_LIST = WTypeConstructor("List", supertypes=(BUILTIN_ANY,))
 BUILTIN_MULTISET = WTypeConstructor("MultiSet", supertypes=(BUILTIN_ANY,))
 BUILTIN_SET = WTypeConstructor("Set", supertypes=(BUILTIN_ANY,))
@@ -456,8 +461,11 @@ class WBuiltinNamespace:
 
 BUILTIN = WBuiltinNamespace(
     {
+        "Class": BUILTIN_CLASS,
         "Type": BUILTIN_TYPE,
         "Prop": BUILTIN_PROP,
+        "Top": BUILTIN_TOP,
+        "Bottom": BUILTIN_BOTTOM,
         "Empty": BUILTIN_EMPTY,
         "Any": BUILTIN_ANY,
         "Atom": BUILTIN_ATOM,
@@ -469,6 +477,8 @@ BUILTIN = WBuiltinNamespace(
         "Int": BUILTIN_INT,
         "Rational": BUILTIN_RATIONAL,
         "Real": BUILTIN_REAL,
+        "TimeOrder": BUILTIN_TIME_ORDER,
+        "Assignable": BUILTIN_ASSIGNABLE,
         "List": BUILTIN_LIST,
         "MultiSet": BUILTIN_MULTISET,
         "Set": BUILTIN_SET,
@@ -693,7 +703,12 @@ def eval_node(node: A.AstNode, env: Dict[str, Any]) -> Any:
 
 
 def make_initial_env() -> Dict[str, Any]:
-    return {"$builtin": BUILTIN}
+    return {
+        "$builtin": BUILTIN,
+        "$Top": BUILTIN_TOP,
+        "$Bottom": BUILTIN_BOTTOM,
+        "Class": BUILTIN_CLASS,
+    }
 
 
 def eval_ast(root: A.AstClosure, env: Optional[Dict[str, Any]] = None) -> Any:

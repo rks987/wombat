@@ -1,13 +1,11 @@
 %/include ../wlib/wombat.wh
-# examples/nat_impls.w -- Multiple implementations of Nat, fast 🕱-discharged
-# overrides, and a verified fast converter (separately compiled against wombat.spec.nat).
+# examples/nat_impls.w -- Multiple implementations of Dedekind's Nat,
+# fast 🕱-discharged overrides, and a verified fast converter.
 
 %^package wombat.examples.nat_impls
 %^import wombat.spec.nat
 
-# ============================================================================
-# Implementation 1: Unary Peano representation (List of Units / inductive tag)
-# ============================================================================
+# Implementation 1: Unary Peano representation
 `UnaryRep = DisjointUnion(.z -> Unit, .s -> UnaryRep);
 
 `unaryZero : UnaryRep = UnaryRep.z(unit);
@@ -16,28 +14,21 @@
   u = v | { : $ = UnaryRep.s(`inner) ; inner };
 };
 
-`NatUnary : NatSpec(UnaryRep) = @< NatSpec(UnaryRep) :
+`NatUnary : NatSpec = @< NatSpec :
   Nat = UnaryRep;
   zero = unaryZero;
   succ = unarySucc;
-  succNotZero = $TBS; # disjoint union tags .s and .z are distinct
-  foldUnique = $TBS;  # universal recursor on UnaryRep
-  induct = $TBS;      # structural induction on UnaryRep
+  succNotZero = $TBS;
+  induct = $TBS;
 >;
 
 Nat implementedBy NatUnary;
 
-# ============================================================================
 # Implementation 2: Canonical Binary representation (LSB-first, no trailing 0s)
-#   BZero       = 0
-#   BEven(p)    = 2 * p         (for p > 0, represented via PosBin)
-#   BOdd(n)     = 2 * n + 1
-# Canonical encoding ensures 1-to-1 bijection with Nat (no duplicate zeros).
-# ============================================================================
 `PosBin = DisjointUnion(
-  .one -> Unit,      # 1
-  .x2  -> PosBin,    # 2 * p       (p >= 1)
-  .x2p1 -> PosBin    # 2 * p + 1   (p >= 1)
+  .one  -> Unit,
+  .x2   -> PosBin,
+  .x2p1 -> PosBin
 );
 `BinRep = DisjointUnion(.zero -> Unit, .pos -> PosBin);
 
@@ -71,21 +62,18 @@ Nat implementedBy NatUnary;
   b = c | { : $ = BinRep.pos(`p) ; posPred(p) };
 };
 
-`NatBinary : NatSpec(BinRep) = @< NatSpec(BinRep) :
+`NatBinary : NatSpec = @< NatSpec :
   Nat = BinRep;
   zero = binZero;
   succ = binSucc;
-  succNotZero = $TBS; # binSucc always produces BinRep.pos(_)
-  foldUnique = $TBS;  # universal recursor on BinRep
-  induct = $TBS;      # strong induction on bit-length of BinRep
+  succNotZero = $TBS;
+  induct = $TBS;
 >;
 
-# No conflict with NatUnary: NatSpec is rigid (NewTypeData.Unique)!
+# No conflict with NatUnary: Mod(NatSpec) is contractible!
 Nat implementedBy NatBinary;
 
-# ============================================================================
 # Fast O(log n) addition override on NatBinary (evil 🕱 discharged by proof)
-# ============================================================================
 `posAdd : PosBin * PosBin =>> PosBin = { PosBin`a * PosBin`b =>> PosBin :
   (a, b) | (
     { : $ = (PosBin.one(unit), `q)        ; posSucc q }
@@ -97,7 +85,6 @@ Nat implementedBy NatBinary;
   )
 };
 
-# Marked 🕱=>> because it peeks under Nat's abstraction at BinRep directly
 `binAddFast : BinRep * BinRep 🕱=>> BinRep = { BinRep`a * BinRep`b 🕱=>> BinRep :
   (a, b) | (
     { : $ = (BinRep.zero(unit), `y) ; y }
@@ -106,14 +93,9 @@ Nat implementedBy NatBinary;
   )
 };
 
-# Discharging evilness: prove binAddFast agrees with Nat.addNat across the canonical iso
 binAddFast fastOverride Nat.addNat by $TBS;
 
-# ============================================================================
 # Verified fast converter BinRep -> UnaryRep
-# Because NatSpec is rigid, proving `binToUnary` is a NatHom automatically proves
-# it equals the unique canonical isomorphism from NatBinary to NatUnary!
-# ============================================================================
 `unaryDouble : UnaryRep =>> UnaryRep = { UnaryRep`u =>> UnaryRep :
   u | (
     { : $ = UnaryRep.z(unit) ; UnaryRep.z(unit) }
@@ -139,20 +121,16 @@ binAddFast fastOverride Nat.addNat by $TBS;
 `binToUnaryHom : NatHom(NatBinary, NatUnary) = @< NatHom(NatBinary, NatUnary) :
   fn = binToUnary;
   presZero = @(binToUnary(binZero) =% unaryZero);
-  presSucc = $TBS; # induction on PosBin
+  presSucc = $TBS;
 >;
 
 binToUnary fastConvert (NatBinary, NatUnary) by binToUnaryHom;
 
-# ============================================================================
-# Pragma-guided usage & subset lowering
-# ============================================================================
 `sumFast : Nat * Nat =>> Nat = { Nat`a * Nat`b =>> Nat :
   {% useImpl NatBinary %}
   a + b
 };
 
-# Values narrowed to Nat64 lower directly to unboxed 64-bit machine words
 `smallAdd : Nat64 * Nat64 =>> Nat = { Nat64`a * Nat64`b =>> Nat :
   a + b
 };

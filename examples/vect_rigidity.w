@@ -1,20 +1,14 @@
 %/include ../wlib/wombat.wh
 # examples/vect_rigidity.w -- The Vector Space / Stuff-Structure-Property showcase.
-#
-# Demonstrates the exact mathematical boundary from Appendix A of docs/techSpec.typ:
-#   1. Abstract coordinate-free Vect(K) is a StructureType (interface).
-#      Algorithms written against it are guaranteed basis-independent!
-#   2. Unbased n-dimensional vector space Vect(K, 2) is CATEGORICAL (all models
-#      are isomorphic) but NOT RIGID: it has non-trivial automorphisms in GL_2(K),
-#      so it FAILS NewTypeData.Unique and CANNOT freely switch implementations.
-#   3. Adding a distinguished basis (extra STRUCTURE in Baez's trichotomy) produces
-#      CoordVect(K, n), which satisfies a universal property (free K-vector space
-#      on Fin(n)), IS rigid, and cleanly supports Dense vs Sparse implementations!
+#   1. Coordinate-free `Vect(F)` is a large Structure (basis-free by parametricity!).
+#   2. Unbased 2D vector space has non-trivial automorphism `swapAuto2 ≠ idAuto2`
+#      in GL_2(F) -> Mod is NOT contractible -> CANNOT freely switch implementations.
+#   3. Adding a distinguished basis (`CoordVectSpec(F, n)`) makes Mod contractible
+#      (`Unique%(StructureIso(c1, c2))`) -> valid rigid NewType with Dense vs Sparse!
 
 %^package wombat.examples.vect_rigidity
 %^import wombat.spec.nat
 
-# --- Minimal Field interface (StructureType, non-categorical) ---
 `Field = < :
   $base = `K : Type;
   `zero : K;
@@ -24,19 +18,17 @@
   `mul : K * K =>> K;
   `inv : (K // { : $ ≠% zero }) =>> K;
   `zeroNeqOne : Neq%(K)(zero, one);
-  `fieldLaws : Prop; # ring + commutativity + inverse axioms (elided for brevity)
+  `fieldLaws : Prop;
 >;
 
-# ============================================================================
-# Part 1: Coordinate-free Vector Space (StructureType -- NO basis!)
-# ============================================================================
+# Coordinate-free Vector Space (large Structure in Class -- NO basis!)
 `Vect (``F:Field) = < :
   $base = `V : Type;
   `vZero : V;
   `vAdd : V * V =>> V;
   `vNeg : V =>> V;
   `scale : F.K * V =>> V;
-  `addAbelian : AbelianGroup; # carrier V, op vAdd, unit vZero, inv vNeg
+  `addAbelian : AbelianGroup;
   `scaleDistV : ∀%{ F.K`a * V`u * V`v =>> Prop :
     scale(a, vAdd(u, v)) =% vAdd(scale(a, u), scale(a, v))
   };
@@ -55,19 +47,12 @@
   `presScale : ∀%{ F.K`a * V1.V`u =>> Prop : fn(V1.scale(a, u)) =% V2.scale(a, fn u) };
 >;
 
-# Any pure function parameterized over `Vect(F)` is AUTOMATICALLY basis-independent!
-# The compiler forbids writing `v[0]` because no basis exists in `Vect(F)`.
+# Basis-independent by construction (no coordinate access exists on `Vect(F)`!)
 `linearComb2 = { Field`F * Vect(F)`W * F.K`a * W.V`u * F.K`b * W.V`v =>> W.V :
   W.vAdd(W.scale(a, u), W.scale(b, v))
 };
 
-# ============================================================================
-# Part 2: Why unbased 2D vector space FAILS rigidity (non-trivial GL_2(K)!)
-# ============================================================================
-# Even if we restrict `Vect(F)` by the PROPERTY "has dimension 2" (a Prop:
-# ∃%{ V * V : linearly independent and spanning }), there is NO unique iso
-# between two models — indeed a single model (K * K) has a non-identity
-# automorphism `swap2 : (x, y) -> (y, x)`!
+# Why unbased 2D vector space FAILS contractibility (swapAuto2 ≠ idAuto2 in GL_2)
 `PairVect (``F:Field) : Vect(F) = @< Vect(F) :
   V = F.K * F.K;
   vZero = (F.zero, F.zero);
@@ -95,49 +80,33 @@
   presScale = $TBS;
 >;
 
-# Theorem: swapAuto2 is a linear isomorphism DISTINCT from idAuto2
-# (witnessed on (1, 0), since 1 ≠ 0 in any Field).
-# Therefore unbased 2D Vect CANNOT satisfy NewTypeData.Unique!
 `unbasedVectNotRigid = { Field`F =>> Neq%(LinearMap(F, PairVect F, PairVect F))(swapAuto2 F, idAuto2 F) :
-  # Evaluating both on (F.one, F.zero) gives (F.zero, F.one) vs (F.one, F.zero),
-  # contradicting F.zeroNeqOne.
   $TBS
 };
 
-# ============================================================================
-# Part 3: Rigidifying by adding a BASIS (extra STRUCTURE -> universal property!)
-# ============================================================================
-# CoordVectSpec(F, n) adds a distinguished basis `basis : Fin(n) =>> V` plus
-# the universal property of the free F-vector space on Fin(n):
-#   every function `Fin(n) =>> W.V` extends UNIQUELY to a LinearMap `V -> W`.
-# By initialUniqueIso, ANY two models of CoordVectSpec(F, n) are UNIQUELY isomorphic!
-`CoordVectSpec (``F:Field, ``n:Nat) = { Type`Impl =>> StructureType : < Vect(F) :
-  V = Impl;
+# Rigidifying by adding a BASIS (extra STRUCTURE -> free F-vector space on Fin(n))
+`CoordVectSpec (``F:Field, ``n:Nat) = < Vect(F) :
   `basis : Fin(n) =>> V;
-
-  # Universal property of the free vector space on Fin(n):
   `extendUnique : ∀%{ Vect(F)`W * (Fin(n) =>> W.V)`onBasis =>> Prop :
     ∃!%{ LinearMap(F, $self, W)`lm =>> Prop :
       ∀%{ Fin(n)`i =>> Prop : lm.fn(basis i) =% onBasis(i) }
     }
   };
-> };
+>;
 
 `coordVectUniqueIso (``F:Field, ``n:Nat) : ∀%{
-    CoordVectSpec(F, n)(``V1)`c1 * CoordVectSpec(F, n)(``V2)`c2 =>> Prop :
-  ∃!%{ StructureIsomorphism(c1, c2)`i =>> Prop : i =% i }
-} = $TBS; # immediate from extendUnique (exact same proof pattern as initialUniqueIso!)
+    CoordVectSpec(F, n)`c1 * CoordVectSpec(F, n)`c2 =>> Prop :
+  Unique%(StructureIso(c1, c2))
+} = $TBS;
 
-# Now CoordVect(F, n) IS a valid rigid NewType with freely swappable implementations!
 `CoordVect (``F:Field, ``n:Nat) = NewType @< NewTypeData :
   Spec = CoordVectSpec(F, n);
   Unique = coordVectUniqueIso(F, n);
 >;
 
-# --- Implementation A: Dense array (Fin(n) =>> F.K) ---
 foreach F:Field, n:Nat do
   `DenseRep = Fin(n) =>> F.K;
-  `DenseCoordVect : CoordVectSpec(F, n)(DenseRep) = @< CoordVectSpec(F, n)(DenseRep) :
+  `DenseCoordVect : CoordVectSpec(F, n) = @< CoordVectSpec(F, n) :
     V = DenseRep;
     vZero = { Fin(n) _ =>> F.K : F.zero };
     vAdd = { DenseRep`u * DenseRep`v =>> DenseRep :
@@ -158,15 +127,10 @@ foreach F:Field, n:Nat do
 
   CoordVect(F, n) implementedBy DenseCoordVect;
 
-  # --- Implementation B: Sparse representation (finite map of non-zero entries) ---
-  # Represented as a quotient of lists of (Fin(n), F.K) pairs modulo sum-of-entries,
-  # or a sorted association list of non-zero coordinates.
   `SparseEntry = Fin(n) * (F.K // { : $ ≠% F.zero });
-  `SparseRep = Set(SparseEntry); # quotient/functional invariant elided for brevity
-  `SparseCoordVect : CoordVectSpec(F, n)(SparseRep) = $TBS;
+  `SparseRep = Set(SparseEntry);
+  `SparseCoordVect : CoordVectSpec(F, n) = $TBS;
 
-  # Because CoordVect(F, n) IS rigid (basis is fixed!), Dense and Sparse can be
-  # swapped freely by pragmas, compiler specialization, or runtime sparsity heuristics!
   CoordVect(F, n) implementedBy SparseCoordVect;
 od;
 

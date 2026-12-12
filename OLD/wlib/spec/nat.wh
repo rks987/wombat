@@ -1,0 +1,122 @@
+%/include ../wombat.wh
+# wlib/spec/nat.wh -- Predicative, rigid specification-only interface for Nat.
+#
+# Under Option A (predicative Prop↑ℓ, Appendix B), NatSpec includes the
+# universal-property recursor `foldUnique` (Lawvere natural numbers object /
+# initial algebra of 1 + X), making uniqueness of isomorphisms completely
+# predicative via `initialAlgebraUniqueIso` in `wombat.spec.rigidity`.
+
+%^package wombat.spec.nat
+%^import wombat.spec.rigidity
+
+# --- Rigid, predicative specification for Nat ---
+`NatSpec = { Type↑0`Impl =>> StructureType↑1 : < :
+  `Nat = Impl;
+  `zero : Nat;
+  `succ : Nat <=>> Nat;
+  `succNotZero : ∀%{ Nat`n =>> Prop↑0 : Neq%(Nat)(succ n, zero) };
+
+  # Universal property (Lawvere NNO / initiality): for any (A, z, step) at any
+  # universe level (mugen shift-polymorphic), there is a unique recursor h : Nat =>> A.
+  `foldUnique : ∀%{ Type`A * A`z * (A =>> A)`step =>> Prop :
+    ∃!%{ (Nat =>> A)`h =>> Prop :
+      (h(zero) =% z) And% ∀%{ Nat`n =>> Prop : h(succ n) =% step(h n) }
+    }
+  };
+
+  # Induction principle (polymorphic in predicate universe level via mugen)
+  `induct : ∀%{ (Nat =>> Prop)`p =>> Prop :
+    (p(zero) And% ∀%{ Nat`n =>> Prop : p(n) Implies% p(succ n) })
+    Implies% ∀%{ Nat`n =>> Prop : p(n) }
+  };
+> };
+
+`NatHom (``ns1:NatSpec(``N1), ``ns2:NatSpec(``N2)) = < :
+  `fn : N1 =>> N2;
+  `presZero : fn(ns1.zero) =% ns2.zero;
+  `presSucc : ∀%{ N1`x =>> Prop↑0 : fn(ns1.succ x) =% ns2.succ(fn x) };
+>;
+
+# Predicative rigidity theorem: direct corollary of foldUnique / initialUniqueIso!
+`natSpecUniqueIso : ∀%{ NatSpec(``N1)`ns1 * NatSpec(``N2)`ns2 =>> Prop↑0 :
+  ∃!%{ StructureIsomorphism(ns1, ns2)`i =>> Prop↑0 : i =% i }
+} = $TBS;
+
+# Define the abstract rigid NewType Nat : Type↑0
+`Nat = NewType @< NewTypeData :
+  Spec = NatSpec;
+  Unique = natSpecUniqueIso;
+>;
+
+# --- Derived operations & interfaces attached via isEqual ---
+`NatWithArith = NewType < Nat.$spec :
+  `addNat : Nat * Nat =>> Nat = { Nat`m * Nat`n =>> Nat :
+    m | (
+      { : $ = zero ; n }
+    + { : $ = succ `k ; succ(addNat(k, n)) }
+    )
+  };
+
+  `mulNat : Nat * Nat =>> Nat = { Nat`m * Nat`n =>> Nat :
+    m | (
+      { : $ = zero ; zero }
+    + { : $ = succ `k ; addNat(n, mulNat(k, n)) }
+    )
+  };
+
+  `leNat% : Nat * Nat =>> Prop↑0 = { Nat`m * Nat`n =>> Prop↑0 :
+    ∃%{ Nat`k =>> Prop↑0 : addNat(m, k) =% n }
+  };
+
+  `eqNatBool : Nat * Nat =>> Bool = { Nat`m * Nat`n =>> Bool :
+    (m, n) | (
+      { : $ = (zero, zero) ; Bool.true }
+    + { : $ = (zero, succ _) ; Bool.false }
+    + { : $ = (succ _, zero) ; Bool.false }
+    + { : $ = (succ `a, succ `b) ; eqNatBool(a, b) }
+    )
+  };
+
+  `isDistinguishable = @< Distinguishable(Nat) :
+    decideBool = eqNatBool;
+    decideWitness = $TBS;
+    decideSucceed = $TBS;
+  >;
+
+  `addMonoid = @< CommutativeMonoid :
+    T = Nat;
+    op = addNat;
+    unit = zero;
+    assoc = $TBS;
+    twoSidedUnit = $TBS;
+    comm = $TBS;
+  >;
+
+  `mulMonoid = @< CommutativeMonoid :
+    T = Nat;
+    op = mulNat;
+    unit = succ zero;
+    assoc = $TBS;
+    twoSidedUnit = $TBS;
+    comm = $TBS;
+  >;
+
+  `order = @< TotalOrder :
+    T = Nat;
+    le% = leNat%;
+    refl% = $TBS;
+    antisym% = $TBS;
+    trans% = $TBS;
+    total% = $TBS;
+    decidable = $TBS;
+  >;
+>;
+
+Nat isEqual NatWithArith;
+
+# --- Bounded machine-word subsets (subset types, not full Nat models) ---
+`PosNat = Nat // { : $ ≠% Nat.zero };
+`Nat64  = Nat // { : $ <% (2 ^ 64) };
+`Fin (``n:Nat) = Nat // { : $ <% n };
+
+%^export NatSpec, NatHom, natSpecUniqueIso, Nat, PosNat, Nat64, Fin
