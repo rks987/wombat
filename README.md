@@ -18,9 +18,10 @@
 ```text
 docs/
   techSpec.typ            Unified Wombat4 Technical Specification (Typst)
-                          including Appendices A (Rigidity & Multi-Implementations),
-                          B (Types, Classes & Hidden mugen Stratification), and
-                          C (Separate Compilation, Compiler & Runtime)
+                          including TLA+ temporal logic, Appendices A (Rigidity &
+                          Multi-Implementations), B (Types, Classes & Hidden mugen
+                          Stratification), and C (Separate Compilation, Compiler & Runtime)
+  techSpec.pdf            Compiled PDF specification ready to read on GitHub
 src/
   lexer.py                Configurable lexer (with optional uniform size suffixes)
   woperator.py            Mixfix & repeating operator table

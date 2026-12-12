@@ -1,4 +1,12 @@
 #set document(title: "Wombat4 Technical Specification")
+#set page(margin: (x: 2.2cm, y: 2.2cm), numbering: "1")
+#set text(
+  font: ("Libertinus Serif", "STIX Two Text", "Symbola", "Noto Sans Symbols 2", "Noto Sans Math"),
+  size: 10.5pt,
+)
+#show raw: set text(
+  font: ("DejaVu Sans Mono", "Noto Sans Mono", "Symbola", "Noto Sans Symbols 2", "Noto Sans Math"),
+)
 #set heading(numbering: "1.1")
 
 = Wombat4 Technical Specification
@@ -74,6 +82,7 @@ A Wombat file is an expression, and it is expressions all the way down, separate
 
 Every procedure takes one input type (often a tuple) and produces one output type:
 
+#block(breakable: false)[
 #table(
   columns: (auto, auto),
   inset: 6pt,
@@ -85,6 +94,7 @@ Every procedure takes one input type (often a tuple) and produces one output typ
   [`X <<=>> Y`], [Isomorphism: total forward and total reverse],
   [`🕱=>`, `🕱=>>`, `🕱~>`, `🕱~>>`], [Evil variants permitted to peek under a `NewType`'s abstraction; evilness is discharged by proving semantic compliance with the declared specification],
 )
+]
 
 Note that `.to`, `.rev`, and `.injective` are properties of the *embedding type* `(X <=>> Y)`, never of the procedure value `f` (writing `f.to` would invoke `f` with the `Atom` `.to`).
 
@@ -278,17 +288,110 @@ One-way conversions are declared with `X convertsTo Y by { X =>> Y : ... }`, wit
   - `P Or% Q`: symmetric intro `toOr p` / `toOr q`; elim `pq.elim(f, g)` into any `Prop`.
   - `Not% P` (`= P Implies% ⊥`): elim `contradict(p, np) : Empty` (upcasts to any target type).
   - `P Implies% Q`: `toImplies%` (`(P =>> Q) <<=>> (P Implies% Q)`); elim `imp.given(p)`.
-  - `∀%`: `toForAll%`; elim `allP.at(x)`. Over any small `X : Type`, `∀%{ X`x =>> Prop : P(x) } : Prop` stays small!
+  - `∀%`: `toForAll%`; elim `allP.at(x)`. Over any small `X : Type`, #raw("∀%{ X`x =>> Prop : P(x) } : Prop") stays small!
   - `∃%`: `toExists%(x, px)`; elim #raw("(`x, `px) = exP.pickOne") introduces a local variable in `X // P` that may eliminate into any `Prop` (or into a value proved independent of the witness, preserving constructive topos soundness without requiring the Axiom of Choice).
   - `∃!%`: derived unique existence; elim `ex1P.pickIt` extracts the unique morphism/value (100% constructively valid in every Elementary Topos!).
 
-= Actions, Time, and Execution
+= Actions, Time, and Temporal Logic (TLA+)
 
-- *`TimeOrder`:* Every action call (`~>`, `~>>`) carries distinct start and end `TimeOrder` stamps, forming a total order across calls. Action calls separated by `;` are ordered left-to-right; pure expressions between actions run outside time inside the topos.
-- *Compilation vs. Runtime:* Compilation is simply the portion of type narrowing and opportunistic proving performed before time `0`. The compiler tracks dependency edges between expressions so that, at runtime, whenever an action completes, every waiting expression narrows and advances immediately.
-- *Core compiler proof obligations:* (1) diamond compatibility for `isa`/`convertsTo`, (2) `Prop` witnesses wherever required, (3) branch agreement for `+` combines, (4) `NewTypeData.Unique` contractibility, and (5) semantic compliance when discharging `🕱` evil arrows.
+Pure expressions (`=>`, `=>>`) live timelessly inside the small topos $cal(E)$. Interaction with mutable state, concurrency, and the external world is mediated by *Actions* (`~>`, `~>>`), ordered by `TimeOrder` and specified/verified using *Temporal Logic of Actions (TLA+)* embedded directly in Wombat's small `Prop` ($Omega$).
+
+== `TimeOrder`, Actions (`~>`, `~>>`), and Sequencing (`;`)
+
+- *`TimeOrder`:* A primitive linear order in `Type` (`TimeOrder : Type`). Every executed action call carries distinct start and end stamps in `TimeOrder`, forming a total order across executed calls. Pure expressions between actions have no `TimeOrder` stamp and execute concurrently outside time.
+- *Pure-to-action coercion:* Pure functions embed automatically into actions: `(X =>> Y) isa (X ~>> Y)` and `(X => Y) isa (X ~> Y)`.
+- *Sequencing (`;`):* In `a ; b`, `a`'s value is discarded, failure of `a` propagates, and `b`'s value is returned. Whenever `a` and `b` are actions, `;` imposes `end(a) < start(b)` in `TimeOrder`; when `a` and `b` are pure, they remain timeless and may advance concurrently.
+- *Transactional partial actions (`~>`):* If a partial action fails (narrows to `Empty`), any tentative mutable-state updates performed inside that failing branch are rolled back, preserving clean failure-driven branching with `+` and `~`.
+
+== Mutable State: `Assignable(X)`, `new`, `:=`, and Implicit Dereferencing
+
+Following Algol 68 and Robert Harper, identifiers always denote *immutable values*. Mutable state is represented by an `Assignable(X)` — an immutable heap-allocated reference handle in `Type` (`Assignable : Type <=>> Type`):
+
+- *Heap allocation (`new`):* `new X` is an action (`~>> Assignable(X)`) allocating a fresh assignable cell holding an `X` on the heap (optionally initialized immediately, e.g. `c = new Nat 0`, or allocated and assigned via `c = new Nat ; c := 0`).
+- *Implicit dereferencing (`Assignable(X) convertsTo X`):* In direct homage to Algol 68's dereferencing coercion and Wombat's Universal Conversion Rule (Section 6.3), every `Assignable(X)` converts automatically to `X` by executing a read action at the current `TimeOrder`:
+  ```
+  foreach X:Type do
+    Assignable(X) convertsTo X by Assignable(X).get;
+  od
+  ```
+  Thus an assignable counter `c : Assignable(Nat)` may be read directly wherever a `Nat` is expected (e.g. `c + 1` or `n = c`), while explicit `c.get` remains available when a procedure value is needed.
+- *Assignment and compound updates (`:=`, `+:=`, `-:=`, `×:=`):* Writing to an `Assignable(X)` uses Algol 68's `:=` operator (`x := v`, an action updating `x`'s stored value at the action's `TimeOrder` step). Compound update operators (`x +:= d`, `x -:= d`, `x ×:= d`, etc.) perform an atomic read-modify-write step equivalent to `x := x + d` (likewise for `-`, `×`, and other binary operations).
+- *Interaction with rigid `NewType`s:* Inside an `Assignable(T)` for a rigid `NewType` `T` (such as `Assignable(Nat)` or `Assignable(List(X))`), handle identity and `TimeOrder` are strictly preserved while the stored immutable value of type `T` may still migrate transparently between concrete implementations (Appendix A.4 and C.3).
+
+== Temporal Logic and TLA+ Verification inside the Topos
+
+Rather than bolting an external logic onto the language, Leslie Lamport's *Temporal Logic of Actions (TLA+)* embeds directly inside Wombat's small topos $cal(E)$ over `TimeOrder` and the subobject classifier `Prop` ($Omega$):
+
+- *Behaviors:* For a state space `S : Type` (such as a small `Structure` of state variables or a snapshot of `Assignable` cells), a *behavior* is an infinite trace indexed by `TimeOrder`: `Behavior(S) = TimeOrder =>> S`.
+- *State predicates:* `StateProp(S) = S =>> Prop` — an ordinary subobject of `S`.
+- *Step predicates (TLA+ actions):* `StepProp(S) = (S * S) =>> Prop` — a relation between pre-state `s` and post-state `s'`. Because Wombat's lexical rules (Section 2.1) already permit trailing primes `'` on identifiers, post-state variables are written directly as `x'` (e.g. `count' =% count + 1`).
+- *Temporal propositions:* `TempProp(S) = Behavior(S) =>> Prop` — a predicate on behaviors. Because `TimeOrder`, `S`, and `Prop` ($Omega$) all live in `Type` (size `0`), quantifying over `TimeOrder` keeps every temporal proposition inside small `Prop`, with zero size escalation and zero risk of paradox.
+
+Following Wombat's `%` convention for `Prop`-valued constructs, the TLA+ temporal operators are:
+
+#block(breakable: false)[
+#table(
+  columns: (auto, auto),
+  inset: 6pt,
+  align: left,
+  [*Operator / Name*], [*Meaning (for behavior $sigma$ at time $t$)*],
+  [`□% P` / `Always%(P)`], [Safety / invariance: $forall t' >= t. P(sigma|_(t'))$ ($P$ holds now and at all future times)],
+  [`◇% P` / `Eventually%(P)`], [Liveness / reachability: $exists t' >= t. P(sigma|_(t'))$ (dual `Not%(□%(Not% P))`)],
+  [`◇□% P` / `EventuallyAlways%(P)`], [Stabilization / persistence: $P$ eventually becomes permanently true],
+  [`□◇% P` / `AlwaysEventually%(P)`], [Recurrence / responsiveness: $P$ holds infinitely often],
+  [`P ↝% Q` / `LeadsTo%(P, Q)`], [Progress: `□%(P Implies% ◇% Q)` — whenever $P$ holds, $Q$ eventually holds],
+  [`P Until% Q` / `P WeakUntil% Q`], [Strong until ($P$ holds until $Q$ eventually holds) and weak until (or $P$ forever)],
+  [`[A]_v` / `StepStutter(A, v)`], [Stuttering step: `A Or% (v' =% v)` — either an `A`-step or `v` is unchanged],
+  [`⟨A⟩_v` / `StepStrict(A, v)`], [Non-stuttering step: `A And% (v' ≠% v)` — an `A`-step that changes `v`],
+  [`Enabled%(A)`], [State predicate holding at `s` iff #raw("∃%{ S`s' =>> Prop : A(s, s') }")],
+  [`WF%(v, A)`], [Weak fairness: `◇□%(Enabled% ⟨A⟩_v) Implies% □◇% ⟨A⟩_v`],
+  [`SF%(v, A)`], [Strong fairness: `□◇%(Enabled% ⟨A⟩_v) Implies% □◇% ⟨A⟩_v`],
+)
+]
+
+A canonical TLA+ specification takes the form `Spec = Init And% □%[Next]_v And% Fairness`:
+
+```
+`CounterState = < : `n : Nat; `done : Bool; >;
+
+`CounterInit : StateProp(CounterState) =
+  { CounterState`s =>> Prop : (s.n =% 0) And% (s.done =% Bool.false) };
+
+`CounterStep : StepProp(CounterState) =
+  { CounterState`s * CounterState`s' =>> Prop :
+    ((s.n <% 10) And% (s'.n =% s.n + 1) And% (s'.done =% Bool.false))
+    Or%
+    ((s.n =% 10) And% (s'.n =% s.n) And% (s'.done =% Bool.true))
+  };
+
+`CounterSpec : TempProp(CounterState) =
+  CounterInit And% □%[CounterStep]_(n, done) And% WF%((n, done), CounterStep);
+
+# Safety (always n <= 10) and Liveness (eventually always done = true):
+`CounterSafe% = CounterSpec Implies% □%{ CounterState`s =>> Prop : s.n <=% 10 };
+`CounterLive% = CounterSpec Implies% ◇□%{ CounterState`s =>> Prop : s.done =% Bool.true };
+
+# Imperative realization using Assignable(Nat) and implicit dereferencing:
+`runCounter = { :
+  `c = new Nat 0;
+  c +:= 1;          # atomic read-modify-write action
+  c                 # Assignable(Nat) convertsTo Nat (reads current value)
+};
+```
+
+- *Stuttering invariance & refinement (the stateful counterpart of rigidity):* In pure Wombat, rigid `NewType`s permit freely swapping concrete implementations because pure code cannot observe internal representation. In stateful and concurrent Wombat, stuttering invariance (`[Next]_v`) plays the exact dual role: a faster implementation (an amortized resize, a multi-step lock-free update, or an in-place adaptive migration inside `Assignable(T)`) may perform extra internal micro-steps that leave the abstract state projection `v` unchanged and still satisfy *refinement* (`ImplSpec Implies% AbstractSpec`) via a refinement mapping into `S`.
+- *Inductive proof rules inside Wombat's proof checker:*
+  - *Inductive Invariance (`INV1`):* To prove `Spec Implies% □% Inv`, it suffices to prove the base case `Init Implies% Inv` and step preservation `(Inv And% [Next]_v) Implies% Inv'`.
+  - *Liveness & Progress (`↝%`):* Proved via transitivity of `↝%`, fairness (`WF%`/`SF%`), and well-founded descent (e.g. a variant into `Nat`).
+- *Executable verification (Trace Monitor & Finite-State Model Checking):* Every execution of Wombat actions records a `TimeOrder`-stamped behavior trace that can be monitored directly against `□%`, `◇%`, `◇□%`, `□◇%`, `↝%`, and `Until%`. For finite-state specifications, a built-in TLC-style model checker explores reachable states (respecting `WF%`/`SF%`) to check safety invariants and liveness properties, reporting minimal counterexample traces or fair lassos upon violation.
+
+== Compilation, Runtime, and Core Proof Obligations
+
+- *Compilation vs. Runtime:* Compilation is simply the portion of type narrowing and opportunistic proving performed before time `0`. The compiler tracks dependency edges between expressions (a lattice-narrowing actor/propagator network) so that, at runtime, whenever an action completes, every waiting expression narrows and advances immediately.
+- *Core compiler proof obligations:* (1) diamond compatibility for `isa`/`convertsTo`, (2) `Prop` witnesses wherever required, (3) branch agreement for `+` combines, (4) `NewTypeData.Unique` contractibility, (5) semantic compliance when discharging `🕱` evil arrows, and (6) declared TLA+ safety, liveness, and stuttering-refinement obligations.
 
 #pagebreak()
+#set heading(numbering: none)
 = Appendix A: Multiple Implementations, Rigidity, and Representation Independence
 
 Wombat4 separates a `NewType`'s *specification* (`T.$spec`) from its *implementations* (`T implementedBy ...`). Because pure Wombat code can only observe a `NewType` through its specification properties (and derived properties attached via `isEqual`), a single abstract type may have multiple concrete implementations simultaneously — chosen or switched by pragmas, compiler specialization, or adaptive runtime policies (for example, representing `List(X)` as a linked cons-list, dynamic array, chunked array, or finger tree/rope depending on operation frequencies).
@@ -322,7 +425,7 @@ Similarly, an unlabelled 2-element set has swap symmetry $ZZ slash 2 ZZ$ (broken
 == A.3 Classification of Pure Specifications in Wombat4
 
 1. *Rigid specifications (contractible `Mod(Spec)`) — valid `NewType`s with freely swappable implementations:*
-   - *Small `Structure`s:* Every small `Structure` (e.g. `Complex = < : `re : Real; `im : Real; >`) is a finite limit in the topos and is *automatically rigid*.
+   - *Small `Structure`s:* Every small `Structure` (e.g. #raw("Complex = < : `re : Real; `im : Real; >")) is a finite limit in the topos and is *automatically rigid*.
    - *Universal-property `NewType`s:* `Empty`, `Unit`, `Bool`, `Char`, `Nat` (Dedekind/Lawvere NNO), `List(X)` (free monoid — cons-list, dynamic array, rope, finger tree), `String`, `Vector(n, X)`, `MultiSet(X)` (free commutative monoid), `Set(X)` (free join-semilattice — hash set, balanced tree, bitset, provided no order-leaking op is exposed without `TotalOrder(X)`), `Map(K, V)`, `Int`, `Rational`, `Real`, `Complex` (with distinguished `i`), `CoordVect(k, n)` (with distinguished basis — dense array, sparse CSR, SIMD, GPU buffer), and coinductive `Stream(X)` under bisimulation.
 2. *Connected non-contractible specs (isomorphic, not uniquely):* Unbased `Vect(k, n)`, unlabelled $n$-sets, unrooted affine spaces. Either *rigidify* (add a basis, `i`, or origin) or keep as an abstract large `Structure` (enforcing coordinate-freedom by parametricity; switching representations of a concrete instance requires carrying a single fixed change-of-basis isomorphism coherently).
 3. *Non-categorical specs (non-isomorphic models):* `Magma`, `Monoid`, `Group`, `Ring`, `Field`, `Vect(k)`, `Category`. These are large `Structure`s (theories), never `NewType`s.
