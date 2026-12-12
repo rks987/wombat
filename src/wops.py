@@ -661,6 +661,90 @@ def _wire_converts_to(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cel
     eng.spawn(_ConvertsToProp(eng.next_prop_id(), scope, "convertsTo"), [c_a, c_b, c_f, res_c])
 
 
+def _wire_implemented_by(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.implementedBy`: `NewType implementedBy Model` (or quotient tuple `(Raw, Equiv, proof)`)."""
+    lc, rc = _split_pair(eng, scope, arg_c, "implType", "implModel")
+
+    class _ImplByProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            lt = e.read(lc, self.scope)
+            rt = e.read(rc, self.scope)
+            if lt is T.ANY or rt is T.ANY:
+                return
+            is_quot = isinstance(rt, T.TupleType) and len(rt.members) >= 2
+            if isinstance(rt, T.StructureValueType):
+                rep_id = rt.struct_type.name
+            elif isinstance(rt, T.StructureType):
+                rep_id = rt.name
+            elif is_quot and isinstance(rt, T.TupleType):
+                first = rt.members[0]
+                ft = first.target if isinstance(first, T.TypeValueType) else first
+                rep_id = ft.name if isinstance(ft, T.StructureType) else ft.display()
+            else:
+                rep_id = rt.display()
+            e.impl_registry.register_impl(lt, rep_id, rt, is_quotient=is_quot)
+            e.narrow(res_c, T.TOP_PROP, self.scope, f"implementedBy:{rep_id}")
+            self.done = True
+
+    eng.spawn(_ImplByProp(eng.next_prop_id(), scope, "ImplementedBy"), [lc, rc, res_c])
+
+
+def _wire_fast_override(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.fastOverride`: `kernel fastOverride AbstractOp by proof`."""
+    c_k = eng.new_cell("foKernel")
+    c_op = eng.new_cell("foOp")
+    c_pf = eng.new_cell("foProof")
+    eng.spawn(E.TupleProp(eng.next_prop_id(), scope, (c_k, c_op, c_pf), arg_c), [c_k, c_op, c_pf, arg_c])
+
+    class _FastOverrideProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tk = e.read(c_k, self.scope)
+            to = e.read(c_op, self.scope)
+            tp = e.read(c_pf, self.scope)
+            if tk is T.ANY or to is T.ANY or tp is T.ANY:
+                return
+            if isinstance(tk, T.ProcValueType):
+                op_name = to.name if isinstance(to, T.ProcValueType) else to.display()
+                e.impl_registry.register_fast_override(tk, op_name, tp)
+            e.narrow(res_c, T.TOP_PROP, self.scope, "fastOverride")
+            self.done = True
+
+    eng.spawn(_FastOverrideProp(eng.next_prop_id(), scope, "FastOverride"), [c_k, c_op, c_pf, res_c])
+
+
+def _wire_fast_convert(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.fastConvert`: `convProc fastConvert (SrcModel, DstModel) by homProof`."""
+    c_fn = eng.new_cell("fcFn")
+    c_pair = eng.new_cell("fcPair")
+    c_pf = eng.new_cell("fcProof")
+    eng.spawn(E.TupleProp(eng.next_prop_id(), scope, (c_fn, c_pair, c_pf), arg_c), [c_fn, c_pair, c_pf, arg_c])
+
+    def _rep_name(t: T.WType) -> str:
+        if isinstance(t, T.StructureValueType):
+            return t.struct_type.name
+        if isinstance(t, T.StructureType):
+            return t.name
+        if isinstance(t, T.TypeValueType):
+            return _rep_name(t.target)
+        return t.display()
+
+    class _FastConvertProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tf = e.read(c_fn, self.scope)
+            tp = e.read(c_pair, self.scope)
+            tpf = e.read(c_pf, self.scope)
+            if tf is T.ANY or tp is T.ANY or tpf is T.ANY:
+                return
+            if isinstance(tf, T.ProcValueType) and isinstance(tp, T.TupleType) and len(tp.members) == 2:
+                src_rep = _rep_name(tp.members[0])
+                dst_rep = _rep_name(tp.members[1])
+                e.impl_registry.register_fast_convert(tf, src_rep, dst_rep, tpf)
+            e.narrow(res_c, T.TOP_PROP, self.scope, "fastConvert")
+            self.done = True
+
+    eng.spawn(_FastConvertProp(eng.next_prop_id(), scope, "FastConvert"), [c_fn, c_pair, c_pf, res_c])
+
+
 def _wire_named_value(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
     kc, vc = _split_pair(eng, scope, arg_c, "nvKey", "nvVal")
 
@@ -1019,6 +1103,9 @@ def build_builtin_namespace() -> T.NamespaceType:
         "NewType": _proc("NewType", _wire_new_type),
         "isEqual": _proc("isEqual", _wire_is_equal),
         "convertsTo": _proc("convertsTo", _wire_converts_to),
+        "implementedBy": _proc("implementedBy", _wire_implemented_by),
+        "fastOverride": _proc("fastOverride", _wire_fast_override),
+        "fastConvert": _proc("fastConvert", _wire_fast_convert),
         "nTuple": _proc(",", _wire_identity_tuple),
         "oneTuple": _proc(",_", _wire_one_tuple),
         "listOperator": _proc("[...]", _wire_list_literal),

@@ -328,8 +328,9 @@ class StructureValueType(WType):
 
 @dataclass(frozen=True)
 class DisjointUnionType(WType):
-    """Tagged disjoint union `DisjointUnion(.tag1 -> T1, .tag2 -> T2)`."""
+    """Tagged disjoint union `DisjointUnion(.tag1 -> T1, .tag2 -> T2)` (optionally recursive via `name`)."""
     variants: Tuple[Tuple[str, WType], ...]
+    name: str = ""
 
     def get_variant(self, tag: str) -> Optional[WType]:
         for k, v in self.variants:
@@ -338,8 +339,19 @@ class DisjointUnionType(WType):
         return None
 
     def display(self) -> str:
+        if self.name:
+            return self.name
         inner = ", ".join(f"{k} -> {v.display()}" for k, v in self.variants)
         return f"DisjointUnion({inner})"
+
+
+@dataclass(frozen=True)
+class RecTypeRef(WType):
+    """Recursive self-reference inside a named DisjointUnionType (e.g. `UnaryRep`, `PosBin`)."""
+    name: str
+
+    def display(self) -> str:
+        return self.name
 
 
 @dataclass(frozen=True)
@@ -700,8 +712,14 @@ def is_subtype(a: WType, b: WType) -> bool:
             return a.struct_type.lineage == b.struct_type.lineage and a.values == b.values
         return False
 
-    # Disjoint unions
+    # Disjoint unions & recursive self-references
+    if isinstance(a, DisjointUnionType) and isinstance(b, RecTypeRef):
+        return a.name == b.name
+    if isinstance(a, RecTypeRef) and isinstance(b, DisjointUnionType):
+        return a.name == b.name
     if isinstance(a, VariantSingletonType):
+        if isinstance(b, RecTypeRef):
+            return a.union_type.name == b.name
         if isinstance(b, DisjointUnionType):
             v_type = b.get_variant(a.tag)
             return v_type is not None and is_subtype(a.payload, v_type)
@@ -882,7 +900,15 @@ def meet(a: WType, b: WType) -> WType:
             merged_vals.append((k, mv))
         return StructureValueType(ms, tuple(merged_vals))
 
-    # Variant meets
+    # Variant meets (including recursive RecTypeRef!)
+    if isinstance(a, VariantSingletonType) and isinstance(b, RecTypeRef):
+        return a if a.union_type.name == b.name else EMPTY
+    if isinstance(b, VariantSingletonType) and isinstance(a, RecTypeRef):
+        return b if b.union_type.name == a.name else EMPTY
+    if isinstance(a, DisjointUnionType) and isinstance(b, RecTypeRef):
+        return a if a.name == b.name else EMPTY
+    if isinstance(b, DisjointUnionType) and isinstance(a, RecTypeRef):
+        return b if b.name == a.name else EMPTY
     if isinstance(a, VariantSingletonType) and isinstance(b, VariantSingletonType):
         if a.tag != b.tag:
             return EMPTY

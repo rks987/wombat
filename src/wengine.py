@@ -201,6 +201,8 @@ class Engine:
         self.call_stack_guard: Dict[Tuple[int, int], int] = {}
         self.type_properties: Dict[Tuple[T.WType, str], T.WType] = {}
         self.conversions: List[Tuple[T.WType, T.WType, T.ProcValueType]] = []
+        import wimpl as _wimpl
+        self.impl_registry: Any = _wimpl.ImplRegistry()
 
     def register_conversion(self, src: T.WType, dst: T.WType, proc: T.ProcValueType) -> None:
         self.conversions.append((src, dst, proc))
@@ -366,6 +368,10 @@ class Engine:
             found.step(self)
             ran += 1
             self.steps += 1
+            if found.done and found.scope.fail_watchers:
+                for watcher in list(found.scope.fail_watchers):
+                    if not watcher.done and not watcher.scope.is_failed():
+                        self.enqueue(watcher)
         return ran
     def run(self, max_steps: int = 50000) -> int:
         """Run queued propagators until quiescence (empty queue) or `max_steps`."""
@@ -1693,7 +1699,9 @@ def compile_expr(
         fn_cell = eng.new_cell(f"fn({str(node.funct())[:20]})")
         arg_cell = eng.new_cell("arg")
         compile_expr(node.funct(), env, eng, scope, fn_cell)
-        compile_expr(node.param(), env, eng, scope, arg_cell)
+        # Propagate binding name_hint into `@< Struct : ... >` so `NatUnary` / `NatBinary` keep their rep_id!
+        arg_hint = name_hint if _is_op_call(node, OP_AT) and isinstance(node.param(), A.AstStructureType) else ""
+        compile_expr(node.param(), env, eng, scope, arg_cell, name_hint=arg_hint)
         eng.spawn(
             CallProp(eng.next_prop_id(), scope, fn_cell, arg_cell, out_cell),
             [fn_cell, arg_cell, out_cell],
@@ -1853,6 +1861,28 @@ def _compile_equal(
             compile_expr(node.rhs.rhs, env, eng, scope, var_cell, name_hint=name)
             eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
             return
+        # Handle recursive DisjointUnion definitions like `` `UnaryRep = DisjointUnion(.z -> Unit, .s -> UnaryRep) ``
+        if (
+            isinstance(node.rhs, A.AstCall)
+            and isinstance(node.rhs.funct(), A.AstIdentifier)
+            and node.rhs.funct().identifier == "DisjointUnion"
+        ):
+            du_env = dict(env)
+            du_env[name] = eng.new_cell(name, T.TypeValueType(T.RecTypeRef(name)), scope)
+            raw_du_cell = eng.new_cell(f"{name}_du")
+            compile_expr(node.rhs, du_env, eng, scope, raw_du_cell, name_hint=name)
+
+            class _NameDUProp(Propagator):
+                def step(self, e: Engine) -> None:
+                    dt = e.read(raw_du_cell, self.scope)
+                    if isinstance(dt, T.TypeValueType) and isinstance(dt.target, T.DisjointUnionType):
+                        named = T.DisjointUnionType(dt.target.variants, name=name)
+                        e.narrow(var_cell, T.TypeValueType(named), self.scope, f"rec-du:{name}")
+                        self.done = True
+
+            eng.spawn(_NameDUProp(eng.next_prop_id(), scope, f"NameDU({name})"), [raw_du_cell])
+            eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
+            return
         compile_expr(node.rhs, env, eng, scope, var_cell, name_hint=name)
         eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
         return
@@ -1951,13 +1981,11 @@ def lookup_type_property(wtype: T.WType, atom_name: str) -> Optional[T.WType]:
                                 return
                             e.narrow(in_c, rt.payload, self.scope, f"du-proj:{atom_name}")
                             at = e.read(in_c, self.scope)
-                            if T.is_singleton(at):
-                                self.done = True
-                            return
-                        # Forward inject: once in_c has narrowed (or vt is Unit)
+                        # Forward inject / refine: push narrowed `in_c` into `out_c`!
                         if at is not T.ANY:
-                            e.narrow(out_c, T.VariantSingletonType(wtype, atom_name, at), self.scope, f"du-inj:{atom_name}")
-                            if T.is_singleton(at):
+                            target_v = T.VariantSingletonType(wtype, atom_name, at)
+                            e.narrow(out_c, target_v, self.scope, f"du-inj:{atom_name}")
+                            if T.is_singleton(at) and e.read(out_c, self.scope) == target_v:
                                 self.done = True
 
                 eng.spawn(_InjectProp(eng.next_prop_id(), scope, f"DU{atom_name}"), [in_c, out_c])
