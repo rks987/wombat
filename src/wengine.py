@@ -49,11 +49,24 @@ class Cell:
         return f"Cell({self.name}#{self.id})"
 
 
-class Scope:
-    """Copy-on-write overlay mapping Cells -> narrowed WTypes.
+@dataclass(frozen=True)
+class StateSnapshot:
+    """One TimeOrder-stamped step in an execution behavior (used by TLA+ trace monitor)."""
+    time_start: int
+    time_end: int
+    action: str
+    store: Tuple[Tuple[int, str, Any], ...]  # ((ref_id, label, value), ...)
 
-    Child scopes inherit all narrowings from their ancestor chain and isolate
-    their own speculative narrowings until committed (or discarded on failure).
+    def as_dict(self) -> Dict[str, Any]:
+        """Map human-readable label (or '#ref_id') -> stored value."""
+        return {(lbl or f"#{rid}"): val for rid, lbl, val in self.store}
+
+
+class Scope:
+    """Copy-on-write overlay mapping Cells -> narrowed WTypes and Assignable refs -> stored values.
+
+    Child scopes inherit all narrowings and mutable-store values from their ancestor chain
+    and isolate speculative narrowings and writes until committed (or rolled back on failure).
     """
 
     def __init__(self, scope_id: int, parent: Optional[Scope] = None, name: str = "") -> None:
@@ -61,9 +74,12 @@ class Scope:
         self.parent = parent
         self.name = name or f"s{scope_id}"
         self.values: Dict[Cell, T.WType] = {}
+        self.store: Dict[int, Any] = {}
+        self.action_trace: List[StateSnapshot] = []
         self.failed: bool = False
         self.fail_reason: str = ""
         self.fail_watchers: List[Propagator] = []
+        self.seq_watchers: List[Propagator] = []
         self.propagators: List[Propagator] = []
         self.children: List[Scope] = []
         if parent is not None:
@@ -193,6 +209,10 @@ class Engine:
         self._next_scope_id = 1
         self._next_prop_id = 1
         self._next_struct_id = 1
+        self._next_ref_id = 1
+        self._time_clock = 0
+        self.ref_elem_types: Dict[int, T.WType] = {}
+        self.ref_labels: Dict[int, str] = {}
         self.root_scope = self.new_scope(None, name="root")
         self.queue: Deque[Propagator] = deque()
         self.trace_enabled = trace_enabled
@@ -204,11 +224,159 @@ class Engine:
         import wimpl as _wimpl
         self.impl_registry: Any = _wimpl.ImplRegistry()
 
+    # --- TimeOrder Clock, Copy-on-Write Heap Store & Behavior Trace ---
+
+    @property
+    def time_clock(self) -> int:
+        return self._time_clock
+
+    @property
+    def state_trace(self) -> List[StateSnapshot]:
+        return list(self.root_scope.action_trace)
+
+    def tick_time(self) -> Tuple[int, int]:
+        """Allocate distinct `(start, end)` TimeOrder stamps for an executed action."""
+        self._time_clock += 1
+        t_start = self._time_clock
+        self._time_clock += 1
+        t_end = self._time_clock
+        return t_start, t_end
+
+    def read_store(self, ref_id: int, scope: Scope) -> Any:
+        """Read current value of Assignable `ref_id` walking the copy-on-write Scope chain."""
+        cur: Optional[Scope] = scope
+        while cur is not None:
+            if ref_id in cur.store:
+                return cur.store[ref_id]
+            cur = cur.parent
+        return None
+
+    def snapshot_store(self, scope: Scope) -> Tuple[Tuple[int, str, Any], ...]:
+        """Materialize full store snapshot visible in `scope` (ordered by `ref_id`)."""
+        chain: List[Scope] = []
+        cur: Optional[Scope] = scope
+        while cur is not None:
+            chain.append(cur)
+            cur = cur.parent
+        merged: Dict[int, Any] = {}
+        for sc in reversed(chain):
+            merged.update(sc.store)
+        return tuple((rid, self.ref_labels.get(rid, ""), merged[rid]) for rid in sorted(merged.keys()))
+
+    def _validate_store_value(self, elem_type: T.WType, val: Any, scope: Scope) -> Optional[Any]:
+        """Validate/narrow `val` against an Assignable's element type (supports WType & TaggedImplValue)."""
+        import wimpl as _wimpl
+        if isinstance(val, _wimpl.TaggedImplValue):
+            if T.is_subtype(val.abstract_type, elem_type) or val.abstract_type == elem_type:
+                return val
+            self.fail_scope(
+                scope,
+                f"Assignable({elem_type.display()}) rejected TaggedImplValue of {val.abstract_type.display()}",
+            )
+            return None
+        if not isinstance(val, T.WType):
+            return val
+        if isinstance(val, T.ConstantType):
+            parsed = T.parse_constant(elem_type, val.raw)
+            if parsed is T.EMPTY:
+                self.fail_scope(scope, f"Assignable({elem_type.display()}) rejected constant {val.raw}")
+                return None
+            return parsed
+        narrowed = T.meet(val, elem_type)
+        if narrowed is T.EMPTY:
+            self.fail_scope(scope, f"Assignable({elem_type.display()}) rejected value {val.display()}")
+            return None
+        return narrowed
+
+    def alloc_assignable(
+        self,
+        elem_type: T.WType,
+        init_val: Any,
+        scope: Scope,
+        label: str = "",
+    ) -> Optional[T.AssignableRefType]:
+        """Allocate a fresh heap `Assignable(elem_type)` handle at a new `TimeOrder` step."""
+        checked: Any = None
+        if init_val is not None:
+            checked = self._validate_store_value(elem_type, init_val, scope)
+            if scope.is_failed():
+                return None
+        ref_id = self._next_ref_id
+        self._next_ref_id += 1
+        self.ref_elem_types[ref_id] = elem_type
+        self.ref_labels[ref_id] = label
+        scope.store[ref_id] = checked
+        t_start, t_end = self.tick_time()
+        lbl = label or f"#{ref_id}"
+        init_desc = "" if checked is None else f" = {checked.display() if hasattr(checked, 'display') else checked}"
+        snap = StateSnapshot(t_start, t_end, f"new {lbl}:{elem_type.display()}{init_desc}", self.snapshot_store(scope))
+        scope.action_trace.append(snap)
+        if self.trace_enabled:
+            self.trace.append(f"[{scope.name}@{t_start}..{t_end}] {snap.action}")
+        return T.AssignableRefType(ref_id, elem_type, label=label)
+
+    def write_store(
+        self,
+        ref_id: int,
+        val: Any,
+        scope: Scope,
+        action_label: str = "",
+    ) -> Optional[Any]:
+        """Write `val` to Assignable `ref_id` in `scope` (copy-on-write, rolled back if `scope` fails)."""
+        elem_type = self.ref_elem_types.get(ref_id, T.ANY)
+        checked = self._validate_store_value(elem_type, val, scope)
+        if scope.is_failed():
+            return None
+        scope.store[ref_id] = checked
+        t_start, t_end = self.tick_time()
+        lbl = self.ref_labels.get(ref_id) or f"#{ref_id}"
+        val_disp = checked.display() if hasattr(checked, "display") else str(checked)
+        act = action_label or f"{lbl} := {val_disp}"
+        snap = StateSnapshot(t_start, t_end, act, self.snapshot_store(scope))
+        scope.action_trace.append(snap)
+        if self.trace_enabled:
+            self.trace.append(f"[{scope.name}@{t_start}..{t_end}] {act}")
+        return checked
+
+    def migrate_assignable(self, ref_id: int, target_rep: str, scope: Scope) -> Optional[Any]:
+        """Migrate a rigid NewType `TaggedImplValue` inside `Assignable(T)` in-place.
+
+        Preserves handle identity (`ref_id`) while advancing `TimeOrder` with a
+        stuttering-compatible migration step (Appendix A.4 / C.3).
+        """
+        import wimpl as _wimpl
+        cur_val = self.read_store(ref_id, scope)
+        if not isinstance(cur_val, _wimpl.TaggedImplValue):
+            return cur_val
+        if cur_val.rep_id == target_rep:
+            return cur_val
+        old_rep = cur_val.rep_id
+        converted = self.impl_registry.convert(cur_val, target_rep, self, scope)
+        if scope.is_failed():
+            return None
+        converted.migrations = cur_val.migrations + 1
+        scope.store[ref_id] = converted
+        t_start, t_end = self.tick_time()
+        lbl = self.ref_labels.get(ref_id) or f"#{ref_id}"
+        act = f"migrate {lbl}: {old_rep} -> {target_rep}"
+        snap = StateSnapshot(t_start, t_end, act, self.snapshot_store(scope))
+        scope.action_trace.append(snap)
+        return converted
+
     def register_conversion(self, src: T.WType, dst: T.WType, proc: T.ProcValueType) -> None:
         self.conversions.append((src, dst, proc))
 
     def find_conversion(self, val_type: T.WType, target_type: T.WType) -> Optional[T.ProcValueType]:
-        """Find a registered `src convertsTo dst by f` matching `val_type isa src` and `dst isa target_type`."""
+        """Find a registered `src convertsTo dst by f` matching `val_type isa src` and `dst isa target_type`.
+
+        Also implements Wombat's built-in Algol 68 dereferencing coercion:
+        `Assignable(X) convertsTo X by Assignable(X).get`.
+        """
+        if isinstance(val_type, (T.AssignableRefType, T.AssignableType)) and not isinstance(
+            target_type, (T.AssignableType, T.AssignableRefType)
+        ):
+            if T.meet(val_type.elem, target_type) is not T.EMPTY:
+                return make_assignable_get_proc(val_type.elem)
         for src, dst, proc in self.conversions:
             if not T.is_subtype(dst, target_type):
                 continue
@@ -341,13 +509,42 @@ class Engine:
                 self.enqueue(watcher)
 
     def commit_scope(self, child: Scope, target: Scope, only_cells: Optional[Iterable[Cell]] = None) -> None:
-        """Commit narrowed cell values from a succeeded child scope into `target`."""
+        """Commit narrowed cell values, mutable store writes, and action trace from a succeeded child scope into `target`."""
         if child.failed or target.is_failed():
             return
         cells = list(only_cells) if only_cells is not None else list(child.values.keys())
         for c in cells:
             if c in child.values:
                 self.narrow(c, child.values[c], target, reason=f"commit:{child.name}")
+        if child.store:
+            target.store.update(child.store)
+        if child.action_trace:
+            target.action_trace.extend(child.action_trace)
+            child.action_trace.clear()
+
+    def _wake_seq_watchers(self, scope: Scope) -> None:
+        cur: Optional[Scope] = scope
+        while cur is not None:
+            for watcher in list(cur.seq_watchers):
+                if not watcher.done and not watcher.scope.is_failed():
+                    self.enqueue(watcher)
+            cur = cur.parent
+
+    def _wake_quiesced_seq_watchers(self, root: Scope) -> bool:
+        """If queue emptied while a SeqStepProp is waiting on a quiesced pure statement, advance it."""
+        woke = False
+        stack = [root]
+        while stack:
+            sc = stack.pop()
+            if sc.failed:
+                continue
+            for w in list(sc.seq_watchers):
+                if not w.done and not w.scope.is_failed():
+                    setattr(w, "_quiesced", True)
+                    self.enqueue(w)
+                    woke = True
+            stack.extend(sc.children)
+        return woke
 
     def run_only(self, target_scope: Scope, max_steps: int = 5000) -> int:
         """Drain only queued propagators inside `target_scope` (non-reentrant helper)."""
@@ -360,6 +557,8 @@ class Engine:
                     found = p
                     break
             if found is None:
+                if self._wake_quiesced_seq_watchers(target_scope):
+                    continue
                 break
             self.queue.remove(found)
             found.queued = False
@@ -368,15 +567,22 @@ class Engine:
             found.step(self)
             ran += 1
             self.steps += 1
-            if found.done and found.scope.fail_watchers:
-                for watcher in list(found.scope.fail_watchers):
-                    if not watcher.done and not watcher.scope.is_failed():
-                        self.enqueue(watcher)
+            if found.done:
+                if found.scope.fail_watchers:
+                    for watcher in list(found.scope.fail_watchers):
+                        if not watcher.done and not watcher.scope.is_failed():
+                            self.enqueue(watcher)
+                self._wake_seq_watchers(found.scope)
         return ran
+
     def run(self, max_steps: int = 50000) -> int:
         """Run queued propagators until quiescence (empty queue) or `max_steps`."""
         ran = 0
-        while self.queue and ran < max_steps:
+        while ran < max_steps:
+            if not self.queue:
+                if self._wake_quiesced_seq_watchers(self.root_scope):
+                    continue
+                break
             prop = self.queue.popleft()
             prop.queued = False
             if prop.done or prop.scope.is_failed():
@@ -384,11 +590,13 @@ class Engine:
             prop.step(self)
             ran += 1
             self.steps += 1
-            # When a child scope finishes a step (e.g. a propagator completes), wake any parent watchers!
-            if prop.done and prop.scope.fail_watchers:
-                for watcher in list(prop.scope.fail_watchers):
-                    if not watcher.done and not watcher.scope.is_failed():
-                        self.enqueue(watcher)
+            # When a propagator finishes, wake parent fail_watchers and action SeqStepProps!
+            if prop.done:
+                if prop.scope.fail_watchers:
+                    for watcher in list(prop.scope.fail_watchers):
+                        if not watcher.done and not watcher.scope.is_failed():
+                            self.enqueue(watcher)
+                self._wake_seq_watchers(prop.scope)
         return ran
 
 
@@ -408,6 +616,49 @@ class EquateProp(Propagator):
     def step(self, eng: Engine) -> None:
         ta = eng.read(self.a, self.scope)
         tb = eng.read(self.b, self.scope)
+        # Built-in Algol 68 dereferencing coercion (`Assignable(X) convertsTo X`):
+        # When equating an Assignable handle with a non-Assignable target/value,
+        # read the handle's current store value at this TimeOrder instead of failing!
+        if isinstance(ta, T.AssignableRefType) and tb is not T.ANY and not isinstance(
+            tb, (T.AssignableType, T.AssignableRefType, T.SymbolicType)
+        ):
+            val = eng.read_store(ta.ref_id, self.scope)
+            if val is None:
+                eng.fail_scope(self.scope, f"read of uninitialized Assignable {ta.display()}")
+                self.done = True
+                return
+            if not isinstance(val, T.WType):
+                # TaggedImplValue stored inside Assignable(NewType)
+                val = getattr(val, "abstract_type", T.ANY)
+            m = T.meet(val, tb)
+            if self.out is not None:
+                m = T.meet(m, eng.read(self.out, self.scope))
+            eng.narrow(self.b, m, self.scope, "assignable-deref")
+            if self.out is not None:
+                eng.narrow(self.out, m, self.scope, "assignable-deref")
+            if not self.scope.is_failed() and T.is_singleton(m):
+                self.done = True
+            return
+        if isinstance(tb, T.AssignableRefType) and ta is not T.ANY and not isinstance(
+            ta, (T.AssignableType, T.AssignableRefType, T.SymbolicType)
+        ):
+            val = eng.read_store(tb.ref_id, self.scope)
+            if val is None:
+                eng.fail_scope(self.scope, f"read of uninitialized Assignable {tb.display()}")
+                self.done = True
+                return
+            if not isinstance(val, T.WType):
+                val = getattr(val, "abstract_type", T.ANY)
+            m = T.meet(ta, val)
+            if self.out is not None:
+                m = T.meet(m, eng.read(self.out, self.scope))
+            eng.narrow(self.a, m, self.scope, "assignable-deref")
+            if self.out is not None:
+                eng.narrow(self.out, m, self.scope, "assignable-deref")
+            if not self.scope.is_failed() and T.is_singleton(m):
+                self.done = True
+            return
+
         m = T.meet(ta, tb)
         if self.out is not None:
             tout = eng.read(self.out, self.scope)
@@ -608,6 +859,45 @@ class FieldAccessProp(Propagator):
             )
             self.done = True
             return
+
+        # 7. Assignable handle properties (`c.get`, `c.set`)
+        if isinstance(t, T.AssignableRefType):
+            if self.atom_name == ".get":
+                val = eng.read_store(t.ref_id, self.scope)
+                if val is None:
+                    eng.fail_scope(self.scope, f"read of uninitialized Assignable {t.display()}")
+                else:
+                    wval = val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
+                    eng.narrow(self.out, wval, self.scope, "assignable.get")
+                self.done = True
+                return
+            if self.atom_name == ".set":
+                def _wire_bound_set(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    class _BoundSetProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            vt = e3.read(arg2, self.scope)
+                            if vt is T.ANY:
+                                return
+                            if isinstance(vt, T.AssignableRefType):
+                                vt = e3.read_store(vt.ref_id, self.scope)
+                                if vt is None:
+                                    e3.fail_scope(self.scope, "read of uninitialized Assignable")
+                                    self.done = True
+                                    return
+                            written = e3.write_store(t.ref_id, vt, self.scope)
+                            if written is not None and isinstance(written, T.WType):
+                                e3.narrow(res2, written, self.scope, "assignable.set")
+                            self.done = True
+                    e2.spawn(_BoundSetProp(e2.next_prop_id(), sc2, "Assignable.set"), [arg2, res2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(t.elem, t.elem, "~>>"), BuiltinProcImpl("Assignable.set", _wire_bound_set), "set"),
+                    self.scope,
+                    "assignable.set-proc",
+                )
+                self.done = True
+                return
 
 
 # ---------------------------------------------------------------------------
@@ -942,7 +1232,23 @@ class ClosureCallProp(Propagator):
     def step(self, eng: Engine) -> None:
         if not self._signature_applied:
             self._signature_applied = True
-            eng.narrow(self.in_cell, self.proc.arrow.domain, self.scope, f"dom:{self.impl.name}")
+            dom = self.proc.arrow.domain
+            in_t = eng.read(self.in_cell, self.scope)
+            # Implicit Algol 68 dereferencing (`Assignable(X) convertsTo X`) on closure argument!
+            if (
+                isinstance(in_t, T.AssignableRefType)
+                and dom is not T.ANY
+                and not isinstance(dom, (T.AssignableType, T.AssignableRefType, T.SymbolicType))
+                and T.meet(in_t.elem, dom) is not T.EMPTY
+            ):
+                val = eng.read_store(in_t.ref_id, self.scope)
+                if val is None:
+                    eng.fail_scope(self.scope, f"read of uninitialized Assignable {in_t.display()}")
+                    self.done = True
+                    return
+                wval = val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
+                self.in_cell = eng.new_cell(f"deref({self.in_cell.name})", wval, self.scope)
+            eng.narrow(self.in_cell, dom, self.scope, f"dom:{self.impl.name}")
             eng.narrow(self.out_cell, self.proc.arrow.codomain, self.scope, f"cod:{self.impl.name}")
             if self.scope.is_failed():
                 self.done = True
@@ -1118,6 +1424,19 @@ OP_EMPTY_LIST = '{["["] ["]"]}'
 OP_UNIT = '{["("] [")"]}'
 OP_REV = '{(95)["⁻¹"]}'
 OP_NAMED_VAL = '{(72)["->"](71)}'
+OP_NEW = '{["new"](95)}'
+OP_ASSIGN = '{(19)[":="](18)}'
+OP_ADD_ASSIGN = '{(19)["+:="](18)}'
+OP_SUB_ASSIGN = '{(19)["-:="](18)}'
+OP_MUL_ASSIGN = '{(19)["×:="](18)}'
+
+ACTION_OP_IDS: Set[str] = {
+    OP_NEW,
+    OP_ASSIGN,
+    OP_ADD_ASSIGN,
+    OP_SUB_ASSIGN,
+    OP_MUL_ASSIGN,
+}
 
 ARROW_OPS: Dict[str, str] = {
     '{(70)["=>"](69)}': "=>",
@@ -1632,6 +1951,12 @@ def compile_expr(
         if not non_empty:
             eng.narrow(out_cell, T.UNIT, scope, "empty-semi")
             return
+        if len(non_empty) == 1:
+            compile_expr(non_empty[0], env, eng, scope, out_cell)
+            return
+        if _block_has_actions(non_empty, env, eng, scope):
+            _compile_action_sequence(non_empty, env, eng, scope, out_cell)
+            return
         for st in non_empty[:-1]:
             sink = eng.new_cell("stmt")
             compile_expr(st, env, eng, scope, sink)
@@ -1696,6 +2021,10 @@ def compile_expr(
 
     # 14. Procedure Call `fn(arg)`
     if isinstance(node, A.AstCall):
+        # Special two-form support for `new T` / `new T initVal` / `new(T, initVal)` / `new initVal`
+        if _is_op_call(node, OP_NEW):
+            _compile_new_assignable(node.param(), env, eng, scope, out_cell, label=name_hint)
+            return
         fn_cell = eng.new_cell(f"fn({str(node.funct())[:20]})")
         arg_cell = eng.new_cell("arg")
         compile_expr(node.funct(), env, eng, scope, fn_cell)
@@ -1995,4 +2324,299 @@ def lookup_type_property(wtype: T.WType, atom_name: str) -> Optional[T.WType]:
                 BuiltinProcImpl(f"DU{atom_name}", _wire_inject),
                 f"{wtype.display()}{atom_name}",
             )
+    # Assignable(X).get and Assignable(X).set type properties
+    if isinstance(wtype, T.AssignableType):
+        if atom_name == ".get":
+            return make_assignable_get_proc(wtype.elem)
+        if atom_name == ".set":
+            return make_assignable_set_proc(wtype.elem)
     return None
+
+
+# ---------------------------------------------------------------------------
+# Action Sequencing (`;` for Actions), `new`, and `Assignable(X).get/.set`
+# ---------------------------------------------------------------------------
+
+def _ast_has_action(node: A.AstNode, env: Dict[str, Cell], eng: Engine, scope: Scope) -> bool:
+    """Return True if `node` contains an action operator (`new`, `:=`, `+:=`, ...),
+    a call to an action arrow (`~>`, `~>>`), or `.get`/`.set` on an Assignable."""
+    if isinstance(node, A.AstClosure):
+        return False  # Closure literals are values; their body runs only when called!
+    if isinstance(node, A.AstCall):
+        fn = node.funct()
+        if isinstance(fn, A.AstIdentifier):
+            if fn.identifier in ACTION_OP_IDS:
+                return True
+            c = env.get(fn.identifier)
+            if c is not None:
+                ft = eng.read(c, scope)
+                arrow = ft.arrow if isinstance(ft, T.ProcValueType) else (ft if isinstance(ft, T.ArrowType) else None)
+                if arrow is not None and "~" in arrow.kind:
+                    return True
+                if isinstance(ft, (T.AssignableType, T.AssignableRefType)):
+                    return True
+        if isinstance(node.param(), A.AstLiteral) and node.param().const in (".get", ".set"):
+            return True
+        return _ast_has_action(fn, env, eng, scope) or _ast_has_action(node.param(), env, eng, scope)
+    if isinstance(node, A.AstEqual):
+        return _ast_has_action(node.lhs, env, eng, scope) or _ast_has_action(node.rhs, env, eng, scope)
+    if isinstance(node, A.AstTuple):
+        return any(_ast_has_action(m, env, eng, scope) for m in node.members)
+    if isinstance(node, A.AstSemicolon):
+        return any(_ast_has_action(s, env, eng, scope) for s in node.stmts)
+    if isinstance(node, A.AstSuccessTarget):
+        return _ast_has_action(node.expr, env, eng, scope)
+    return False
+
+
+def _block_has_actions(stmts: Sequence[A.AstNode], env: Dict[str, Cell], eng: Engine, scope: Scope) -> bool:
+    return any(_ast_has_action(st, env, eng, scope) for st in stmts)
+
+
+class SeqStepProp(Propagator):
+    """Sequences statements in an action `;` block strictly left-to-right in `TimeOrder`."""
+
+    def __init__(
+        self,
+        pid: int,
+        scope: Scope,
+        stmts: Sequence[A.AstNode],
+        env: Dict[str, Cell],
+        out_cell: Cell,
+    ) -> None:
+        super().__init__(pid, scope, name=f"ActionSeq({len(stmts)})")
+        self.stmts = tuple(stmts)
+        self.env = env
+        self.out_cell = out_cell
+        self.idx = -1
+        self.step_start_prop = len(scope.propagators)
+        self.step_start_child = len(scope.children)
+        self._quiesced = False
+        scope.seq_watchers.append(self)
+
+    def _current_step_done(self) -> bool:
+        if self._quiesced:
+            return True
+        for p in self.scope.propagators[self.step_start_prop :]:
+            if p is self:
+                continue
+            if not p.done:
+                return False
+        for ch in self.scope.children[self.step_start_child :]:
+            if not ch.failed and ch.has_active_propagators():
+                return False
+        return True
+
+    def step(self, eng: Engine) -> None:
+        if self.scope.is_failed():
+            self.done = True
+            return
+        if self.idx >= 0 and not self._current_step_done():
+            return
+        self._quiesced = False
+        self.idx += 1
+        self.step_start_prop = len(self.scope.propagators)
+        self.step_start_child = len(self.scope.children)
+        if self.idx >= len(self.stmts) - 1:
+            if self in self.scope.seq_watchers:
+                self.scope.seq_watchers.remove(self)
+            self.done = True
+            compile_expr(self.stmts[-1], self.env, eng, self.scope, self.out_cell)
+            return
+        sink = eng.new_cell(f"act_stmt_{self.idx}")
+        compile_expr(self.stmts[self.idx], self.env, eng, self.scope, sink)
+        # Re-check in case statement compiled synchronously with zero pending propagators
+        if self._current_step_done():
+            eng.enqueue(self)
+
+
+def _compile_action_sequence(
+    stmts: Sequence[A.AstNode],
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+    out_cell: Cell,
+) -> None:
+    prop = SeqStepProp(eng.next_prop_id(), scope, stmts, env, out_cell)
+    eng.enqueue(prop)
+
+
+def _compile_new_assignable(
+    arg_node: A.AstNode,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+    out_cell: Cell,
+    label: str = "",
+) -> None:
+    """Compile `new T`, `new T initVal`, `new(T, initVal)`, or `new initVal`."""
+    # Check for two-arg space/juxtaposition form `new Nat 0` or `new List(Nat) [1, 2]`!
+    if isinstance(arg_node, A.AstCall) and not _is_op_call(arg_node, OP_COMMA):
+        fn_ast = arg_node.funct()
+        val_ast = arg_node.param()
+        if not (isinstance(val_ast, A.AstLiteral) and T.is_atom_literal(val_ast.const)):
+            # Probe whether `fn_ast` evaluates to a concrete `TypeValueType` (e.g. `Nat`, `List(Nat)`),
+            # as opposed to a `TypeConstructorType` like `List` in `new List(Nat)`!
+            tmp_sc = eng.new_scope(scope, name="new_probe")
+            fn_c = eng.new_cell("new_fn")
+            compile_expr(fn_ast, env, eng, tmp_sc, fn_c)
+            eng.run_only(tmp_sc)
+            ft = eng.read(fn_c, tmp_sc)
+            if isinstance(ft, T.TypeValueType):
+                val_c = eng.new_cell("new_init")
+                compile_expr(val_ast, env, eng, scope, val_c)
+
+                class _NewTwoArgProp(Propagator):
+                    def step(self, e: Engine) -> None:
+                        vt = e.read(val_c, self.scope)
+                        if vt is T.ANY:
+                            return
+                        if isinstance(vt, T.AssignableRefType):
+                            vt = e.read_store(vt.ref_id, self.scope)
+                            if vt is None:
+                                e.fail_scope(self.scope, "read of uninitialized Assignable in new")
+                                self.done = True
+                                return
+                        ref = e.alloc_assignable(ft.target, vt, self.scope, label=label)
+                        if ref is not None:
+                            e.narrow(out_cell, ref, self.scope, "new-init")
+                        self.done = True
+
+                eng.spawn(_NewTwoArgProp(eng.next_prop_id(), scope, f"New({ft.target.display()})"), [val_c])
+                return
+
+    # Single-argument form: `new T`, `new(T, v)`, or `new v`
+    arg_c = eng.new_cell("new_arg")
+    compile_expr(arg_node, env, eng, scope, arg_c)
+
+    class _NewSingleProp(Propagator):
+        def step(self, e: Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            # `new(T, v)`
+            if isinstance(at, T.TupleType) and len(at.members) == 2 and isinstance(at.members[0], T.TypeValueType):
+                elem_t = at.members[0].target
+                init_v = at.members[1]
+                if init_v is T.ANY:
+                    return
+                if isinstance(init_v, T.AssignableRefType):
+                    init_v = e.read_store(init_v.ref_id, self.scope)
+                    if init_v is None:
+                        e.fail_scope(self.scope, "read of uninitialized Assignable in new")
+                        self.done = True
+                        return
+                ref = e.alloc_assignable(elem_t, init_v, self.scope, label=label)
+                if ref is not None:
+                    e.narrow(out_cell, ref, self.scope, "new-pair")
+                self.done = True
+                return
+            # `new T` (uninitialized)
+            if isinstance(at, T.TypeValueType):
+                ref = e.alloc_assignable(at.target, None, self.scope, label=label)
+                if ref is not None:
+                    e.narrow(out_cell, ref, self.scope, "new-type")
+                self.done = True
+                return
+            # `new v` (infer element type from initial value!)
+            if isinstance(at, T.ConstantType):
+                parsed = T.parse_constant(T.NAT, at.raw)
+                if parsed is T.EMPTY:
+                    parsed = T.parse_constant(T.INT, at.raw)
+                if parsed is T.EMPTY:
+                    parsed = T.parse_constant(T.REAL, at.raw)
+                if parsed is T.EMPTY:
+                    parsed = T.parse_constant(T.STRING, at.raw)
+                if parsed is T.EMPTY:
+                    e.fail_scope(self.scope, f"cannot infer type for new {at.raw}")
+                    self.done = True
+                    return
+                elem_t = parsed.base if isinstance(parsed, T.SingletonType) else parsed
+                ref = e.alloc_assignable(elem_t, parsed, self.scope, label=label)
+                if ref is not None:
+                    e.narrow(out_cell, ref, self.scope, "new-lit")
+                self.done = True
+                return
+            if isinstance(at, T.SingletonType):
+                ref = e.alloc_assignable(at.base, at, self.scope, label=label)
+                if ref is not None:
+                    e.narrow(out_cell, ref, self.scope, "new-val")
+                self.done = True
+                return
+            if isinstance(at, T.StructureValueType):
+                ref = e.alloc_assignable(at.struct_type, at, self.scope, label=label)
+                if ref is not None:
+                    e.narrow(out_cell, ref, self.scope, "new-struct")
+                self.done = True
+                return
+
+    eng.spawn(_NewSingleProp(eng.next_prop_id(), scope, "NewAssignable"), [arg_c])
+
+
+def make_assignable_get_proc(elem: T.WType) -> T.ProcValueType:
+    """Construct `Assignable(elem).get : Assignable(elem) ~>> elem`."""
+    def _wire_get(eng: Engine, scope: Scope, arg_c: Cell, res_c: Cell, rev: bool) -> None:
+        class _GetProp(Propagator):
+            def step(self, e: Engine) -> None:
+                at = e.read(arg_c, self.scope)
+                if at is T.ANY:
+                    return
+                if isinstance(at, T.AssignableRefType):
+                    val = e.read_store(at.ref_id, self.scope)
+                    if val is None:
+                        e.fail_scope(self.scope, f"read of uninitialized Assignable {at.display()}")
+                    else:
+                        wval = val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
+                        e.narrow(res_c, wval, self.scope, "Assignable.get")
+                    self.done = True
+                    return
+                if isinstance(at, T.AssignableType):
+                    e.narrow(res_c, at.elem, self.scope, "Assignable.get-type")
+                    return
+                e.fail_scope(self.scope, f"Assignable.get expected Assignable, got {at.display()}")
+                self.done = True
+
+        eng.spawn(_GetProp(eng.next_prop_id(), scope, "Assignable.get"), [arg_c, res_c])
+
+    return T.ProcValueType(
+        T.ArrowType(T.AssignableType(elem), elem, "~>>"),
+        BuiltinProcImpl(f"Assignable({elem.display()}).get", _wire_get),
+        f"Assignable({elem.display()}).get",
+    )
+
+
+def make_assignable_set_proc(elem: T.WType) -> T.ProcValueType:
+    """Construct `Assignable(elem).set : (Assignable(elem) * elem) ~>> elem`."""
+    def _wire_set(eng: Engine, scope: Scope, arg_c: Cell, res_c: Cell, rev: bool) -> None:
+        lc = eng.new_cell("set_ref")
+        rc = eng.new_cell("set_val")
+        eng.spawn(TupleProp(eng.next_prop_id(), scope, (lc, rc), arg_c), [lc, rc, arg_c])
+
+        class _SetProp(Propagator):
+            def step(self, e: Engine) -> None:
+                lt = e.read(lc, self.scope)
+                rt = e.read(rc, self.scope)
+                if lt is T.ANY or rt is T.ANY:
+                    return
+                if not isinstance(lt, T.AssignableRefType):
+                    e.fail_scope(self.scope, f"Assignable.set expected Assignable handle, got {lt.display()}")
+                    self.done = True
+                    return
+                if isinstance(rt, T.AssignableRefType):
+                    rt = e.read_store(rt.ref_id, self.scope)
+                    if rt is None:
+                        e.fail_scope(self.scope, "read of uninitialized Assignable")
+                        self.done = True
+                        return
+                written = e.write_store(lt.ref_id, rt, self.scope)
+                if written is not None and isinstance(written, T.WType):
+                    e.narrow(res_c, written, self.scope, "Assignable.set")
+                self.done = True
+
+        eng.spawn(_SetProp(eng.next_prop_id(), scope, "Assignable.set"), [lc, rc, res_c])
+
+    return T.ProcValueType(
+        T.ArrowType(T.TupleType((T.AssignableType(elem), elem)), elem, "~>>"),
+        BuiltinProcImpl(f"Assignable({elem.display()}).set", _wire_set),
+        f"Assignable({elem.display()}).set",
+    )

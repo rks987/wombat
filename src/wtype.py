@@ -217,6 +217,27 @@ class ListType(WType):
 
 
 @dataclass(frozen=True)
+class AssignableType(WType):
+    """Immutable reference-handle type `Assignable(elem)` (Algol 68 / Harper)."""
+    elem: WType
+
+    def display(self) -> str:
+        return f"Assignable({self.elem.display()})"
+
+
+@dataclass(frozen=True)
+class AssignableRefType(WType):
+    """Concrete heap handle singleton pointing to mutable slot `ref_id` of element type `elem`."""
+    ref_id: int
+    elem: WType
+    label: str = ""
+
+    def display(self) -> str:
+        tag = self.label or f"#{self.ref_id}"
+        return f"Assignable({self.elem.display()})//[@{tag}]"
+
+
+@dataclass(frozen=True)
 class ArrowType(WType):
     """Procedure/Action arrow type `domain kind codomain`."""
     domain: WType
@@ -229,16 +250,17 @@ class ArrowType(WType):
 
 # Arrow subtyping hierarchy:
 #   <<=>>  isa  <=>>  isa  =>>  isa  =>
-#   ~>>    isa  ~>
+#   =>>    isa  ~>>   isa  ~>   (pure functions coerce to actions)
+#   =>     isa  ~>
 _ARROW_SUPERS: Dict[str, Tuple[str, ...]] = {
-    "<<=>>": ("<=>>", "=>>", "=>"),
-    "<=>>": ("=>>", "=>"),
-    "=>>": ("=>",),
-    "=>": (),
+    "<<=>>": ("<=>>", "=>>", "=>", "~>>", "~>"),
+    "<=>>": ("=>>", "=>", "~>>", "~>"),
+    "=>>": ("=>", "~>>", "~>"),
+    "=>": ("~>",),
     "~>>": ("~>",),
     "~>": (),
-    "🕱=>>": ("=>>", "=>", "🕱=>"),
-    "🕱=>": ("=>",),
+    "🕱=>>": ("=>>", "=>", "🕱=>", "~>>", "~>", "🕱~>>", "🕱~>"),
+    "🕱=>": ("=>", "~>", "🕱~>"),
     "🕱~>>": ("~>>", "~>", "🕱~>"),
     "🕱~>": ("~>",),
 }
@@ -681,6 +703,16 @@ def is_subtype(a: WType, b: WType) -> bool:
     if isinstance(a, ListType) and isinstance(b, ListType):
         return is_subtype(a.elem, b.elem)
 
+    # Assignables: handle `AssignableRefType(id, e)` isa `AssignableType(t)` when `e isa t`
+    if isinstance(a, AssignableType) and isinstance(b, AssignableType):
+        return a.elem == b.elem or a.elem is EMPTY or b.elem is ANY
+    if isinstance(a, AssignableRefType):
+        if isinstance(b, AssignableType):
+            return is_subtype(a.elem, b.elem)
+        if isinstance(b, AssignableRefType):
+            return a.ref_id == b.ref_id
+        return False
+
     # Arrows: contravariant domain, covariant codomain, arrow kind strengthening
     if isinstance(a, ArrowType) and isinstance(b, ArrowType):
         kind_ok = (a.kind == b.kind) or (b.kind in _ARROW_SUPERS.get(a.kind, ()))
@@ -757,6 +789,10 @@ def _known_disjoint(a: WType, b: WType) -> bool:
     if isinstance(a, ListType) and isinstance(b, ground_or_prim):
         return True
     if isinstance(b, ListType) and isinstance(a, ground_or_prim):
+        return True
+    if isinstance(a, (AssignableType, AssignableRefType)) and not isinstance(b, (AssignableType, AssignableRefType, AnyType, SymbolicType, UnionType, IntersectionType)):
+        return True
+    if isinstance(b, (AssignableType, AssignableRefType)) and not isinstance(a, (AssignableType, AssignableRefType, AnyType, SymbolicType, UnionType, IntersectionType)):
         return True
     return False
 
@@ -847,6 +883,21 @@ def meet(a: WType, b: WType) -> WType:
     # List meets (covariant)
     if isinstance(a, ListType) and isinstance(b, ListType):
         return ListType(meet(a.elem, b.elem))
+
+    # Assignable meets
+    if isinstance(a, AssignableType) and isinstance(b, AssignableType):
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else AssignableType(m)
+    if isinstance(a, AssignableRefType) and isinstance(b, AssignableType):
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else AssignableRefType(a.ref_id, m, a.label)
+    if isinstance(b, AssignableRefType) and isinstance(a, AssignableType):
+        return meet(b, a)
+    if isinstance(a, AssignableRefType) and isinstance(b, AssignableRefType):
+        if a.ref_id != b.ref_id:
+            return EMPTY
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else AssignableRefType(a.ref_id, m, a.label or b.label)
 
     # StructureType meets (same lineage -> fieldwise meet!)
     if isinstance(a, StructureType) and isinstance(b, StructureType):
@@ -1118,7 +1169,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType)):
         return True
     if isinstance(t, StructureValueType):
         return True

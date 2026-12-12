@@ -61,6 +61,11 @@
 
 # --- Collection & State Constructors (Class-level functors Type <=>> Type) ---
 `Assignable = $builtin.Assignable : Type <=>> Type;
+`{["new"](95)} = $builtin.newAssignable;
+`{(19)[":="](18)} = $builtin.assign;
+`{(19)["+:="](18)} = $builtin.addAssign;
+`{(19)["-:="](18)} = $builtin.subAssign;
+`{(19)["×:="](18)} = $builtin.mulAssign;
 `List = $builtin.List : Type <=>> Type;  # Formal rigid spec in wlib/spec/list.wh
 `MultiSet = $builtin.MultiSet : Type <=>> Type;
 `Set = $builtin.Set : Type <=>> Type;    # Power object P(X) = (X =>> Prop)

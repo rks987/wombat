@@ -39,6 +39,17 @@ def _split_pair(eng: E.Engine, scope: E.Scope, arg_cell: E.Cell, name_l: str = "
     return lc, rc
 
 
+def _deref_val(eng: E.Engine, scope: E.Scope, t: T.WType) -> T.WType:
+    """Implicit Algol 68 dereferencing (`Assignable(X) convertsTo X`) for value-consuming ops."""
+    if isinstance(t, T.AssignableRefType):
+        val = eng.read_store(t.ref_id, scope)
+        if val is None:
+            eng.fail_scope(scope, f"read of uninitialized Assignable {t.display()}")
+            return T.EMPTY
+        return val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
+    return t
+
+
 def _coerce_numeric(t: T.WType) -> Optional[T.WType]:
     """If `t` is a numeric type/singleton or numeric ConstantType, return normalized numeric WType."""
     if isinstance(t, T.ConstantType):
@@ -83,8 +94,13 @@ def _wire_add_or_combine(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.
 
     class _AddOrCombineProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
-            tl = e.read(lc, self.scope)
-            tr = e.read(rc, self.scope)
+            raw_l = e.read(lc, self.scope)
+            raw_r = e.read(rc, self.scope)
+            tl = _deref_val(e, self.scope, raw_l)
+            tr = _deref_val(e, self.scope, raw_r)
+            if self.scope.is_failed():
+                self.done = True
+                return
             to = e.read(res_c, self.scope)
 
             # 1. Procedure combine (`f + g`)
@@ -114,9 +130,9 @@ def _wire_add_or_combine(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.
                 or tr is T.STRING or (isinstance(tr, T.SingletonType) and tr.base is T.STRING)
                 or to is T.STRING or (isinstance(to, T.SingletonType) and to.base is T.STRING)
             ):
-                if sl is not None:
+                if sl is not None and not isinstance(raw_l, T.AssignableRefType):
                     e.narrow(lc, sl, self.scope, "str+L")
-                if sr is not None:
+                if sr is not None and not isinstance(raw_r, T.AssignableRefType):
                     e.narrow(rc, sr, self.scope, "str+R")
                 e.narrow(res_c, T.STRING, self.scope, "str+")
                 if isinstance(sl, T.SingletonType) and isinstance(sr, T.SingletonType):
@@ -194,8 +210,11 @@ def _wire_subtract(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
 
     class _SubProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
-            tl = e.read(lc, self.scope)
-            tr = e.read(rc, self.scope)
+            tl = _deref_val(e, self.scope, e.read(lc, self.scope))
+            tr = _deref_val(e, self.scope, e.read(rc, self.scope))
+            if self.scope.is_failed():
+                self.done = True
+                return
             nl = _coerce_numeric(tl)
             nr = _coerce_numeric(tr)
             no = _coerce_numeric(e.read(res_c, self.scope))
@@ -232,8 +251,11 @@ def _wire_multiply(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
 
     class _MulProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
-            nl = _coerce_numeric(e.read(lc, self.scope))
-            nr = _coerce_numeric(e.read(rc, self.scope))
+            nl = _coerce_numeric(_deref_val(e, self.scope, e.read(lc, self.scope)))
+            nr = _coerce_numeric(_deref_val(e, self.scope, e.read(rc, self.scope)))
+            if self.scope.is_failed():
+                self.done = True
+                return
             no = _coerce_numeric(e.read(res_c, self.scope))
             vl, vr, vo = _num_val(nl), _num_val(nr), _num_val(no)
             if vl is not None and vr is not None:
@@ -261,8 +283,11 @@ def _wire_divide(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, re
 
     class _DivProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
-            nl = _coerce_numeric(e.read(lc, self.scope))
-            nr = _coerce_numeric(e.read(rc, self.scope))
+            nl = _coerce_numeric(_deref_val(e, self.scope, e.read(lc, self.scope)))
+            nr = _coerce_numeric(_deref_val(e, self.scope, e.read(rc, self.scope)))
+            if self.scope.is_failed():
+                self.done = True
+                return
             no = _coerce_numeric(e.read(res_c, self.scope))
             vl, vr, vo = _num_val(nl), _num_val(nr), _num_val(no)
             if vl is not None and vr is not None:
@@ -291,8 +316,11 @@ def _wire_exponent(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
 
     class _PowProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
-            nl = _coerce_numeric(e.read(lc, self.scope))
-            nr = _coerce_numeric(e.read(rc, self.scope))
+            nl = _coerce_numeric(_deref_val(e, self.scope, e.read(lc, self.scope)))
+            nr = _coerce_numeric(_deref_val(e, self.scope, e.read(rc, self.scope)))
+            if self.scope.is_failed():
+                self.done = True
+                return
             vl, vr = _num_val(nl), _num_val(nr)
             if vl is not None and vr is not None and isinstance(vr, int):
                 if vr < 0 and vl == 0:
@@ -351,29 +379,55 @@ def _wire_specify_type(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
             lv = e.read(lhs_c, self.scope)
             # `lhs_c` is a 1-tuple (or multi-tuple from `:,`)
             if isinstance(lv, T.TupleType):
+                if e.ref_elem_types and any(m is T.ANY for m in lv.members):
+                    return  # Wait for potential Assignable handle before narrowing lhs_c!
                 narrowed_members: List[T.WType] = []
+                any_deref = False
                 for m in lv.members:
-                    nm = T.meet(m, target)
+                    if isinstance(m, T.AssignableRefType) and not isinstance(target, (T.AssignableType, T.AssignableRefType)):
+                        dm = _deref_val(e, self.scope, m)
+                        if self.scope.is_failed():
+                            self.done = True
+                            return
+                        nm = T.meet(dm, target)
+                        any_deref = True
+                    else:
+                        nm = T.meet(m, target)
                     if nm is T.EMPTY:
                         e.fail_scope(self.scope, f"type constraint failed: {m.display()} : {target.display()}")
                         self.done = True
                         return
                     narrowed_members.append(nm)
-                e.narrow(lhs_c, T.make_tuple_type(narrowed_members), self.scope, "spec-lhs")
+                if not any_deref:
+                    e.narrow(lhs_c, T.make_tuple_type(narrowed_members), self.scope, "spec-lhs")
                 if narrowed_members:
                     e.narrow(res_c, narrowed_members[-1], self.scope, "spec-res")
                 if all(T.is_singleton(m) for m in narrowed_members):
                     self.done = True
             elif lv is not T.ANY:
-                nm = T.meet(lv, target)
-                if nm is T.EMPTY:
-                    e.fail_scope(self.scope, f"type constraint failed: {lv.display()} : {target.display()}")
-                    self.done = True
-                    return
-                e.narrow(lhs_c, nm, self.scope, "spec-lhs")
-                e.narrow(res_c, nm, self.scope, "spec-res")
-                if T.is_singleton(nm):
-                    self.done = True
+                if isinstance(lv, T.AssignableRefType) and not isinstance(target, (T.AssignableType, T.AssignableRefType)):
+                    dlv = _deref_val(e, self.scope, lv)
+                    if self.scope.is_failed():
+                        self.done = True
+                        return
+                    nm = T.meet(dlv, target)
+                    if nm is T.EMPTY:
+                        e.fail_scope(self.scope, f"type constraint failed: {dlv.display()} : {target.display()}")
+                        self.done = True
+                        return
+                    e.narrow(res_c, nm, self.scope, "spec-deref-res")
+                    if T.is_singleton(nm):
+                        self.done = True
+                else:
+                    nm = T.meet(lv, target)
+                    if nm is T.EMPTY:
+                        e.fail_scope(self.scope, f"type constraint failed: {lv.display()} : {target.display()}")
+                        self.done = True
+                        return
+                    e.narrow(lhs_c, nm, self.scope, "spec-lhs")
+                    e.narrow(res_c, nm, self.scope, "spec-res")
+                    if T.is_singleton(nm):
+                        self.done = True
 
     eng.spawn(_SpecifyProp(eng.next_prop_id(), scope, "SpecifyType"), [lhs_c, type_c, res_c])
 
@@ -895,9 +949,14 @@ def _make_compare_wire(mode: str):
                 if ot is T.ANY or vt is T.ANY:
                     return
                 op_items = ot.members if isinstance(ot, T.TupleType) else (ot,)
-                val_items = vt.members if isinstance(vt, T.TupleType) else (vt,)
-                if len(val_items) != len(op_items) + 1:
+                raw_val_items = vt.members if isinstance(vt, T.TupleType) else (vt,)
+                if len(raw_val_items) != len(op_items) + 1:
                     return
+                val_items = tuple(_deref_val(e, self.scope, v) for v in raw_val_items)
+                if self.scope.is_failed():
+                    self.done = True
+                    return
+                any_deref = any(isinstance(v, T.AssignableRefType) for v in raw_val_items)
                 if mode == "bool":
                     e.narrow(res_c, T.BOOL, self.scope, "cmp-bool-type")
                 elif mode == "prop":
@@ -944,7 +1003,8 @@ def _make_compare_wire(mode: str):
                         (_coerce_numeric(v) or _coerce_string(v) or v) if isinstance(v, T.ConstantType) else v
                         for v in val_items
                     )
-                    e.narrow(vals_c, T.make_tuple_type(norm_vals), self.scope, "cmp-vals-norm")
+                    if not any_deref:
+                        e.narrow(vals_c, T.make_tuple_type(norm_vals), self.scope, "cmp-vals-norm")
                     if mode == "fail":
                         e.narrow(res_c, norm_vals[0], self.scope, "cmp-ok")
                     elif mode == "bool":
@@ -954,6 +1014,154 @@ def _make_compare_wire(mode: str):
                     self.done = True
 
         eng.spawn(_CompareProp(eng.next_prop_id(), scope, f"Cmp({mode})"), [ops_c, vals_c, res_c])
+
+    return _wire
+
+
+# ---------------------------------------------------------------------------
+# Mutable State Actions (`new`, `:=`, `+:=`, `-:=`, `×:=`)
+# ---------------------------------------------------------------------------
+
+def _wire_new_assignable(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """First-class `$builtin.newAssignable` supporting `T`, `(T, init)`, or `init`."""
+    class _NewProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            if isinstance(at, T.TupleType) and len(at.members) == 2 and isinstance(at.members[0], T.TypeValueType):
+                elem_t = at.members[0].target
+                init_v = _deref_val(e, self.scope, at.members[1])
+                if self.scope.is_failed() or init_v is T.ANY:
+                    return
+                ref = e.alloc_assignable(elem_t, init_v, self.scope)
+                if ref is not None:
+                    e.narrow(res_c, ref, self.scope, "new-pair")
+                self.done = True
+                return
+            if isinstance(at, T.TypeValueType):
+                ref = e.alloc_assignable(at.target, None, self.scope)
+                if ref is not None:
+                    e.narrow(res_c, ref, self.scope, "new-type")
+                self.done = True
+                return
+            if isinstance(at, T.SingletonType):
+                ref = e.alloc_assignable(at.base, at, self.scope)
+                if ref is not None:
+                    e.narrow(res_c, ref, self.scope, "new-val")
+                self.done = True
+                return
+
+    eng.spawn(_NewProp(eng.next_prop_id(), scope, "newAssignable"), [arg_c, res_c])
+
+
+def _wire_assign(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Algol 68 assignment action `x := v`."""
+    lc, rc = _split_pair(eng, scope, arg_c, "asnL", "asnR")
+
+    class _AssignProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            lt = e.read(lc, self.scope)
+            rt = e.read(rc, self.scope)
+            if lt is T.ANY or rt is T.ANY:
+                return
+            if not isinstance(lt, T.AssignableRefType):
+                if isinstance(lt, T.AssignableType):
+                    e.narrow(res_c, lt.elem, self.scope, "assign-type")
+                    return
+                e.fail_scope(self.scope, f"':=' requires Assignable on left, got {lt.display()}")
+                self.done = True
+                return
+            # Dereference RHS if assigning from another Assignable (`c1 := c2`)!
+            val: Any = rt
+            if isinstance(rt, T.AssignableRefType):
+                val = e.read_store(rt.ref_id, self.scope)
+                if val is None:
+                    e.fail_scope(self.scope, f"read of uninitialized Assignable {rt.display()}")
+                    self.done = True
+                    return
+            written = e.write_store(lt.ref_id, val, self.scope)
+            if written is not None:
+                wout = written if isinstance(written, T.WType) else getattr(written, "abstract_type", T.ANY)
+                e.narrow(res_c, wout, self.scope, "assign-ok")
+            self.done = True
+
+    eng.spawn(_AssignProp(eng.next_prop_id(), scope, "Assign(:=)"), [lc, rc, res_c])
+
+
+def _make_compound_assign_wire(op_sym: str):
+    """Atomic read-modify-write compound assignment (`+:=`, `-:=`, `×:=`)."""
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        lc, rc = _split_pair(eng, scope, arg_c, f"{op_sym}asnL", f"{op_sym}asnR")
+
+        class _CompoundAssignProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                lt = e.read(lc, self.scope)
+                rt = e.read(rc, self.scope)
+                if lt is T.ANY or rt is T.ANY:
+                    return
+                if not isinstance(lt, T.AssignableRefType):
+                    if isinstance(lt, T.AssignableType):
+                        e.narrow(res_c, lt.elem, self.scope, f"{op_sym}:=-type")
+                        return
+                    e.fail_scope(self.scope, f"'{op_sym}:=' requires Assignable on left, got {lt.display()}")
+                    self.done = True
+                    return
+                cur_val = e.read_store(lt.ref_id, self.scope)
+                if cur_val is None:
+                    e.fail_scope(self.scope, f"'{op_sym}:=' on uninitialized Assignable {lt.display()}")
+                    self.done = True
+                    return
+                rhs_val = _deref_val(e, self.scope, rt)
+                if self.scope.is_failed():
+                    self.done = True
+                    return
+                # String concatenation for `+:=`
+                if op_sym == "+":
+                    sl = _coerce_string(cur_val) if isinstance(cur_val, T.WType) else None
+                    sr = _coerce_string(rhs_val)
+                    if isinstance(sl, T.SingletonType) and isinstance(sr, T.SingletonType):
+                        new_val = T.SingletonType(T.STRING, sl.value + sr.value)
+                        lbl = e.ref_labels.get(lt.ref_id) or f"#{lt.ref_id}"
+                        written = e.write_store(
+                            lt.ref_id, new_val, self.scope, action_label=f"{lbl} +:= {sr.display()}"
+                        )
+                        if written is not None:
+                            e.narrow(res_c, written, self.scope, "str+:=")
+                        self.done = True
+                        return
+                # Numeric compound update
+                nl = _coerce_numeric(cur_val) if isinstance(cur_val, T.WType) else None
+                nr = _coerce_numeric(rhs_val)
+                vl, vr = _num_val(nl), _num_val(nr)
+                if vl is None or vr is None:
+                    if isinstance(cur_val, T.WType) and isinstance(rhs_val, T.WType):
+                        e.fail_scope(
+                            self.scope,
+                            f"'{op_sym}:=' unsupported operands: {cur_val.display()} and {rhs_val.display()}",
+                        )
+                        self.done = True
+                    return
+                if op_sym == "+":
+                    res_num = vl + vr
+                elif op_sym == "-":
+                    res_num = vl - vr
+                elif op_sym == "×":
+                    res_num = vl * vr
+                else:
+                    e.fail_scope(self.scope, f"unsupported compound assign '{op_sym}:='")
+                    self.done = True
+                    return
+                new_val = T.make_number_singleton(res_num)
+                lbl = e.ref_labels.get(lt.ref_id) or f"#{lt.ref_id}"
+                written = e.write_store(
+                    lt.ref_id, new_val, self.scope, action_label=f"{lbl} {op_sym}:= {nr.display()}"
+                )
+                if written is not None:
+                    e.narrow(res_c, written, self.scope, f"{op_sym}:=")
+                self.done = True
+
+        eng.spawn(_CompoundAssignProp(eng.next_prop_id(), scope, f"CompoundAssign({op_sym}:=)"), [lc, rc, res_c])
 
     return _wire
 
@@ -1071,7 +1279,12 @@ def build_builtin_namespace() -> T.NamespaceType:
         "Set": T.TypeConstructorType("Set", lambda elem: T.ArrowType(elem, T.PROP, "=>>")),
         "MultiSet": T.TypeConstructorType("MultiSet", lambda elem: T.SymbolicType(f"MultiSet({elem.display()})")),
         "Vector": T.TypeConstructorType("Vector", lambda arg: T.SymbolicType(f"Vector({arg.display()})")),
-        "Assignable": T.TypeConstructorType("Assignable", lambda elem: T.SymbolicType(f"Assignable({elem.display()})")),
+        "Assignable": T.TypeConstructorType("Assignable", lambda elem: T.AssignableType(elem)),
+        "newAssignable": _proc("new", _wire_new_assignable, T.ANY, T.ANY, "~>>"),
+        "assign": _proc(":=", _wire_assign, T.ANY, T.ANY, "~>>"),
+        "addAssign": _proc("+:=", _make_compound_assign_wire("+"), T.ANY, T.ANY, "~>>"),
+        "subAssign": _proc("-:=", _make_compound_assign_wire("-"), T.ANY, T.ANY, "~>>"),
+        "mulAssign": _proc("×:=", _make_compound_assign_wire("×"), T.ANY, T.ANY, "~>>"),
         # Empty list / set
         "emptyList": T.SingletonType(T.ListType(T.EMPTY), ()),
         "emptySet": T.SymbolicType("∅"),
@@ -1206,6 +1419,14 @@ def invoke_proc(
     out_c = run.engine.new_cell("call_out", out_type, call_scope)
     E.wire_call_known(run.engine, call_scope, proc_t, in_c, out_c, reversed_dir=reversed_dir)
     run.engine.run()
+    # Transactional commit: if the action/procedure succeeded, commit store mutations
+    # and TimeOrder trace into `run.scope`; if it failed, leave `run.scope` untouched!
+    if not call_scope.is_failed():
+        if call_scope.store:
+            run.scope.store.update(call_scope.store)
+        if call_scope.action_trace:
+            run.scope.action_trace.extend(call_scope.action_trace)
+            call_scope.action_trace.clear()
     return (
         run.engine.read(in_c, call_scope),
         run.engine.read(out_c, call_scope),
