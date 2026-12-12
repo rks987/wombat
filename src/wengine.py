@@ -164,6 +164,18 @@ class ReversedProcImpl:
 
 
 @dataclass(frozen=True)
+class ParamDefImpl:
+    """Declarative parameterized definition like `` `Total(``Y:Type) = ... `` or `` `Fin(``n:Nat) = ... ``."""
+    name: str
+    params: Tuple[Tuple[str, Optional[A.AstNode]], ...]
+    body: A.AstNode
+    env: Tuple[Tuple[str, Cell], ...]
+
+    def env_dict(self) -> Dict[str, Cell]:
+        return dict(self.env)
+
+
+@dataclass(frozen=True)
 class StructFieldBound:
     """Helper tag stored in StructureType metadata if needed."""
     name: str
@@ -188,6 +200,21 @@ class Engine:
         self.steps = 0
         self.call_stack_guard: Dict[Tuple[int, int], int] = {}
         self.type_properties: Dict[Tuple[T.WType, str], T.WType] = {}
+        self.conversions: List[Tuple[T.WType, T.WType, T.ProcValueType]] = []
+
+    def register_conversion(self, src: T.WType, dst: T.WType, proc: T.ProcValueType) -> None:
+        self.conversions.append((src, dst, proc))
+
+    def find_conversion(self, val_type: T.WType, target_type: T.WType) -> Optional[T.ProcValueType]:
+        """Find a registered `src convertsTo dst by f` matching `val_type isa src` and `dst isa target_type`."""
+        for src, dst, proc in self.conversions:
+            if not T.is_subtype(dst, target_type):
+                continue
+            if T.is_subtype(val_type, src):
+                return proc
+            if isinstance(val_type, T.ConstantType) and T.parse_constant(src, val_type.raw) is not T.EMPTY:
+                return proc
+        return None
 
     def register_type_property(self, wtype: T.WType, atom_name: str, value: T.WType) -> None:
         self.type_properties[(wtype, atom_name)] = value
@@ -960,6 +987,44 @@ def _record_active_closure(scope: Scope, node_id: int) -> None:
     ids.append(node_id)
 
 
+class ParamDefCallProp(Propagator):
+    """Instantiates a declarative parameterized definition `F(p1, p2, ...) = body` once arguments narrow."""
+
+    def __init__(self, pid: int, scope: Scope, impl: ParamDefImpl, arg_cell: Cell, res_cell: Cell) -> None:
+        super().__init__(pid, scope, name=f"ParamDef({impl.name})")
+        self.impl = impl
+        self.arg_cell = arg_cell
+        self.res_cell = res_cell
+
+    def step(self, eng: Engine) -> None:
+        at = eng.read(self.arg_cell, self.scope)
+        if at is T.ANY:
+            return  # Wait for argument(s) to arrive!
+        self.done = True
+        local_env = self.impl.env_dict()
+        if len(self.impl.params) == 1:
+            pname, ptype_ast = self.impl.params[0]
+            local_env[pname] = self.arg_cell
+            if ptype_ast is not None:
+                pt = _extract_header_type(ptype_ast, local_env, eng, self.scope)
+                if pt not in (T.TYPE, T.CLASS, T.ANY) and not isinstance(pt, T.SymbolicType):
+                    eng.narrow(self.arg_cell, pt, self.scope, f"pdef-arg:{pname}")
+        else:
+            p_cells = [eng.new_cell(p[0]) for p in self.impl.params]
+            eng.spawn(TupleProp(eng.next_prop_id(), self.scope, p_cells, self.arg_cell), [*p_cells, self.arg_cell])
+            # Synchronously split if arg_cell already holds a TupleType so immediately compiled body sees concrete types!
+            if isinstance(at, T.TupleType) and len(at.members) == len(p_cells):
+                for pc, mt in zip(p_cells, at.members):
+                    eng.narrow(pc, mt, self.scope, "pdef-tup")
+            for (pname, ptype_ast), pc in zip(self.impl.params, p_cells):
+                local_env[pname] = pc
+                if ptype_ast is not None:
+                    pt = _extract_header_type(ptype_ast, local_env, eng, self.scope)
+                    if pt not in (T.TYPE, T.CLASS, T.ANY) and not isinstance(pt, T.SymbolicType):
+                        eng.narrow(pc, pt, self.scope, f"pdef-arg:{pname}")
+        compile_expr(self.impl.body, local_env, eng, self.scope, self.res_cell, name_hint=self.impl.name)
+
+
 def wire_call_known(
     eng: Engine,
     scope: Scope,
@@ -986,6 +1051,13 @@ def wire_call_known(
     if isinstance(impl, CombinedProcImpl):
         eng.spawn(
             CombineCallProp(eng.next_prop_id(), scope, impl, arg_cell, res_cell, reversed_dir),
+            [arg_cell, res_cell],
+        )
+        return
+
+    if isinstance(impl, ParamDefImpl):
+        eng.spawn(
+            ParamDefCallProp(eng.next_prop_id(), scope, impl, arg_cell, res_cell),
             [arg_cell, res_cell],
         )
         return
@@ -1142,10 +1214,12 @@ def _bind_header_pattern(
                 _bind_header_pattern(m_node, m_cell, local_env, eng, scope)
             return
 
-    # Decorated `TypeExpr Pattern` (e.g. `Nat`n`, `Complex`z`, `Nat 0`, `Nat(`m+1)`, `T _`)
+    # Decorated `TypeExpr Pattern` (e.g. `Nat`n`, `Complex`z`, `Nat 0`, `Nat(`m+1)`, `(``X => ``Y)`f`, `T _`)
     if isinstance(node, A.AstCall) and _looks_like_type_pattern(node):
         type_expr = node.funct()
         pat_expr = node.param()
+        # Bind polymorphic free type vars inside arrow headers like `(``X => ``Y)`f` from target_cell's ArrowType!
+        _bind_polymorphic_type_vars(type_expr, target_cell, local_env, eng, scope)
         # Constrain target_cell by TypeExpr
         t = _extract_header_type(type_expr, local_env, eng, scope)
         eng.narrow(target_cell, t, scope, "pat-type")
@@ -1167,6 +1241,45 @@ def _bind_header_pattern(
     # Plain type annotation (no binding variable): just constrain target_cell
     t = _extract_header_type(node, local_env, eng, scope)
     eng.narrow(target_cell, t, scope, "hdr-type")
+
+
+def _bind_polymorphic_type_vars(
+    type_expr: A.AstNode,
+    target_cell: Cell,
+    local_env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+) -> None:
+    """Infer free type vars (` ``X `, ` ``Y `) in a closure parameter's type from `target_cell`."""
+    cur = eng.read(target_cell, scope)
+    # Arrow pattern: `(``X => ``Y)` or `(``X =>> ``Y)`
+    if isinstance(type_expr, A.AstCall) and isinstance(type_expr.funct(), A.AstIdentifier):
+        op_id = type_expr.funct().identifier
+        if op_id in ARROW_OPS and isinstance(type_expr.param(), A.AstTuple) and len(type_expr.param().members) == 2:
+            dom_ast, cod_ast = type_expr.param().members
+            arrow = cur.arrow if isinstance(cur, T.ProcValueType) else (cur if isinstance(cur, T.ArrowType) else None)
+            if arrow is not None:
+                if isinstance(dom_ast, A.AstNewFreeIdentifier):
+                    local_env[dom_ast.identifier] = eng.new_cell(
+                        f"``{dom_ast.identifier}", T.TypeValueType(arrow.domain), scope
+                    )
+                if isinstance(cod_ast, A.AstNewFreeIdentifier):
+                    local_env[cod_ast.identifier] = eng.new_cell(
+                        f"``{cod_ast.identifier}", T.TypeValueType(arrow.codomain), scope
+                    )
+            return
+        # List pattern: `List(``X)`
+        if op_id == "List" and isinstance(type_expr.param(), A.AstNewFreeIdentifier):
+            elem_t: Optional[T.WType] = None
+            if isinstance(cur, T.ListType):
+                elem_t = cur.elem
+            elif isinstance(cur, T.SingletonType) and isinstance(cur.base, T.ListType):
+                elem_t = cur.base.elem
+            if elem_t is not None:
+                local_env[type_expr.param().identifier] = eng.new_cell(
+                    f"``{type_expr.param().identifier}", T.TypeValueType(elem_t), scope
+                )
+            return
 
 
 def _predeclare_pattern_vars(
@@ -1215,7 +1328,7 @@ def _instantiate_closure_body(
 
     # Pre-declare any top-level new identifiers introduced in the body so mutually/recursively
     # referenced local helpers (like `f2n` in `factorial`!) are visible across the block!
-    _predeclare_block_idents(impl.node.expr, local_env, eng, scope)
+    _predeclare_block_idents(impl.node.expr, local_env, eng, scope, shadow=True)
 
     if explicit_out:
         sink = eng.new_cell("body_sink")
@@ -1224,13 +1337,19 @@ def _instantiate_closure_body(
         compile_expr(impl.node.expr, local_env, eng, scope, out_cell)
 
 
-def _predeclare_block_idents(node: A.AstNode, env: Dict[str, Cell], eng: Engine, scope: Scope) -> None:
+def _predeclare_block_idents(
+    node: A.AstNode,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+    shadow: bool = False,
+) -> None:
     """Pre-allocate Cells for `x = ...` / `x : T = ...` bindings in a semicolon block
     so recursive and out-of-order constraints within the same pure block share the same Cell."""
     stmts = node.stmts if isinstance(node, A.AstSemicolon) else (node,)
     for st in stmts:
         name = _binding_lhs_name(st)
-        if name is not None and name not in env:
+        if name is not None and (shadow or name not in env):
             env[name] = eng.new_cell(name)
 
 
@@ -1372,7 +1491,9 @@ def _compile_structure(
         compile_expr(actual, struct_env, eng, scope, sink)
 
     # Wire a propagator that keeps the StructureType in `out_cell` updated as field cells narrow!
-    uid = eng.next_struct_uid(name_hint)
+    # Key lineage by AST node identity `id(node)` so repeated parametric instantiations like
+    # `Equivalence(PolarRaw)` share the exact same nominal lineage!
+    uid = f"{name_hint}@{id(node)}"
     if parent_struct is not None:
         # Sub-structure shares parent lineage; if it adds unconstrained data fields, extend lineage
         new_fields_added = any(k not in dict(parent_struct.fields) for k in field_order)
@@ -1457,10 +1578,10 @@ def compile_expr(
     if isinstance(node, A.AstUnderscoreId):
         return
 
-    # 4. Free identifier ``T -> symbolic type/value cell
+    # 4. Free identifier ``T -> fresh statement-scoped symbolic type/value cell (never collides with user `x`!)
     if isinstance(node, A.AstNewFreeIdentifier):
         c = env.get(node.identifier)
-        if c is None:
+        if c is None or not c.name.startswith("``"):
             c = eng.new_cell(f"``{node.identifier}", T.TypeValueType(T.SymbolicType(node.identifier)), scope)
             env[node.identifier] = c
         eng.spawn(EquateProp(eng.next_prop_id(), scope, c, out_cell), [c, out_cell])
@@ -1469,7 +1590,7 @@ def compile_expr(
     # 5. New identifier `x
     if isinstance(node, A.AstNewIdentifier):
         c = env.get(node.identifier)
-        if c is None:
+        if c is None or c.name.startswith("``"):
             c = eng.new_cell(node.identifier)
             env[node.identifier] = c
         eng.spawn(EquateProp(eng.next_prop_id(), scope, c, out_cell), [c, out_cell])
@@ -1608,38 +1729,96 @@ def _compile_equal(
         name = items[0].identifier if len(items) == 1 and isinstance(items[0], A.AstNewIdentifier) else ""
         if name:
             var_cell = env.get(name)
-            if var_cell is None:
+            if var_cell is None or var_cell.name.startswith("``"):
                 var_cell = eng.new_cell(name)
                 env[name] = var_cell
-            # Wire a reactive TypeAnnotProp so even forward/queued type aliases like NonNegReal apply!
+            # Wire a reactive TypeAnnotProp so even forward/queued type aliases & convertsTo apply!
             tc = eng.new_cell(f"{name}:type")
             compile_expr(type_node, env, eng, scope, tc)
 
-            class _TypeAnnotProp(Propagator):
-                def __init__(self, pid: int, sc: Scope) -> None:
-                    super().__init__(pid, sc, name=f"TypeAnnot({name})")
-                    self._sub_attached = False
+            if eng.conversions:
+                rhs_cell = eng.new_cell(f"{name}_rhs")
+                compile_expr(node.rhs, env, eng, scope, rhs_cell, name_hint=name)
 
-                def step(self, e: Engine) -> None:
-                    tv = e.read(tc, self.scope)
-                    if tv is T.ANY:
-                        return
-                    if isinstance(tv, T.TypeValueType):
-                        target = tv.target
-                        if isinstance(target, T.SubsetType) and not self._sub_attached:
-                            self._sub_attached = True
-                            e.spawn(
-                                SubsetCheckProp(e.next_prop_id(), self.scope, var_cell, extra_cells=(out_cell,)),
-                                [var_cell],
-                            )
-                        e.narrow(var_cell, target, self.scope, f"annot:{name}")
-                        if T.is_singleton(tv):
+                class _TypeAnnotConvProp(Propagator):
+                    def __init__(self, pid: int, sc: Scope) -> None:
+                        super().__init__(pid, sc, name=f"TypeAnnot({name})")
+                        self._sub_attached = False
+                        self._wired = False
+
+                    def step(self, e: Engine) -> None:
+                        tv = e.read(tc, self.scope)
+                        if tv is T.ANY:
+                            return
+                        if isinstance(tv, T.TypeValueType):
+                            target = tv.target
+                            if isinstance(target, T.SubsetType) and not self._sub_attached:
+                                self._sub_attached = True
+                                e.spawn(
+                                    SubsetCheckProp(
+                                        e.next_prop_id(),
+                                        self.scope,
+                                        var_cell,
+                                        extra_cells=(out_cell, rhs_cell),
+                                    ),
+                                    [var_cell],
+                                )
+                            rv = e.read(rhs_cell, self.scope)
+                            if not self._wired:
+                                if rv is not T.ANY and T.meet(rv, target) is T.EMPTY:
+                                    conv = e.find_conversion(rv, target)
+                                    if conv is not None:
+                                        self._wired = True
+                                        e.narrow(var_cell, target, self.scope, f"annot-conv:{name}")
+                                        wire_call_known(e, self.scope, conv, rhs_cell, var_cell)
+                                        self.done = True
+                                        return
+                                if rv is T.ANY and any(T.is_subtype(dst, target) for _, dst, _ in e.conversions):
+                                    return
+                                self._wired = True
+                                e.narrow(var_cell, target, self.scope, f"annot:{name}")
+                                e.spawn(
+                                    EquateProp(e.next_prop_id(), self.scope, rhs_cell, var_cell),
+                                    [rhs_cell, var_cell],
+                                )
+                                self.done = True
+                        elif isinstance(tv, T.SymbolicType):
+                            if not self._wired:
+                                self._wired = True
+                                e.spawn(
+                                    EquateProp(e.next_prop_id(), self.scope, rhs_cell, var_cell),
+                                    [rhs_cell, var_cell],
+                                )
                             self.done = True
-                    elif isinstance(tv, T.SymbolicType):
-                        self.done = True
 
-            eng.spawn(_TypeAnnotProp(eng.next_prop_id(), scope), [tc])
-            compile_expr(node.rhs, env, eng, scope, var_cell, name_hint=name)
+                eng.spawn(_TypeAnnotConvProp(eng.next_prop_id(), scope), [tc, rhs_cell])
+            else:
+                class _TypeAnnotProp(Propagator):
+                    def __init__(self, pid: int, sc: Scope) -> None:
+                        super().__init__(pid, sc, name=f"TypeAnnot({name})")
+                        self._sub_attached = False
+
+                    def step(self, e: Engine) -> None:
+                        tv = e.read(tc, self.scope)
+                        if tv is T.ANY:
+                            return
+                        if isinstance(tv, T.TypeValueType):
+                            target = tv.target
+                            if isinstance(target, T.SubsetType) and not self._sub_attached:
+                                self._sub_attached = True
+                                e.spawn(
+                                    SubsetCheckProp(e.next_prop_id(), self.scope, var_cell, extra_cells=(out_cell,)),
+                                    [var_cell],
+                                )
+                            e.narrow(var_cell, target, self.scope, f"annot:{name}")
+                            if T.is_singleton(tv):
+                                self.done = True
+                        elif isinstance(tv, T.SymbolicType):
+                            self.done = True
+
+                eng.spawn(_TypeAnnotProp(eng.next_prop_id(), scope), [tc])
+                compile_expr(node.rhs, env, eng, scope, var_cell, name_hint=name)
+
             eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
             return
 
@@ -1647,7 +1826,7 @@ def _compile_equal(
     if isinstance(node.lhs, A.AstNewIdentifier):
         name = node.lhs.identifier
         var_cell = env.get(name)
-        if var_cell is None:
+        if var_cell is None or var_cell.name.startswith("``"):
             var_cell = eng.new_cell(name)
             env[name] = var_cell
         # Handle self-referential builtin declarations like `` `Class = $builtin.Class : Class↑+1 ``
@@ -1678,14 +1857,24 @@ def _compile_equal(
         eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
         return
 
-    # Case D: Declarative function definition `` `F(``T:Type) = ... ``
+    # Case D: Declarative function / parameterized type definition `` `F(``T:Type, ...) = body ``
     head_new = _head_new_ident(node.lhs)
     if head_new is not None:
         var_cell = env.get(head_new)
         if var_cell is None:
             var_cell = eng.new_cell(head_new)
             env[head_new] = var_cell
-        eng.narrow(var_cell, T.SymbolicType(head_new), scope, f"decl-fn:{head_new}")
+        params = _extract_param_def_params(node.lhs)
+        if params is not None:
+            impl = ParamDefImpl(name=head_new, params=tuple(params), body=node.rhs, env=tuple(env.items()))
+            eng.narrow(
+                var_cell,
+                T.ProcValueType(T.ArrowType(T.ANY, T.ANY, "=>>"), impl, head_new),
+                scope,
+                f"pdef:{head_new}",
+            )
+        else:
+            eng.narrow(var_cell, T.SymbolicType(head_new), scope, f"decl-fn:{head_new}")
         eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
         return
 
@@ -1695,6 +1884,33 @@ def _compile_equal(
     compile_expr(node.lhs, env, eng, scope, lhs_c)
     compile_expr(node.rhs, env, eng, scope, rhs_c)
     eng.spawn(EquateProp(eng.next_prop_id(), scope, lhs_c, rhs_c, out_cell), [lhs_c, rhs_c, out_cell])
+
+
+def _extract_param_def_params(lhs: A.AstNode) -> Optional[List[Tuple[str, Optional[A.AstNode]]]]:
+    """Extract parameter list from `` `F(``T:Type, ``U:Type) `` -> `[('T', Type), ('U', Type)]`."""
+    if not isinstance(lhs, A.AstCall) or not isinstance(lhs.funct(), A.AstNewIdentifier):
+        return None
+    p = lhs.param()
+    if _is_op_call(p, OP_COMMA) and isinstance(p.param(), A.AstTuple):
+        raw_items = list(p.param().members)
+    else:
+        raw_items = [p]
+    out: List[Tuple[str, Optional[A.AstNode]]] = []
+    for item in raw_items:
+        if _is_op_call(item, OP_SPECIFY_TYPE):
+            sp = item.param()
+            if isinstance(sp, A.AstTuple) and len(sp.members) == 2:
+                lhs_t, type_ast = sp.members
+                ids = lhs_t.members if isinstance(lhs_t, A.AstTuple) else (lhs_t,)
+                if len(ids) == 1 and isinstance(ids[0], (A.AstNewFreeIdentifier, A.AstNewIdentifier, A.AstIdentifier)):
+                    out.append((ids[0].identifier, type_ast))
+                    continue
+            return None
+        if isinstance(item, (A.AstNewFreeIdentifier, A.AstNewIdentifier)):
+            out.append((item.identifier, None))
+            continue
+        return None
+    return out if out else None
 
 
 # ---------------------------------------------------------------------------
@@ -1716,25 +1932,35 @@ def lookup_type_property(wtype: T.WType, atom_name: str) -> Optional[T.WType]:
         vt = wtype.get_variant(atom_name)
         if vt is not None:
             def _wire_inject(eng: Engine, scope: Scope, arg_c: Cell, res_c: Cell, rev: bool) -> None:
+                in_c, out_c = (res_c, arg_c) if rev else (arg_c, res_c)
+
                 class _InjectProp(Propagator):
                     def step(self, e: Engine) -> None:
-                        if not rev:
-                            e.narrow(arg_c, vt, self.scope, f"du-arg:{atom_name}")
-                            at = e.read(arg_c, self.scope)
-                            if at is not T.ANY:
-                                e.narrow(res_c, T.VariantSingletonType(wtype, atom_name, at), self.scope, f"du-inj:{atom_name}")
-                                if T.is_singleton(at):
-                                    self.done = True
-                        else:
-                            rt = e.read(arg_c, self.scope)
-                            if isinstance(rt, T.VariantSingletonType):
-                                if rt.tag != atom_name:
-                                    e.fail_scope(self.scope, f"tag mismatch: {rt.tag} vs {atom_name}")
-                                else:
-                                    e.narrow(res_c, rt.payload, self.scope, f"du-proj:{atom_name}")
-                                    self.done = True
+                        e.narrow(in_c, vt, self.scope, f"du-arg:{atom_name}")
+                        e.narrow(out_c, wtype, self.scope, f"du-out:{atom_name}")
+                        if self.scope.is_failed():
+                            self.done = True
+                            return
+                        at = e.read(in_c, self.scope)
+                        rt = e.read(out_c, self.scope)
+                        # Backward check/extract: if out_c is already a tagged variant!
+                        if isinstance(rt, T.VariantSingletonType):
+                            if rt.tag != atom_name:
+                                e.fail_scope(self.scope, f"DisjointUnion tag mismatch: {rt.tag} vs {atom_name}")
+                                self.done = True
+                                return
+                            e.narrow(in_c, rt.payload, self.scope, f"du-proj:{atom_name}")
+                            at = e.read(in_c, self.scope)
+                            if T.is_singleton(at):
+                                self.done = True
+                            return
+                        # Forward inject: once in_c has narrowed (or vt is Unit)
+                        if at is not T.ANY:
+                            e.narrow(out_c, T.VariantSingletonType(wtype, atom_name, at), self.scope, f"du-inj:{atom_name}")
+                            if T.is_singleton(at):
+                                self.done = True
 
-                eng.spawn(_InjectProp(eng.next_prop_id(), scope, f"DU{atom_name}"), [arg_c, res_c])
+                eng.spawn(_InjectProp(eng.next_prop_id(), scope, f"DU{atom_name}"), [in_c, out_c])
 
             return T.ProcValueType(
                 T.ArrowType(vt, wtype, "<=>>"),

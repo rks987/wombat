@@ -132,6 +132,10 @@ def _wire_add_or_combine(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.
                 vl, vr, vo = _num_val(nl), _num_val(nr), _num_val(no)
                 # Forward: concrete
                 if vl is not None and vr is not None:
+                    if isinstance(tl, T.ConstantType) and nl is not None:
+                        e.narrow(lc, nl, self.scope, "num+litL")
+                    if isinstance(tr, T.ConstantType) and nr is not None:
+                        e.narrow(rc, nr, self.scope, "num+litR")
                     ans = T.make_number_singleton(vl + vr)
                     e.narrow(res_c, ans, self.scope, "num+fwd")
                     self.done = True
@@ -190,11 +194,17 @@ def _wire_subtract(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
 
     class _SubProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
-            nl = _coerce_numeric(e.read(lc, self.scope))
-            nr = _coerce_numeric(e.read(rc, self.scope))
+            tl = e.read(lc, self.scope)
+            tr = e.read(rc, self.scope)
+            nl = _coerce_numeric(tl)
+            nr = _coerce_numeric(tr)
             no = _coerce_numeric(e.read(res_c, self.scope))
             vl, vr, vo = _num_val(nl), _num_val(nr), _num_val(no)
             if vl is not None and vr is not None:
+                if isinstance(tl, T.ConstantType) and nl is not None:
+                    e.narrow(lc, nl, self.scope, "sub-litL")
+                if isinstance(tr, T.ConstantType) and nr is not None:
+                    e.narrow(rc, nr, self.scope, "sub-litR")
                 e.narrow(res_c, T.make_number_singleton(vl - vr), self.scope, "sub-fwd")
                 self.done = True
                 return
@@ -627,6 +637,30 @@ def _wire_is_equal(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
     eng.spawn(_IsEqualProp(eng.next_prop_id(), scope, "isEqual"), [lc, rc, res_c])
 
 
+def _wire_converts_to(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.convertsTo`: `A convertsTo B by f` registers a Universal Conversion Rule."""
+    c_a = eng.new_cell("convA")
+    c_b = eng.new_cell("convB")
+    c_f = eng.new_cell("convF")
+    eng.spawn(E.TupleProp(eng.next_prop_id(), scope, (c_a, c_b, c_f), arg_c), [c_a, c_b, c_f, arg_c])
+
+    class _ConvertsToProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ta = e.read(c_a, self.scope)
+            tb = e.read(c_b, self.scope)
+            tf = e.read(c_f, self.scope)
+            if ta is T.ANY or tb is T.ANY or tf is T.ANY:
+                return
+            src = ta.target if isinstance(ta, T.TypeValueType) else ta
+            dst = tb.target if isinstance(tb, T.TypeValueType) else tb
+            if isinstance(tf, T.ProcValueType):
+                e.register_conversion(src, dst, tf)
+            e.narrow(res_c, T.TOP_PROP, self.scope, "convertsTo")
+            self.done = True
+
+    eng.spawn(_ConvertsToProp(eng.next_prop_id(), scope, "convertsTo"), [c_a, c_b, c_f, res_c])
+
+
 def _wire_named_value(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
     kc, vc = _split_pair(eng, scope, arg_c, "nvKey", "nvVal")
 
@@ -816,8 +850,19 @@ def _make_compare_wire(mode: str):
                     return
 
                 if all_resolved:
+                    # Narrow coerced ConstantType tokens so enclosing TupleProps complete!
+                    norm_ops = tuple(
+                        T.SingletonType(T.STRING, o.raw.strip('"')) if isinstance(o, T.ConstantType) else o
+                        for o in op_items
+                    )
+                    e.narrow(ops_c, T.make_tuple_type(norm_ops), self.scope, "cmp-ops-norm")
+                    norm_vals = tuple(
+                        (_coerce_numeric(v) or _coerce_string(v) or v) if isinstance(v, T.ConstantType) else v
+                        for v in val_items
+                    )
+                    e.narrow(vals_c, T.make_tuple_type(norm_vals), self.scope, "cmp-vals-norm")
                     if mode == "fail":
-                        e.narrow(res_c, val_items[0], self.scope, "cmp-ok")
+                        e.narrow(res_c, norm_vals[0], self.scope, "cmp-ok")
                     elif mode == "bool":
                         e.narrow(res_c, T.SingletonType(T.BOOL, True), self.scope, "cmp-true")
                     else:
@@ -973,6 +1018,7 @@ def build_builtin_namespace() -> T.NamespaceType:
         "At": _proc("@", _wire_at),
         "NewType": _proc("NewType", _wire_new_type),
         "isEqual": _proc("isEqual", _wire_is_equal),
+        "convertsTo": _proc("convertsTo", _wire_converts_to),
         "nTuple": _proc(",", _wire_identity_tuple),
         "oneTuple": _proc(",_", _wire_one_tuple),
         "listOperator": _proc("[...]", _wire_list_literal),

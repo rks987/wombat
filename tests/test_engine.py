@@ -348,6 +348,56 @@ class TestBidirectionalAndActorNarrowing(unittest.TestCase):
         self.assertFalse(r_list.failed, r_list.scope.fail_reason)
         self.assertEqual(r_list.result_type, T.make_number_singleton(1))
 
+    def test_parameterized_defs_totalise_disjoint_union_and_converts_to(self) -> None:
+        # Verbatim Total(Y), Totalise, and bidirectional DisjointUnion matching
+        r = O.compile_and_run_source(
+            '`pred = { Nat`n => Nat : n | { : $ > 0 ; $ - 1 } };\n'
+            '`safePred = Totalise pred;\n'
+            '`r5 = safePred 5;\n'
+            '`r0 = safePred 0;\n'
+            '`unwrapOr99 = { Total(Nat)`t =>> Nat :\n'
+            '  t | (\n'
+            '    { : $ = Total(Nat).succeed `v ; v }\n'
+            '  + { : $ = Total(Nat).fail _ ; 99 }\n'
+            '  )\n'
+            '};\n'
+            '`u5 = unwrapOr99 r5;\n'
+            '`u0 = unwrapOr99 r0;\n'
+            '(u5, u0)\n'
+        )
+        self.assertFalse(r.failed, r.scope.fail_reason)
+        self.assertIsInstance(r.get("r5"), T.VariantSingletonType)
+        self.assertIsInstance(r.get("r0"), T.VariantSingletonType)
+        self.assertEqual(r.get("u5"), T.make_number_singleton(4))
+        self.assertEqual(r.get("u0"), T.make_number_singleton(99))
+
+        # Parameterized Fin(5) from wombat.spec.nat
+        rf_ok = O.compile_and_run_source('%^import wombat.spec.nat\n`x : Fin(5) = 3;\nx\n')
+        self.assertFalse(rf_ok.failed, rf_ok.scope.fail_reason)
+        self.assertEqual(rf_ok.result_type, T.make_number_singleton(3))
+        rf_bad = O.compile_and_run_source('%^import wombat.spec.nat\n`x : Fin(5) = 5;\nx\n')
+        self.assertTrue(rf_bad.failed)
+
+        # Universal Conversion Rule: `Real convertsTo Complex by ...`
+        rc = O.compile_and_run_source(
+            '`Complex = < : `re : Real; `im : Real; >;\n'
+            'Real convertsTo Complex by { Real`r =>> Complex : @< Complex : re = r; im = 0; > };\n'
+            '`z1 : Complex = 5;\n'
+            '`r : Real = 7;\n'
+            '`z2 : Complex = r;\n'
+            '(z1, z2)\n'
+        )
+        self.assertFalse(rc.failed, rc.scope.fail_reason)
+        z1 = rc.get("z1")
+        z2 = rc.get("z2")
+        self.assertIsInstance(z1, T.StructureValueType)
+        self.assertIsInstance(z2, T.StructureValueType)
+        assert isinstance(z1, T.StructureValueType) and isinstance(z2, T.StructureValueType)
+        self.assertEqual(z1.get_field("re"), T.make_number_singleton(5))
+        self.assertEqual(z1.get_field("im"), T.make_number_singleton(0))
+        self.assertEqual(z2.get_field("re"), T.make_number_singleton(7))
+        self.assertEqual(z2.get_field("im"), T.make_number_singleton(0))
+
 
 if __name__ == "__main__":
     unittest.main()
