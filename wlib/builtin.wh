@@ -81,7 +81,7 @@
 `{(40)["," repeating1 prepend](40)} = $builtin.nTuple;
 
 # --- Piping, combining & algebraic operators ---
-`{(10)["|"](9)} = $builtin.pipe;
+`{(30)["|"](29)} = $builtin.pipe;
 `{(75)["+"](75)} = $builtin.addOrCombine;
 `{(74)["~" ](74)} = $builtin.fallbackCombine;
 `{(75)["-"](76)} = $builtin.subtract;

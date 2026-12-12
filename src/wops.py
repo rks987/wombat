@@ -1,0 +1,979 @@
+# wops.py -- Builtin Procedure Propagators & High-Level Runner for Wombat4
+#
+# Provides bidirectional / lattice-narrowing propagators for every `$builtin.*`
+# operation referenced in `wlib/builtin.wh`:
+#   - Arithmetic (`+`, `-`, `×`, `/`, `^`) with exact Fraction normalization
+#     and forward + backward narrowing (enabling `Nat(`m+1)` and `f/k : Nat`).
+#   - Procedure piping (`|`), commutative combine (`+`), fallback (`~`), and
+#     backwards reversal (`⁻¹` / `.rev`).
+#   - Comparisons: fail-or-left (`<`, `<=`, `>`, `>=`, `≠`), Bool (`==`, `=?`,
+#     `<?`, `<=?`, `>?`, `>=?`, `≠?`), and Prop (`=%`, `<=%`, `>=%`, `<%`, `>%`, `≠%`).
+#   - Type combinators (`*`, `=>`, `=>>`, `<=>>`, `<<=>>`, `//`, `Union`,
+#     `Intersection`, `DisjointUnion`, `List`, `Tuple`, `@`).
+#   - Convenience helpers `compile_and_run_file`, `compile_and_run_source`,
+#     and `invoke_proc` (supporting compile-time, forward, and backward calls!).
+
+from __future__ import annotations
+
+import os
+import tempfile
+from dataclasses import dataclass
+from fractions import Fraction
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import compiler
+import wast as A
+import wtype as T
+import wengine as E
+
+
+# ---------------------------------------------------------------------------
+# Helpers for unpacking 2-tuple / n-tuple argument cells
+# ---------------------------------------------------------------------------
+
+def _split_pair(eng: E.Engine, scope: E.Scope, arg_cell: E.Cell, name_l: str = "L", name_r: str = "R") -> Tuple[E.Cell, E.Cell]:
+    """Create two child cells `(lc, rc)` bidirectionally wired to `arg_cell` as a 2-tuple."""
+    lc = eng.new_cell(name_l)
+    rc = eng.new_cell(name_r)
+    eng.spawn(E.TupleProp(eng.next_prop_id(), scope, (lc, rc), arg_cell), [lc, rc, arg_cell])
+    return lc, rc
+
+
+def _coerce_numeric(t: T.WType) -> Optional[T.WType]:
+    """If `t` is a numeric type/singleton or numeric ConstantType, return normalized numeric WType."""
+    if isinstance(t, T.ConstantType):
+        parsed = T.parse_constant(T.REAL, t.raw)
+        return None if parsed is T.EMPTY else parsed
+    if isinstance(t, T.SingletonType) and t.base in (T.NAT, T.INT, T.RATIONAL, T.REAL):
+        return t
+    if t in (T.NAT, T.INT, T.RATIONAL, T.REAL):
+        return t
+    if isinstance(t, T.FiniteSetType) and t.base in (T.NAT, T.INT, T.RATIONAL, T.REAL):
+        return t
+    if isinstance(t, T.SubsetType) and t.base in (T.NAT, T.INT, T.RATIONAL, T.REAL):
+        return t.base
+    return None
+
+
+def _coerce_string(t: T.WType) -> Optional[T.WType]:
+    if isinstance(t, T.ConstantType):
+        parsed = T.parse_constant(T.STRING, t.raw)
+        return None if parsed is T.EMPTY else parsed
+    if t is T.STRING or (isinstance(t, T.SingletonType) and t.base is T.STRING):
+        return t
+    return None
+
+
+def _num_val(t: Optional[T.WType]) -> Optional[Any]:
+    if isinstance(t, T.SingletonType) and t.base in (T.NAT, T.INT, T.RATIONAL, T.REAL):
+        return t.value
+    return None
+
+
+def _is_callable_type(t: T.WType) -> bool:
+    return isinstance(t, (T.ProcValueType, T.ArrowType))
+
+
+# ---------------------------------------------------------------------------
+# Arithmetic & Combine Propagators (`+`, `-`, `×`, `/`, `^`, `~`)
+# ---------------------------------------------------------------------------
+
+def _wire_add_or_combine(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "addL", "addR")
+
+    class _AddOrCombineProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tl = e.read(lc, self.scope)
+            tr = e.read(rc, self.scope)
+            to = e.read(res_c, self.scope)
+
+            # 1. Procedure combine (`f + g`)
+            if _is_callable_type(tl) and _is_callable_type(tr):
+                dom = T.join(
+                    tl.arrow.domain if isinstance(tl, T.ProcValueType) else tl.domain,
+                    tr.arrow.domain if isinstance(tr, T.ProcValueType) else tr.domain,
+                )
+                cod = T.join(
+                    tl.arrow.codomain if isinstance(tl, T.ProcValueType) else tl.codomain,
+                    tr.arrow.codomain if isinstance(tr, T.ProcValueType) else tr.codomain,
+                )
+                comb = T.ProcValueType(
+                    T.ArrowType(dom, cod, "=>"),
+                    E.CombinedProcImpl(tl, tr, "+"),
+                    "combine(+)",
+                )
+                e.narrow(res_c, comb, self.scope, "proc+")
+                self.done = True
+                return
+
+            # 2. String concatenation
+            sl = _coerce_string(tl)
+            sr = _coerce_string(tr)
+            if (sl is not None and (sr is not None or tr is T.ANY)) and (
+                tl is T.STRING or (isinstance(tl, T.SingletonType) and tl.base is T.STRING)
+                or tr is T.STRING or (isinstance(tr, T.SingletonType) and tr.base is T.STRING)
+                or to is T.STRING or (isinstance(to, T.SingletonType) and to.base is T.STRING)
+            ):
+                if sl is not None:
+                    e.narrow(lc, sl, self.scope, "str+L")
+                if sr is not None:
+                    e.narrow(rc, sr, self.scope, "str+R")
+                e.narrow(res_c, T.STRING, self.scope, "str+")
+                if isinstance(sl, T.SingletonType) and isinstance(sr, T.SingletonType):
+                    e.narrow(res_c, T.SingletonType(T.STRING, sl.value + sr.value), self.scope, "str+val")
+                    self.done = True
+                return
+
+            # 3. Numeric addition (forward AND backward!)
+            nl = _coerce_numeric(tl)
+            nr = _coerce_numeric(tr)
+            no = _coerce_numeric(to)
+            if nl is not None or nr is not None or no is not None:
+                vl, vr, vo = _num_val(nl), _num_val(nr), _num_val(no)
+                # Forward: concrete
+                if vl is not None and vr is not None:
+                    ans = T.make_number_singleton(vl + vr)
+                    e.narrow(res_c, ans, self.scope, "num+fwd")
+                    self.done = True
+                    return
+                # Backward: out - r -> l  (powers `Nat(`m+1)`!)
+                if vo is not None and vr is not None:
+                    ans = T.make_number_singleton(vo - vr)
+                    e.narrow(lc, ans, self.scope, "num+bwdL")
+                    self.done = True
+                    return
+                # Backward: out - l -> r
+                if vo is not None and vl is not None:
+                    ans = T.make_number_singleton(vo - vl)
+                    e.narrow(rc, ans, self.scope, "num+bwdR")
+                    self.done = True
+                    return
+                # Forward: abstract type inference (e.g. Real + Real -> Real, Nat + Nat -> Nat)
+                if nl is not None and nr is not None:
+                    bl = nl.base if isinstance(nl, T.SingletonType) else nl
+                    br = nr.base if isinstance(nr, T.SingletonType) else nr
+                    if bl in (T.NAT, T.INT, T.RATIONAL, T.REAL) and br in (T.NAT, T.INT, T.RATIONAL, T.REAL):
+                        e.narrow(res_c, T.join(bl, br), self.scope, "num+type")
+
+    eng.spawn(_AddOrCombineProp(eng.next_prop_id(), scope, "AddOrCombine"), [lc, rc, res_c])
+
+
+def _wire_fallback_combine(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "fbL", "fbR")
+
+    class _FallbackProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tl = e.read(lc, self.scope)
+            tr = e.read(rc, self.scope)
+            if _is_callable_type(tl) and _is_callable_type(tr):
+                dom = T.join(
+                    tl.arrow.domain if isinstance(tl, T.ProcValueType) else tl.domain,
+                    tr.arrow.domain if isinstance(tr, T.ProcValueType) else tr.domain,
+                )
+                cod = T.join(
+                    tl.arrow.codomain if isinstance(tl, T.ProcValueType) else tl.codomain,
+                    tr.arrow.codomain if isinstance(tr, T.ProcValueType) else tr.codomain,
+                )
+                comb = T.ProcValueType(
+                    T.ArrowType(dom, cod, "=>"),
+                    E.CombinedProcImpl(tl, tr, "~"),
+                    "combine(~)",
+                )
+                e.narrow(res_c, comb, self.scope, "proc~")
+                self.done = True
+
+    eng.spawn(_FallbackProp(eng.next_prop_id(), scope, "FallbackCombine"), [lc, rc, res_c])
+
+
+def _wire_subtract(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "subL", "subR")
+
+    class _SubProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            nl = _coerce_numeric(e.read(lc, self.scope))
+            nr = _coerce_numeric(e.read(rc, self.scope))
+            no = _coerce_numeric(e.read(res_c, self.scope))
+            vl, vr, vo = _num_val(nl), _num_val(nr), _num_val(no)
+            if vl is not None and vr is not None:
+                e.narrow(res_c, T.make_number_singleton(vl - vr), self.scope, "sub-fwd")
+                self.done = True
+                return
+            if vo is not None and vr is not None:
+                e.narrow(lc, T.make_number_singleton(vo + vr), self.scope, "sub-bwdL")
+                self.done = True
+                return
+            if vo is not None and vl is not None:
+                e.narrow(rc, T.make_number_singleton(vl - vo), self.scope, "sub-bwdR")
+                self.done = True
+                return
+            if nl is not None and nr is not None:
+                bl = nl.base if isinstance(nl, T.SingletonType) else nl
+                br = nr.base if isinstance(nr, T.SingletonType) else nr
+                out_t = T.join(bl, br)
+                if out_t is T.NAT:
+                    out_t = T.INT
+                e.narrow(res_c, out_t, self.scope, "sub-type")
+
+    eng.spawn(_SubProp(eng.next_prop_id(), scope, "Subtract"), [lc, rc, res_c])
+
+
+def _wire_multiply(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "mulL", "mulR")
+
+    class _MulProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            nl = _coerce_numeric(e.read(lc, self.scope))
+            nr = _coerce_numeric(e.read(rc, self.scope))
+            no = _coerce_numeric(e.read(res_c, self.scope))
+            vl, vr, vo = _num_val(nl), _num_val(nr), _num_val(no)
+            if vl is not None and vr is not None:
+                e.narrow(res_c, T.make_number_singleton(vl * vr), self.scope, "mul-fwd")
+                self.done = True
+                return
+            if vo is not None and vr is not None and vr != 0:
+                e.narrow(lc, T.make_number_singleton(Fraction(vo, vr)), self.scope, "mul-bwdL")
+                self.done = True
+                return
+            if vo is not None and vl is not None and vl != 0:
+                e.narrow(rc, T.make_number_singleton(Fraction(vo, vl)), self.scope, "mul-bwdR")
+                self.done = True
+                return
+            if nl is not None and nr is not None:
+                bl = nl.base if isinstance(nl, T.SingletonType) else nl
+                br = nr.base if isinstance(nr, T.SingletonType) else nr
+                e.narrow(res_c, T.join(bl, br), self.scope, "mul-type")
+
+    eng.spawn(_MulProp(eng.next_prop_id(), scope, "Multiply"), [lc, rc, res_c])
+
+
+def _wire_divide(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "divL", "divR")
+
+    class _DivProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            nl = _coerce_numeric(e.read(lc, self.scope))
+            nr = _coerce_numeric(e.read(rc, self.scope))
+            no = _coerce_numeric(e.read(res_c, self.scope))
+            vl, vr, vo = _num_val(nl), _num_val(nr), _num_val(no)
+            if vl is not None and vr is not None:
+                if vr == 0:
+                    e.fail_scope(self.scope, "division by zero")
+                    self.done = True
+                    return
+                e.narrow(res_c, T.make_number_singleton(Fraction(vl, vr)), self.scope, "div-fwd")
+                self.done = True
+                return
+            if vo is not None and vr is not None and vr != 0:
+                e.narrow(lc, T.make_number_singleton(vo * vr), self.scope, "div-bwdL")
+                self.done = True
+                return
+            if nl is not None and nr is not None:
+                bl = nl.base if isinstance(nl, T.SingletonType) else nl
+                br = nr.base if isinstance(nr, T.SingletonType) else nr
+                out_t = T.join(T.RATIONAL, T.join(bl, br))
+                e.narrow(res_c, out_t, self.scope, "div-type")
+
+    eng.spawn(_DivProp(eng.next_prop_id(), scope, "Divide"), [lc, rc, res_c])
+
+
+def _wire_exponent(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "powL", "powR")
+
+    class _PowProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            nl = _coerce_numeric(e.read(lc, self.scope))
+            nr = _coerce_numeric(e.read(rc, self.scope))
+            vl, vr = _num_val(nl), _num_val(nr)
+            if vl is not None and vr is not None and isinstance(vr, int):
+                if vr < 0 and vl == 0:
+                    e.fail_scope(self.scope, "0 to negative power")
+                    self.done = True
+                    return
+                val = Fraction(vl) ** vr if vr < 0 else vl ** vr
+                e.narrow(res_c, T.make_number_singleton(val), self.scope, "pow-fwd")
+                self.done = True
+
+    eng.spawn(_PowProp(eng.next_prop_id(), scope, "Exponent"), [lc, rc, res_c])
+
+
+# ---------------------------------------------------------------------------
+# Piping (`x | f`), Reversal (`f⁻¹`), Type Specification (`x : T`), `@S`
+# ---------------------------------------------------------------------------
+
+def _wire_pipe(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    xc, fc = _split_pair(eng, scope, arg_c, "pipeX", "pipeF")
+    eng.spawn(E.CallProp(eng.next_prop_id(), scope, fc, xc, res_c, rev), [fc, xc, res_c])
+
+
+def _wire_embed_rev(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _RevProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ft = e.read(arg_c, self.scope)
+            if isinstance(ft, T.ProcValueType):
+                rev_arrow = T.ArrowType(ft.arrow.codomain, ft.arrow.domain, "=>")
+                e.narrow(
+                    res_c,
+                    T.ProcValueType(rev_arrow, E.ReversedProcImpl(ft), f"{ft.name}⁻¹"),
+                    self.scope,
+                    "rev",
+                )
+                self.done = True
+
+    eng.spawn(_RevProp(eng.next_prop_id(), scope, "EmbedRev"), [arg_c, res_c])
+
+
+def _wire_specify_type(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lhs_c, type_c = _split_pair(eng, scope, arg_c, "specVal", "specType")
+
+    class _SpecifyProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tv = e.read(type_c, self.scope)
+            if tv is T.ANY:
+                return
+            if isinstance(tv, T.SymbolicType):
+                lv = e.read(lhs_c, self.scope)
+                if isinstance(lv, T.TupleType) and len(lv.members) == 1:
+                    e.narrow(res_c, lv.members[0], self.scope, "spec-sym")
+                else:
+                    e.narrow(res_c, lv, self.scope, "spec-sym")
+                return
+            target = tv.target if isinstance(tv, T.TypeValueType) else tv
+            lv = e.read(lhs_c, self.scope)
+            # `lhs_c` is a 1-tuple (or multi-tuple from `:,`)
+            if isinstance(lv, T.TupleType):
+                narrowed_members: List[T.WType] = []
+                for m in lv.members:
+                    nm = T.meet(m, target)
+                    if nm is T.EMPTY:
+                        e.fail_scope(self.scope, f"type constraint failed: {m.display()} : {target.display()}")
+                        self.done = True
+                        return
+                    narrowed_members.append(nm)
+                e.narrow(lhs_c, T.make_tuple_type(narrowed_members), self.scope, "spec-lhs")
+                if narrowed_members:
+                    e.narrow(res_c, narrowed_members[-1], self.scope, "spec-res")
+                if all(T.is_singleton(m) for m in narrowed_members):
+                    self.done = True
+            elif lv is not T.ANY:
+                nm = T.meet(lv, target)
+                if nm is T.EMPTY:
+                    e.fail_scope(self.scope, f"type constraint failed: {lv.display()} : {target.display()}")
+                    self.done = True
+                    return
+                e.narrow(lhs_c, nm, self.scope, "spec-lhs")
+                e.narrow(res_c, nm, self.scope, "spec-res")
+                if T.is_singleton(nm):
+                    self.done = True
+
+    eng.spawn(_SpecifyProp(eng.next_prop_id(), scope, "SpecifyType"), [lhs_c, type_c, res_c])
+
+
+def _wire_at(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Singleton extraction `@T`: extracts the unique value of a singleton type or structure."""
+
+    class _AtProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            target = at.target if isinstance(at, T.TypeValueType) else at
+            if target is T.EMPTY or target is T.BOTTOM_PROP:
+                e.fail_scope(self.scope, f"@{target.display()} has no inhabitant")
+                self.done = True
+                return
+            if target is T.TOP_PROP:
+                e.narrow(res_c, T.SingletonType(T.TOP_PROP, True), self.scope, "@⊤")
+                self.done = True
+                return
+            if target is T.UNIT:
+                e.narrow(res_c, T.UNIT, self.scope, "@Unit")
+                self.done = True
+                return
+            if isinstance(target, T.SingletonType):
+                e.narrow(res_c, target, self.scope, "@singleton")
+                self.done = True
+                return
+            if isinstance(target, T.StructureType):
+                # Narrow output immediately with the StructureType (outer-inwards!)
+                e.narrow(res_c, target, self.scope, "@struct-type")
+                if self.scope.is_failed():
+                    self.done = True
+                    return
+                # If all fields are concrete singletons (or symbolic/Prop proofs), instantiate StructureValueType!
+                if all(
+                    T.is_singleton(ft) or isinstance(ft, T.SymbolicType) or ft is T.PROP
+                    for _, ft in target.fields
+                ):
+                    sv = T.StructureValueType(target, target.fields)
+                    e.narrow(res_c, sv, self.scope, "@struct-val")
+                    self.done = True
+                return
+            if isinstance(target, T.SymbolicType):
+                e.narrow(res_c, T.SymbolicType(f"@{target.name}"), self.scope, "@sym")
+                self.done = True
+
+    eng.spawn(_AtProp(eng.next_prop_id(), scope, "At"), [arg_c, res_c])
+
+
+# ---------------------------------------------------------------------------
+# Type Constructors: `*`, Arrows (`=>`, `=>>`, `<=>>`, ...), `//`, `Union`, `Intersection`
+# ---------------------------------------------------------------------------
+
+def _wire_product(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _ProductProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if isinstance(at, T.TupleType):
+                members: List[T.WType] = []
+                for m in at.members:
+                    if m is T.ANY:
+                        return
+                    members.append(m.target if isinstance(m, T.TypeValueType) else m)
+                e.narrow(res_c, T.TypeValueType(T.make_tuple_type(members)), self.scope, "product")
+                self.done = True
+
+    eng.spawn(_ProductProp(eng.next_prop_id(), scope, "Product"), [arg_c, res_c])
+
+
+def _make_arrow_wire(kind: str):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        dc, cc = _split_pair(eng, scope, arg_c, "dom", "cod")
+
+        class _ArrowProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                dt = e.read(dc, self.scope)
+                ct = e.read(cc, self.scope)
+                if dt is T.ANY or ct is T.ANY:
+                    return
+                dom = dt.target if isinstance(dt, T.TypeValueType) else dt
+                cod = ct.target if isinstance(ct, T.TypeValueType) else ct
+                e.narrow(res_c, T.TypeValueType(T.ArrowType(dom, cod, kind)), self.scope, f"arrow({kind})")
+                self.done = True
+
+        eng.spawn(_ArrowProp(eng.next_prop_id(), scope, f"Arrow({kind})"), [dc, cc, res_c])
+
+    return _wire
+
+
+def _wire_subset_type(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`T // [v1, v2]` -> FiniteSetType/SingletonType; `T // P` -> SubsetType(T, P)."""
+    base_c, spec_c = _split_pair(eng, scope, arg_c, "subBase", "subSpec")
+
+    class _SubsetTypeProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            bt = e.read(base_c, self.scope)
+            st = e.read(spec_c, self.scope)
+            if bt is T.ANY or st is T.ANY:
+                return
+            base = bt.target if isinstance(bt, T.TypeValueType) else bt
+            # Finite list of values: `Nat // [0, 1]` or `Nat // [42]`
+            if isinstance(st, T.SingletonType) and isinstance(st.base, T.ListType):
+                vals: List[Any] = []
+                for elem in st.value:
+                    narrowed = T.meet(elem, base)
+                    if narrowed is T.EMPTY:
+                        e.fail_scope(self.scope, f"element {elem} not in {base.display()}")
+                        self.done = True
+                        return
+                    if isinstance(narrowed, T.SingletonType):
+                        vals.append(narrowed.value)
+                    else:
+                        return  # Wait for element to narrow
+                fset = T.make_finite_set(base, vals)
+                e.narrow(res_c, T.TypeValueType(fset), self.scope, "subset-finite")
+                self.done = True
+                return
+            # Predicate closure: `Real // { : $ >=% 0 }`
+            if isinstance(st, T.ProcValueType):
+                sub = T.SubsetType(base, st, label=st.name)
+                e.narrow(res_c, T.TypeValueType(sub), self.scope, "subset-pred")
+                self.done = True
+                return
+
+    eng.spawn(_SubsetTypeProp(eng.next_prop_id(), scope, "SubsetType"), [base_c, spec_c, res_c])
+
+
+def _wire_union_infix(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "unionL", "unionR")
+
+    class _UnionProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            lt = e.read(lc, self.scope)
+            rt = e.read(rc, self.scope)
+            if lt is T.ANY or rt is T.ANY:
+                return
+            a = lt.target if isinstance(lt, T.TypeValueType) else lt
+            b = rt.target if isinstance(rt, T.TypeValueType) else rt
+            e.narrow(res_c, T.TypeValueType(T.join(a, b)), self.scope, "union")
+            self.done = True
+
+    eng.spawn(_UnionProp(eng.next_prop_id(), scope, "Union"), [lc, rc, res_c])
+
+
+def _wire_inter_infix(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "interL", "interR")
+
+    class _InterProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            lt = e.read(lc, self.scope)
+            rt = e.read(rc, self.scope)
+            if lt is T.ANY or rt is T.ANY:
+                return
+            a = lt.target if isinstance(lt, T.TypeValueType) else lt
+            b = rt.target if isinstance(rt, T.TypeValueType) else rt
+            e.narrow(res_c, T.TypeValueType(T.meet(a, b)), self.scope, "inter")
+            self.done = True
+
+    eng.spawn(_InterProp(eng.next_prop_id(), scope, "Intersection"), [lc, rc, res_c])
+
+
+def _wire_named_value(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    kc, vc = _split_pair(eng, scope, arg_c, "nvKey", "nvVal")
+
+    class _NVProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            kt = e.read(kc, self.scope)
+            vt = e.read(vc, self.scope)
+            if kt is T.ANY or vt is T.ANY:
+                return
+            if isinstance(kt, T.SingletonType) and kt.base is T.ATOM:
+                e.narrow(res_c, T.SingletonType(T.UNIT, ("NamedValue", kt.value, vt)), self.scope, "->")
+                self.done = True
+
+    eng.spawn(_NVProp(eng.next_prop_id(), scope, "NamedValue"), [kc, vc, res_c])
+
+
+def _wire_disjoint_union(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _DUProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            items = at.members if isinstance(at, T.TupleType) else (at,)
+            variants: List[Tuple[str, T.WType]] = []
+            for it in items:
+                if isinstance(it, T.SingletonType) and isinstance(it.value, tuple) and len(it.value) == 3 and it.value[0] == "NamedValue":
+                    _, tag, vt = it.value
+                    variants.append((tag, vt.target if isinstance(vt, T.TypeValueType) else vt))
+                else:
+                    return
+            e.narrow(res_c, T.TypeValueType(T.DisjointUnionType(tuple(variants))), self.scope, "DisjointUnion")
+            self.done = True
+
+    eng.spawn(_DUProp(eng.next_prop_id(), scope, "DisjointUnion"), [arg_c, res_c])
+
+
+# ---------------------------------------------------------------------------
+# Tuple & List Operators (`,`, `[a, b]`, `[h | t]`, `[]`)
+# ---------------------------------------------------------------------------
+
+def _wire_identity_tuple(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    # `a, b, c` already arrives as an AstTuple argument! Just equate arg_c <-> res_c!
+    eng.spawn(E.EquateProp(eng.next_prop_id(), scope, arg_c, res_c), [arg_c, res_c])
+
+
+def _wire_one_tuple(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    eng.spawn(E.TupleProp(eng.next_prop_id(), scope, (arg_c,), res_c), [arg_c, res_c])
+
+
+def _wire_list_literal(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _ListLitProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            elems = at.members if isinstance(at, T.TupleType) else (at,)
+            if any(m is T.ANY for m in elems):
+                return
+            # Compute element supertype (or ANY if still unclassified ConstantTypes)
+            elem_t = T.join_all(elems)
+            e.narrow(res_c, T.SingletonType(T.ListType(elem_t), tuple(elems)), self.scope, "list-lit")
+            if all(T.is_singleton(m) or isinstance(m, T.ConstantType) for m in elems):
+                self.done = True
+
+    eng.spawn(_ListLitProp(eng.next_prop_id(), scope, "ListLit"), [arg_c, res_c])
+
+
+def _wire_list_cons(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    hc, tc = _split_pair(eng, scope, arg_c, "head", "tail")
+
+    class _ListConsProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ht = e.read(hc, self.scope)
+            tt = e.read(tc, self.scope)
+            rt = e.read(res_c, self.scope)
+            # Forward
+            if ht is not T.ANY and isinstance(tt, T.SingletonType) and isinstance(tt.base, T.ListType):
+                new_elems = (ht,) + tt.value
+                elem_t = T.join(ht, tt.base.elem)
+                e.narrow(res_c, T.SingletonType(T.ListType(elem_t), new_elems), self.scope, "cons-fwd")
+                if T.is_singleton(ht):
+                    self.done = True
+                return
+            # Backward destructuring: `[h | t] = [1, 2, 3]` -> `h = 1`, `t = [2, 3]`!
+            if isinstance(rt, T.SingletonType) and isinstance(rt.base, T.ListType):
+                if len(rt.value) == 0:
+                    e.fail_scope(self.scope, "cannot destructure empty list [] as [h | t]")
+                    self.done = True
+                    return
+                e.narrow(hc, rt.value[0], self.scope, "cons-bwdH")
+                tail_elems = rt.value[1:]
+                tail_t = T.join_all(tail_elems) if tail_elems else T.EMPTY
+                e.narrow(tc, T.SingletonType(T.ListType(tail_t), tail_elems), self.scope, "cons-bwdT")
+                self.done = True
+
+    eng.spawn(_ListConsProp(eng.next_prop_id(), scope, "ListCons"), [hc, tc, res_c])
+
+
+# ---------------------------------------------------------------------------
+# Comparison Chains: Fail-or-Left (`<`, `>`, ...), Bool (`==`, `<?`, ...), Prop (`=%`, `>=%`, ...)
+# ---------------------------------------------------------------------------
+
+def _eval_cmp_pair(op: str, lv: Any, rv: Any) -> Optional[bool]:
+    if op in ("=", "=?", "==", "=%"):
+        return lv == rv
+    if op in ("≠", "≠?", "≠%"):
+        return lv != rv
+    if op in ("<", "<?", "<%"):
+        return lv < rv
+    if op in ("<=", "<=?", "<=%"):
+        return lv <= rv
+    if op in (">", ">?", ">%"):
+        return lv > rv
+    if op in (">=", ">=?", ">=%"):
+        return lv >= rv
+    return None
+
+
+def _resolve_comparable_pair(lt: T.WType, rt: T.WType) -> Optional[Tuple[Any, Any]]:
+    """Try to resolve two types to concrete Python values for comparison (resolving ConstantTypes)."""
+    # Numeric
+    nl, nr = _coerce_numeric(lt), _coerce_numeric(rt)
+    vl, vr = _num_val(nl), _num_val(nr)
+    if vl is not None and vr is not None:
+        return vl, vr
+    # String
+    sl, sr = _coerce_string(lt), _coerce_string(rt)
+    if isinstance(sl, T.SingletonType) and isinstance(sr, T.SingletonType):
+        return sl.value, sr.value
+    # Bool / Atom / Unit / StructureValueType
+    ok_l, pl = T.extract_python_value(lt)
+    ok_r, pr = T.extract_python_value(rt)
+    if ok_l and ok_r:
+        return pl, pr
+    return None
+
+
+def _make_compare_wire(mode: str):
+    """mode in ('fail', 'bool', 'prop')."""
+
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        ops_c, vals_c = _split_pair(eng, scope, arg_c, "cmpOps", "cmpVals")
+
+        class _CompareProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                ot = e.read(ops_c, self.scope)
+                vt = e.read(vals_c, self.scope)
+                if ot is T.ANY or vt is T.ANY:
+                    return
+                op_items = ot.members if isinstance(ot, T.TupleType) else (ot,)
+                val_items = vt.members if isinstance(vt, T.TupleType) else (vt,)
+                if len(val_items) != len(op_items) + 1:
+                    return
+                if mode == "bool":
+                    e.narrow(res_c, T.BOOL, self.scope, "cmp-bool-type")
+                elif mode == "prop":
+                    e.narrow(res_c, T.PROP, self.scope, "cmp-prop-type")
+
+                all_resolved = True
+                all_true = True
+                for i, op_t in enumerate(op_items):
+                    if isinstance(op_t, T.ConstantType):
+                        op_str = op_t.raw.strip('"')
+                    elif isinstance(op_t, T.SingletonType) and op_t.base is T.STRING:
+                        op_str = op_t.value
+                    else:
+                        return
+                    pair = _resolve_comparable_pair(val_items[i], val_items[i + 1])
+                    if pair is None:
+                        all_resolved = False
+                        continue
+                    ok = _eval_cmp_pair(op_str, pair[0], pair[1])
+                    if ok is False:
+                        all_true = False
+                        break
+                    if ok is None:
+                        all_resolved = False
+
+                if not all_true:
+                    if mode == "fail":
+                        e.fail_scope(self.scope, "comparison chain failed")
+                    elif mode == "bool":
+                        e.narrow(res_c, T.SingletonType(T.BOOL, False), self.scope, "cmp-false")
+                    else:
+                        e.narrow(res_c, T.BOTTOM_PROP, self.scope, "cmp-bottom")
+                    self.done = True
+                    return
+
+                if all_resolved:
+                    if mode == "fail":
+                        e.narrow(res_c, val_items[0], self.scope, "cmp-ok")
+                    elif mode == "bool":
+                        e.narrow(res_c, T.SingletonType(T.BOOL, True), self.scope, "cmp-true")
+                    else:
+                        e.narrow(res_c, T.TOP_PROP, self.scope, "cmp-top")
+                    self.done = True
+
+        eng.spawn(_CompareProp(eng.next_prop_id(), scope, f"Cmp({mode})"), [ops_c, vals_c, res_c])
+
+    return _wire
+
+
+# ---------------------------------------------------------------------------
+# Type Property Registrations (`.fromConstant`, `Bool.true/false`, `Nat.zero/succ`)
+# ---------------------------------------------------------------------------
+
+def _register_all_type_properties() -> None:
+    def _make_from_const(target: T.WType) -> T.ProcValueType:
+        def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+            class _FCProp(E.Propagator):
+                def step(self, e: E.Engine) -> None:
+                    at = e.read(arg_c, self.scope)
+                    if at is T.ANY:
+                        return
+                    if isinstance(at, T.ConstantType):
+                        parsed = T.parse_constant(target, at.raw)
+                        if parsed is T.EMPTY:
+                            e.fail_scope(self.scope, f"{target.display()}.fromConstant rejected {at.raw}")
+                        else:
+                            e.narrow(res_c, parsed, self.scope, f"{target.display()}.fromConstant")
+                        self.done = True
+                    elif T.is_subtype(at, target):
+                        e.narrow(res_c, at, self.scope, "fromConstant-id")
+                        if T.is_singleton(at):
+                            self.done = True
+                    else:
+                        e.fail_scope(self.scope, f"{target.display()}.fromConstant rejected {at.display()}")
+                        self.done = True
+
+            eng.spawn(_FCProp(eng.next_prop_id(), scope, f"{target.display()}.fromConstant"), [arg_c, res_c])
+
+        return T.ProcValueType(
+            T.ArrowType(T.ANY, target, "=>"),
+            E.BuiltinProcImpl(f"{target.display()}.fromConstant", _wire),
+            f"{target.display()}.fromConstant",
+        )
+
+    for prim in (T.STRING, T.NAT, T.INT, T.RATIONAL, T.REAL, T.ATOM):
+        E.register_type_property(prim, ".fromConstant", _make_from_const(prim))
+
+    E.register_type_property(T.BOOL, ".true", T.SingletonType(T.BOOL, True))
+    E.register_type_property(T.BOOL, ".false", T.SingletonType(T.BOOL, False))
+
+    # Nat.zero and bidirectional Nat.succ (`Nat <=>> Nat`)!
+    E.register_type_property(T.NAT, ".zero", T.SingletonType(T.NAT, 0))
+
+    def _wire_nat_succ(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        in_c, out_c = (res_c, arg_c) if rev else (arg_c, res_c)
+
+        class _SuccProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                e.narrow(in_c, T.NAT, self.scope, "succ-in")
+                e.narrow(out_c, T.NAT, self.scope, "succ-out")
+                ni = _coerce_numeric(e.read(in_c, self.scope))
+                no = _coerce_numeric(e.read(out_c, self.scope))
+                vi, vo = _num_val(ni), _num_val(no)
+                if vi is not None:
+                    e.narrow(out_c, T.make_number_singleton(vi + 1, T.NAT), self.scope, "succ-fwd")
+                    self.done = True
+                    return
+                if vo is not None:
+                    if vo == 0:
+                        e.fail_scope(self.scope, "Nat.succ⁻¹(0) does not exist")
+                    else:
+                        e.narrow(in_c, T.make_number_singleton(vo - 1, T.NAT), self.scope, "succ-bwd")
+                    self.done = True
+
+        eng.spawn(_SuccProp(eng.next_prop_id(), scope, "Nat.succ"), [in_c, out_c])
+
+    E.register_type_property(
+        T.NAT,
+        ".succ",
+        T.ProcValueType(T.ArrowType(T.NAT, T.NAT, "<=>>"), E.BuiltinProcImpl("Nat.succ", _wire_nat_succ), "Nat.succ"),
+    )
+
+
+_register_all_type_properties()
+
+
+# ---------------------------------------------------------------------------
+# `$builtin` Namespace & Initial Environment
+# ---------------------------------------------------------------------------
+
+def _proc(name: str, wire_fn: Any, dom: T.WType = T.ANY, cod: T.WType = T.ANY, kind: str = "=>") -> T.ProcValueType:
+    return T.ProcValueType(T.ArrowType(dom, cod, kind), E.BuiltinProcImpl(name, wire_fn), name)
+
+
+def build_builtin_namespace() -> T.NamespaceType:
+    entries: Dict[str, T.WType] = {
+        # Kinds & Types
+        "Class": T.TypeValueType(T.CLASS),
+        "Type": T.TypeValueType(T.TYPE),
+        "Any": T.TypeValueType(T.ANY),
+        "Empty": T.TypeValueType(T.EMPTY),
+        "Prop": T.TypeValueType(T.PROP),
+        "Top": T.TypeValueType(T.TOP_PROP),
+        "Bottom": T.TypeValueType(T.BOTTOM_PROP),
+        "StructureType": T.TypeValueType(T.STRUCTURE_TYPE_KIND),
+        "QuotientType": T.TypeValueType(T.QUOTIENT_TYPE_KIND),
+        "Unit": T.TypeValueType(T.UNIT),
+        "zeroTuple": T.UNIT,
+        "Atom": T.TypeValueType(T.ATOM),
+        "Bool": T.TypeValueType(T.BOOL),
+        "String": T.TypeValueType(T.STRING),
+        "Nat": T.TypeValueType(T.NAT),
+        "Int": T.TypeValueType(T.INT),
+        "Rational": T.TypeValueType(T.RATIONAL),
+        "Real": T.TypeValueType(T.REAL),
+        "TimeOrder": T.TypeValueType(T.TIME_ORDER),
+        # Type constructors
+        "List": T.TypeConstructorType("List", lambda elem: T.ListType(elem)),
+        "Tuple": T.TypeConstructorType("Tuple", lambda arg: arg if isinstance(arg, T.TupleType) else T.UNIT),
+        "Set": T.TypeConstructorType("Set", lambda elem: T.ArrowType(elem, T.PROP, "=>>")),
+        "MultiSet": T.TypeConstructorType("MultiSet", lambda elem: T.SymbolicType(f"MultiSet({elem.display()})")),
+        "Vector": T.TypeConstructorType("Vector", lambda arg: T.SymbolicType(f"Vector({arg.display()})")),
+        "Assignable": T.TypeConstructorType("Assignable", lambda elem: T.SymbolicType(f"Assignable({elem.display()})")),
+        # Empty list / set
+        "emptyList": T.SingletonType(T.ListType(T.EMPTY), ()),
+        "emptySet": T.SymbolicType("∅"),
+        # Operators & combinators
+        "product": _proc("$builtin.product", _wire_product),
+        "specifyType": _proc("$builtin.specifyType", _wire_specify_type),
+        "PartialProcedure": _proc("=>", _make_arrow_wire("=>")),
+        "TotalProcedure": _proc("=>>", _make_arrow_wire("=>>")),
+        "EmbedProcedure": _proc("<=>>", _make_arrow_wire("<=>>")),
+        "IsoProcedure": _proc("<<=>>", _make_arrow_wire("<<=>>")),
+        "PartialAction": _proc("~>", _make_arrow_wire("~>")),
+        "TotalAction": _proc("~>>", _make_arrow_wire("~>>")),
+        "EvilPartialProcedure": _proc("🕱=>", _make_arrow_wire("🕱=>")),
+        "EvilTotalProcedure": _proc("🕱=>>", _make_arrow_wire("🕱=>>")),
+        "EvilPartialAction": _proc("🕱~>", _make_arrow_wire("🕱~>")),
+        "EvilTotalAction": _proc("🕱~>>", _make_arrow_wire("🕱~>>")),
+        "embedRev": _proc("⁻¹", _wire_embed_rev),
+        "pipe": _proc("|", _wire_pipe),
+        "addOrCombine": _proc("+", _wire_add_or_combine),
+        "fallbackCombine": _proc("~", _wire_fallback_combine),
+        "subtract": _proc("-", _wire_subtract),
+        "multiply": _proc("×", _wire_multiply),
+        "divide": _proc("/", _wire_divide),
+        "exponent": _proc("^", _wire_exponent),
+        "SubsetType": _proc("//", _wire_subset_type),
+        "unionInfix": _proc("∪", _wire_union_infix),
+        "intersectionInfix": _proc("∩", _wire_inter_infix),
+        "At": _proc("@", _wire_at),
+        "nTuple": _proc(",", _wire_identity_tuple),
+        "oneTuple": _proc(",_", _wire_one_tuple),
+        "listOperator": _proc("[...]", _wire_list_literal),
+        "prependList": _proc("[h|t]", _wire_list_cons),
+        "namedValue": _proc("->", _wire_named_value),
+        "DisjointUnion": _proc("DisjointUnion", _wire_disjoint_union),
+        "compareChainLeftOrFail": _proc("cmpFail", _make_compare_wire("fail")),
+        "compareChainBool": _proc("cmpBool", _make_compare_wire("bool")),
+        "compareChainProp": _proc("cmpProp", _make_compare_wire("prop")),
+    }
+    return T.NamespaceType("$builtin", entries)
+
+
+BUILTIN_NS = build_builtin_namespace()
+
+
+def make_initial_env(eng: E.Engine, scope: Optional[E.Scope] = None) -> Dict[str, E.Cell]:
+    sc = scope or eng.root_scope
+    return {
+        "$builtin": eng.new_cell("$builtin", BUILTIN_NS, sc),
+        "$Top": eng.new_cell("$Top", T.TypeValueType(T.TOP_PROP), sc),
+        "$Bottom": eng.new_cell("$Bottom", T.TypeValueType(T.BOTTOM_PROP), sc),
+        "Class": eng.new_cell("Class", T.TypeValueType(T.CLASS), sc),
+    }
+
+
+# ---------------------------------------------------------------------------
+# High-Level Compilation & Execution API
+# ---------------------------------------------------------------------------
+
+@dataclass
+class RunResult:
+    engine: E.Engine
+    scope: E.Scope
+    env: Dict[str, E.Cell]
+    result_cell: E.Cell
+
+    @property
+    def result_type(self) -> T.WType:
+        return self.engine.read(self.result_cell, self.scope)
+
+    @property
+    def failed(self) -> bool:
+        return self.scope.is_failed()
+
+    def get(self, name: str) -> T.WType:
+        c = self.env.get(name)
+        if c is None:
+            raise KeyError(f"Identifier '{name}' not in environment")
+        return self.engine.read(c, self.scope)
+
+
+def compile_and_run_ast(root: A.AstClosure, trace: bool = False) -> RunResult:
+    """Compile and run a parsed Wombat4 file AST outer-inwards to quiescence."""
+    eng = E.Engine(trace_enabled=trace)
+    env = make_initial_env(eng, eng.root_scope)
+    res_cell = eng.new_cell("file_result")
+    E.compile_expr(root.expr, env, eng, eng.root_scope, res_cell)
+    eng.run()
+    return RunResult(engine=eng, scope=eng.root_scope, env=env, result_cell=res_cell)
+
+
+def compile_and_run_file(path: str, trace: bool = False) -> RunResult:
+    ast = compiler.parse_file(path)
+    return compile_and_run_ast(ast, trace=trace)
+
+
+def compile_and_run_source(code: str, include_wombat_wh: bool = True, trace: bool = False) -> RunResult:
+    wombat_wh = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "wlib", "wombat.wh"))
+    prefix = f"%/include {wombat_wh}\n" if include_wombat_wh else ""
+    with tempfile.NamedTemporaryFile("w", suffix=".w", delete=False, encoding="utf-8") as tf:
+        tf.write(prefix + code)
+        tmp_path = tf.name
+    try:
+        return compile_and_run_file(tmp_path, trace=trace)
+    finally:
+        os.unlink(tmp_path)
+
+
+def invoke_proc(
+    run: RunResult,
+    proc_name_or_type: Any,
+    in_type: T.WType = T.ANY,
+    out_type: T.WType = T.ANY,
+    reversed_dir: bool = False,
+) -> Tuple[T.WType, T.WType, bool, E.Scope]:
+    """Invoke a compiled Wombat procedure with initial `(in_type, out_type)` lattice cells!
+
+    Returns `(narrowed_in, narrowed_out, failed, call_scope)`:
+      - Compile-time check: pass abstract `in_type=T.NAT, out_type=T.ANY`.
+      - Forward execution:  pass `in_type=T.SingletonType(T.NAT, 5), out_type=T.ANY`.
+      - Backward execution: pass `in_type=T.NAT, out_type=T.SingletonType(T.NAT, 120)`
+                            (or `reversed_dir=True` with swapped args).
+    """
+    proc_t = run.get(proc_name_or_type) if isinstance(proc_name_or_type, str) else proc_name_or_type
+    call_scope = run.engine.new_scope(run.scope, name=f"call({proc_name_or_type})")
+    in_c = run.engine.new_cell("call_in", in_type, call_scope)
+    out_c = run.engine.new_cell("call_out", out_type, call_scope)
+    E.wire_call_known(run.engine, call_scope, proc_t, in_c, out_c, reversed_dir=reversed_dir)
+    run.engine.run()
+    return (
+        run.engine.read(in_c, call_scope),
+        run.engine.read(out_c, call_scope),
+        call_scope.is_failed(),
+        call_scope,
+    )

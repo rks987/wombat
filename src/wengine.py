@@ -1,0 +1,1726 @@
+# wengine.py -- Outer-Inwards Actor / Propagator Lattice-Narrowing Engine
+#
+# Architecture:
+#   - Every value/variable/subexpression lives in a `Cell` whose type in a
+#     `Scope` starts at `ANY` and only ever moves *downward* along the `isa`
+#     lattice via `meet` (Intersection).
+#   - Every operation/call/constraint is a `Propagator` (actor) wired to its
+#     input and output `Cell`s. When it cannot narrow any cell further, it
+#     waits (stays subscribed to those cells). When any subscribed cell
+#     strictly narrows, the cell sends a wakeup message (enqueues the
+#     propagator on the scheduler worklist).
+#   - Speculative branches (`+` commutative combine, `~` ordered fallback)
+#     run in copy-on-write child `Scope`s so failed branches (`EMPTY`) never
+#     corrupt outer cells.
+#   - Compilation is outer-inwards: closures initially expose only their
+#     signature (`domain -> codomain`) and expand their body on demand when
+#     called (with recursion guarded so abstract recursive calls wait rather
+#     than diverging).
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+import wast as A
+import wtype as T
+
+
+# ---------------------------------------------------------------------------
+# Cells & Copy-on-Write Scopes
+# ---------------------------------------------------------------------------
+
+class Cell:
+    """A monotone lattice variable holding a WType (overlayed per Scope)."""
+
+    __slots__ = ("id", "name", "subscribers")
+
+    def __init__(self, cell_id: int, name: str = "") -> None:
+        self.id = cell_id
+        self.name = name or f"c{cell_id}"
+        self.subscribers: List[Propagator] = []
+
+    def subscribe(self, prop: Propagator) -> None:
+        if prop not in self.subscribers:
+            self.subscribers.append(prop)
+
+    def __repr__(self) -> str:
+        return f"Cell({self.name}#{self.id})"
+
+
+class Scope:
+    """Copy-on-write overlay mapping Cells -> narrowed WTypes.
+
+    Child scopes inherit all narrowings from their ancestor chain and isolate
+    their own speculative narrowings until committed (or discarded on failure).
+    """
+
+    def __init__(self, scope_id: int, parent: Optional[Scope] = None, name: str = "") -> None:
+        self.id = scope_id
+        self.parent = parent
+        self.name = name or f"s{scope_id}"
+        self.values: Dict[Cell, T.WType] = {}
+        self.failed: bool = False
+        self.fail_reason: str = ""
+        self.fail_watchers: List[Propagator] = []
+        self.propagators: List[Propagator] = []
+        self.children: List[Scope] = []
+        if parent is not None:
+            parent.children.append(self)
+
+    def is_ancestor_of(self, other: Scope) -> bool:
+        cur: Optional[Scope] = other
+        while cur is not None:
+            if cur is self:
+                return True
+            cur = cur.parent
+        return False
+
+    def is_failed(self) -> bool:
+        cur: Optional[Scope] = self
+        while cur is not None:
+            if cur.failed:
+                return True
+            cur = cur.parent
+        return False
+
+    def watch_failure(self, prop: Propagator) -> None:
+        if prop not in self.fail_watchers:
+            self.fail_watchers.append(prop)
+
+    def has_active_propagators(self) -> bool:
+        for p in self.propagators:
+            if not p.done:
+                return True
+        for ch in self.children:
+            if not ch.failed and ch.has_active_propagators():
+                return True
+        return False
+
+    def __repr__(self) -> str:
+        st = "FAILED" if self.failed else "ok"
+        return f"Scope({self.name}#{self.id},{st})"
+
+
+# ---------------------------------------------------------------------------
+# Propagator Base Class (Actor)
+# ---------------------------------------------------------------------------
+
+class Propagator:
+    """An actor wired to Cells that monotonically narrows them via `meet`."""
+
+    def __init__(self, prop_id: int, scope: Scope, name: str = "") -> None:
+        self.id = prop_id
+        self.scope = scope
+        self.name = name or type(self).__name__
+        self.done: bool = False
+        self.queued: bool = False
+        scope.propagators.append(self)
+
+    def step(self, eng: Engine) -> None:
+        raise NotImplementedError
+
+    def __repr__(self) -> str:
+        return f"{self.name}#{self.id}"
+
+
+# ---------------------------------------------------------------------------
+# Closure / Combined / Builtin Runtime Implementations (stored in ProcValueType)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ClosureImpl:
+    """Compiled-outer-inwards Wombat closure waiting for `(in_cell, out_cell)`."""
+    node: A.AstClosure
+    env: Tuple[Tuple[str, Cell], ...]
+    arrow_kind: str
+    name: str = "<closure>"
+
+    def env_dict(self) -> Dict[str, Cell]:
+        return dict(self.env)
+
+
+@dataclass(frozen=True)
+class BuiltinProcImpl:
+    """A Python-backed propagator factory for a `$builtin` procedure."""
+    name: str
+    # wire(eng, scope, arg_cell, res_cell, reversed_dir) -> None
+    wire: Callable[[Engine, Scope, Cell, Cell, bool], None] = field(compare=False, hash=False)
+
+
+@dataclass(frozen=True)
+class CombinedProcImpl:
+    """Procedure combination: `mode='+'` (commutative agree) or `mode='~'` (ordered fallback)."""
+    left: T.WType
+    right: T.WType
+    mode: str  # '+' or '~'
+
+
+@dataclass(frozen=True)
+class ReversedProcImpl:
+    """Backwards view `f⁻¹` / `f.rev` of a procedure (swaps `in_cell` and `out_cell`)."""
+    inner: T.WType
+
+
+@dataclass(frozen=True)
+class StructFieldBound:
+    """Helper tag stored in StructureType metadata if needed."""
+    name: str
+
+
+# ---------------------------------------------------------------------------
+# Engine / Actor Scheduler
+# ---------------------------------------------------------------------------
+
+class Engine:
+    """Deterministic actor scheduler driving monotone cell narrowing to quiescence."""
+
+    def __init__(self, trace_enabled: bool = False) -> None:
+        self._next_cell_id = 1
+        self._next_scope_id = 1
+        self._next_prop_id = 1
+        self._next_struct_id = 1
+        self.root_scope = self.new_scope(None, name="root")
+        self.queue: Deque[Propagator] = deque()
+        self.trace_enabled = trace_enabled
+        self.trace: List[str] = []
+        self.steps = 0
+        self.call_stack_guard: Dict[Tuple[int, int], int] = {}
+
+    def new_cell(self, name: str = "", init: T.WType = T.ANY, scope: Optional[Scope] = None) -> Cell:
+        c = Cell(self._next_cell_id, name=name)
+        self._next_cell_id += 1
+        if init is not T.ANY:
+            target_scope = scope or self.root_scope
+            if init is T.EMPTY:
+                self.fail_scope(target_scope, f"init {c.name} = Empty")
+            else:
+                target_scope.values[c] = init
+        return c
+
+    def new_scope(self, parent: Optional[Scope], name: str = "") -> Scope:
+        s = Scope(self._next_scope_id, parent=parent, name=name)
+        self._next_scope_id += 1
+        return s
+
+    def next_prop_id(self) -> int:
+        pid = self._next_prop_id
+        self._next_prop_id += 1
+        return pid
+
+    def next_struct_uid(self, label: str) -> str:
+        uid = f"{label}#{self._next_struct_id}"
+        self._next_struct_id += 1
+        return uid
+
+    def enqueue(self, prop: Propagator) -> None:
+        if prop.done or prop.queued or prop.scope.is_failed():
+            return
+        prop.queued = True
+        self.queue.append(prop)
+
+    def spawn(self, prop: Propagator, watch_cells: Iterable[Cell] = ()) -> Propagator:
+        for c in watch_cells:
+            c.subscribe(prop)
+        self.enqueue(prop)
+        return prop
+
+    def read(self, cell: Cell, scope: Scope) -> T.WType:
+        """Read the current narrowed type of `cell` visible in `scope`."""
+        acc: T.WType = T.ANY
+        cur: Optional[Scope] = scope
+        while cur is not None:
+            v = cur.values.get(cell)
+            if v is not None:
+                acc = T.meet(acc, v)
+                if acc is T.EMPTY:
+                    return T.EMPTY
+            cur = cur.parent
+        return acc
+
+    def narrow(self, cell: Cell, new_type: T.WType, scope: Scope, reason: str = "") -> bool:
+        """Monotonically narrow `cell` in `scope` by `meet(old, new_type)`.
+
+        Returns True iff `cell` strictly narrowed (which wakes subscribers).
+        """
+        if scope.is_failed():
+            return False
+        if new_type is T.ANY:
+            return False
+        old = self.read(cell, scope)
+        if old is T.EMPTY:
+            return False
+        updated = T.meet(old, new_type)
+        if updated == old:
+            return False
+
+        scope.values[cell] = updated
+        if self.trace_enabled:
+            why = f" ({reason})" if reason else ""
+            self.trace.append(f"[{scope.name}] {cell.name}: {old.display()} -> {updated.display()}{why}")
+
+        if updated is T.EMPTY:
+            self.fail_scope(scope, f"{cell.name} narrowed to Empty ({old.display()} ∩ {new_type.display()})")
+            return True
+
+        # Check if this parent narrowing contradicts any live descendant scope's local assumption!
+        self._propagate_parent_narrow_to_children(cell, updated, scope)
+
+        # Notify subscribers in `scope`, any live descendant scopes, AND any watchers on `scope`!
+        for sub in list(cell.subscribers):
+            if not sub.done and not sub.scope.is_failed():
+                if scope.is_ancestor_of(sub.scope) or sub.scope.is_ancestor_of(scope):
+                    self.enqueue(sub)
+        for watcher in list(scope.fail_watchers):
+            if not watcher.done and not watcher.scope.is_failed():
+                self.enqueue(watcher)
+        return True
+
+    def _propagate_parent_narrow_to_children(self, cell: Cell, parent_type: T.WType, scope: Scope) -> None:
+        for ch in list(scope.children):
+            if ch.failed:
+                continue
+            if cell in ch.values:
+                combined = T.meet(parent_type, ch.values[cell])
+                if combined is T.EMPTY:
+                    ch.values[cell] = T.EMPTY
+                    self.fail_scope(ch, f"parent narrowed {cell.name} contradicting child assumption")
+                    continue
+                if combined != ch.values[cell]:
+                    ch.values[cell] = combined
+            self._propagate_parent_narrow_to_children(cell, parent_type, ch)
+
+    def fail_scope(self, scope: Scope, reason: str = "") -> None:
+        if scope.failed:
+            return
+        scope.failed = True
+        scope.fail_reason = reason
+        if self.trace_enabled:
+            self.trace.append(f"[{scope.name}] FAIL: {reason}")
+        for watcher in list(scope.fail_watchers):
+            if not watcher.done and not watcher.scope.is_failed():
+                self.enqueue(watcher)
+
+    def commit_scope(self, child: Scope, target: Scope, only_cells: Optional[Iterable[Cell]] = None) -> None:
+        """Commit narrowed cell values from a succeeded child scope into `target`."""
+        if child.failed or target.is_failed():
+            return
+        cells = list(only_cells) if only_cells is not None else list(child.values.keys())
+        for c in cells:
+            if c in child.values:
+                self.narrow(c, child.values[c], target, reason=f"commit:{child.name}")
+
+    def run_only(self, target_scope: Scope, max_steps: int = 5000) -> int:
+        """Drain only queued propagators inside `target_scope` (non-reentrant helper)."""
+        ran = 0
+        while ran < max_steps:
+            # Find first queued propagator inside target_scope
+            found: Optional[Propagator] = None
+            for p in self.queue:
+                if target_scope.is_ancestor_of(p.scope):
+                    found = p
+                    break
+            if found is None:
+                break
+            self.queue.remove(found)
+            found.queued = False
+            if found.done or found.scope.is_failed():
+                continue
+            found.step(self)
+            ran += 1
+            self.steps += 1
+        return ran
+    def run(self, max_steps: int = 50000) -> int:
+        """Run queued propagators until quiescence (empty queue) or `max_steps`."""
+        ran = 0
+        while self.queue and ran < max_steps:
+            prop = self.queue.popleft()
+            prop.queued = False
+            if prop.done or prop.scope.is_failed():
+                continue
+            prop.step(self)
+            ran += 1
+            self.steps += 1
+            # When a child scope finishes a step (e.g. a propagator completes), wake any parent watchers!
+            if prop.done and prop.scope.fail_watchers:
+                for watcher in list(prop.scope.fail_watchers):
+                    if not watcher.done and not watcher.scope.is_failed():
+                        self.enqueue(watcher)
+        return ran
+
+
+# ---------------------------------------------------------------------------
+# Core Structural Propagators
+# ---------------------------------------------------------------------------
+
+class EquateProp(Propagator):
+    """Bidirectional equality constraint `a = b`: narrows `a` and `b` to `meet(a, b)`."""
+
+    def __init__(self, pid: int, scope: Scope, a: Cell, b: Cell, out: Optional[Cell] = None) -> None:
+        super().__init__(pid, scope, name=f"Equate({a.name}={b.name})")
+        self.a = a
+        self.b = b
+        self.out = out
+
+    def step(self, eng: Engine) -> None:
+        ta = eng.read(self.a, self.scope)
+        tb = eng.read(self.b, self.scope)
+        m = T.meet(ta, tb)
+        if self.out is not None:
+            tout = eng.read(self.out, self.scope)
+            m = T.meet(m, tout)
+        eng.narrow(self.a, m, self.scope, "eq")
+        eng.narrow(self.b, m, self.scope, "eq")
+        if self.out is not None:
+            eng.narrow(self.out, m, self.scope, "eq")
+        # Done once all cells are concrete singletons and identical (keep alive for refining StructureTypes!)
+        if not self.scope.is_failed() and T.is_singleton(m):
+            if isinstance(m, T.TypeValueType) and isinstance(m.target, T.StructureType) and not T.structure_is_singleton(m.target):
+                return
+            if eng.read(self.a, self.scope) == m and eng.read(self.b, self.scope) == m:
+                if self.out is None or eng.read(self.out, self.scope) == m:
+                    self.done = True
+
+
+class TupleProp(Propagator):
+    """Bidirectional tuple constructor/destructor: `(m0, m1, ...) <-> out`."""
+
+    def __init__(self, pid: int, scope: Scope, members: Sequence[Cell], out: Cell) -> None:
+        super().__init__(pid, scope, name=f"Tuple({len(members)})")
+        self.members = tuple(members)
+        self.out = out
+
+    def step(self, eng: Engine) -> None:
+        m_types = [eng.read(c, self.scope) for c in self.members]
+        out_t = eng.read(self.out, self.scope)
+
+        # Forward: narrow out from members
+        if not self.members:
+            eng.narrow(self.out, T.UNIT, self.scope, "tuple0")
+            self.done = True
+            return
+        tup = T.make_tuple_type(m_types)
+        eng.narrow(self.out, tup, self.scope, "tuple-fwd")
+        if self.scope.is_failed():
+            return
+
+        # Backward: if out is a TupleType, narrow each member cell!
+        out_t = eng.read(self.out, self.scope)
+        if isinstance(out_t, T.TupleType):
+            if len(out_t.members) != len(self.members):
+                eng.fail_scope(self.scope, f"tuple arity mismatch: {len(out_t.members)} vs {len(self.members)}")
+                return
+            for c, mt in zip(self.members, out_t.members):
+                eng.narrow(c, mt, self.scope, "tuple-bwd")
+
+        if not self.scope.is_failed() and T.is_singleton(eng.read(self.out, self.scope)):
+            if all(T.is_singleton(eng.read(c, self.scope)) for c in self.members):
+                self.done = True
+
+
+class SubsetCheckProp(Propagator):
+    """Whenever a cell holds `Intersection(Singleton(v), SubsetType(base, pred))`,
+    test `pred(v)` in a child scope to accept `Singleton(v)` or fail (`EMPTY`)."""
+
+    def __init__(self, pid: int, scope: Scope, cell: Cell) -> None:
+        super().__init__(pid, scope, name=f"SubsetCheck({cell.name})")
+        self.cell = cell
+        self._tested: Set[Tuple[T.WType, Any]] = set()
+
+    def step(self, eng: Engine) -> None:
+        cur = eng.read(self.cell, self.scope)
+        if not isinstance(cur, T.IntersectionType):
+            return
+        singletons = [m for m in cur.members if isinstance(m, T.SingletonType)]
+        subsets = [m for m in cur.members if isinstance(m, T.SubsetType)]
+        if not singletons or not subsets:
+            return
+        val = singletons[0]
+        for sub in subsets:
+            key = (val, sub.predicate)
+            if key in self._tested:
+                continue
+            self._tested.add(key)
+            if isinstance(sub.predicate, T.ProcValueType):
+                test_scope = eng.new_scope(self.scope, name=f"subchk({self.cell.name})")
+                arg_c = eng.new_cell("sub_arg", val, test_scope)
+                res_c = eng.new_cell("sub_res", T.ANY, test_scope)
+                wire_call_known(eng, test_scope, sub.predicate, arg_c, res_c, reversed_dir=False)
+                eng.run_only(test_scope)
+                if test_scope.is_failed():
+                    eng.fail_scope(self.scope, f"{val.display()} failed subset {sub.display()}")
+                    return
+                res_t = eng.read(res_c, test_scope)
+                if isinstance(res_t, T.SingletonType) and res_t.base is T.BOOL and res_t.value is False:
+                    eng.fail_scope(self.scope, f"{val.display()} returned Bool.false for {sub.display()}")
+                    return
+                if res_t is T.BOTTOM_PROP:
+                    eng.fail_scope(self.scope, f"{val.display()} returned ⊥ for {sub.display()}")
+                    return
+        # Passed all subset checks -> simplify cell to the concrete singleton!
+        self.scope.values[self.cell] = val
+        self.done = True
+
+
+class FieldAccessProp(Propagator):
+    """Access `target.field` (where `field` is an Atom like `.re` or `.first`).
+
+    Works on BOTH abstract `StructureType` (narrowing `out` to the field's declared
+    type, e.g. `z : Complex` -> `z.re : Real`) AND concrete `StructureValueType`
+    (narrowing `out` to the concrete field value, e.g. `i.im : Real//[1]`).
+    """
+
+    def __init__(self, pid: int, scope: Scope, target: Cell, atom_name: str, out: Cell) -> None:
+        super().__init__(pid, scope, name=f"Field({target.name}{atom_name})")
+        self.target = target
+        self.field_name = atom_name.lstrip(".")
+        self.atom_name = atom_name
+        self.out = out
+
+    def step(self, eng: Engine) -> None:
+        t = eng.read(self.target, self.scope)
+        if t is T.ANY or isinstance(t, T.SymbolicType):
+            return  # Wait for target to narrow!
+
+        # 1. Concrete StructureValueType
+        if isinstance(t, T.StructureValueType):
+            fv = t.get_field(self.field_name)
+            if fv is None:
+                eng.fail_scope(self.scope, f"no field '{self.field_name}' on {t.display()}")
+                return
+            eng.narrow(self.out, fv, self.scope, f"field:{self.field_name}")
+            if T.is_singleton(fv):
+                self.done = True
+            return
+
+        # 2. Abstract or partially narrowed StructureType
+        if isinstance(t, T.StructureType):
+            ft = t.get_field(self.field_name)
+            if ft is None:
+                eng.fail_scope(self.scope, f"no field '{self.field_name}' on {t.display()}")
+                return
+            eng.narrow(self.out, ft, self.scope, f"sfield:{self.field_name}")
+            # Also push backward narrowing from `out` into `target`!
+            out_t = eng.read(self.out, self.scope)
+            if out_t is not T.ANY and out_t != ft:
+                narrowed_ft = T.meet(ft, out_t)
+                if narrowed_ft is T.EMPTY:
+                    eng.fail_scope(self.scope, f"field '{self.field_name}' conflict")
+                    return
+                if narrowed_ft != ft:
+                    fd = t.field_dict()
+                    fd[self.field_name] = narrowed_ft
+                    eng.narrow(self.target, t.with_fields(fd), self.scope, f"field-bwd:{self.field_name}")
+            if T.is_singleton(eng.read(self.out, self.scope)):
+                self.done = True
+            return
+
+        # 3. TypeValueType holding a StructureType or PrimType (type property lookup like `Bool.true`, `String.fromConstant`)
+        if isinstance(t, T.TypeValueType):
+            prop_val = lookup_type_property(t.target, self.atom_name)
+            if prop_val is not None:
+                eng.narrow(self.out, prop_val, self.scope, f"tprop:{self.atom_name}")
+                self.done = True
+                return
+            if isinstance(t.target, T.StructureType):
+                ft = t.target.get_field(self.field_name)
+                if ft is not None:
+                    eng.narrow(self.out, ft, self.scope, f"stprop:{self.field_name}")
+                    self.done = True
+                    return
+            # Unknown property on symbolic type stays symbolic
+            if isinstance(t.target, T.SymbolicType):
+                eng.narrow(self.out, T.SymbolicType(f"{t.target.name}{self.atom_name}"), self.scope, "sym-prop")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no property '{self.atom_name}' on type {t.target.display()}")
+            return
+
+        # 4. Namespace lookup (`$builtin.Name`)
+        if isinstance(t, T.NamespaceType):
+            key = self.field_name
+            val = t.entries.get(key)
+            if val is None:
+                val = T.SymbolicType(f"{t.name}.{key}")
+            eng.narrow(self.out, val, self.scope, f"ns:{key}")
+            self.done = True
+            return
+
+        # 5. DisjointUnionType tag constructor (`Total(Y).succeed`)
+        if isinstance(t, T.TypeValueType) and isinstance(t.target, T.DisjointUnionType):
+            pass  # handled via lookup_type_property above
+
+        # 6. Procedure `.rev` property -> ReversedProcImpl
+        if isinstance(t, T.ProcValueType) and self.atom_name == ".rev":
+            rev_arrow = T.ArrowType(t.arrow.codomain, t.arrow.domain, "=>")
+            eng.narrow(
+                self.out,
+                T.ProcValueType(rev_arrow, ReversedProcImpl(t), f"{t.name}.rev"),
+                self.scope,
+                "proc.rev",
+            )
+            self.done = True
+            return
+
+
+# ---------------------------------------------------------------------------
+# Combine (`+`) and Fallback (`~`) Speculative Propagator
+# ---------------------------------------------------------------------------
+
+class CombineCallProp(Propagator):
+    """Runs `(left + right)(arg) -> res` or `(left ~ right)(arg) -> res` in forked child Scopes!
+
+    Crucial compile-time vs runtime rule:
+      - Each branch runs in its own copy-on-write child `Scope`.
+      - A branch is *unconditional* when it succeeded without strictly narrowing
+        `arg_cell` beyond what the parent already knows.
+      - In `+`:
+          * If one branch fails -> commit the surviving branch!
+          * If both fail -> fail parent scope!
+          * If both succeed unconditionally -> intersect their outputs (fail on disagreement!).
+          * If branches are still conditional (waiting on abstract `arg_cell`) ->
+            conservatively narrow `res_cell` to `join(res_L, res_R)` and keep waiting
+            on `arg_cell` and `res_cell`!
+      - In `~`:
+          * If left fails -> activate right in parent scope!
+          * If left succeeds unconditionally (no active failure-prone guards and
+            didn't narrow `arg_cell` beyond parent) -> commit left, discard right!
+          * If left is conditional (narrowed `arg_cell`) -> wait for `arg_cell` to
+            narrow further (and conservatively expose `join(res_L, res_R)` if helpful)!
+    """
+
+    def __init__(
+        self,
+        pid: int,
+        scope: Scope,
+        comb: CombinedProcImpl,
+        arg_cell: Cell,
+        res_cell: Cell,
+        reversed_dir: bool = False,
+    ) -> None:
+        super().__init__(pid, scope, name=f"Combine({comb.mode})")
+        self.comb = comb
+        self.arg_cell = arg_cell
+        self.res_cell = res_cell
+        self.reversed_dir = reversed_dir
+        self.scope_l: Optional[Scope] = None
+        self.scope_r: Optional[Scope] = None
+        self._right_spawned = False
+
+    def _spawn_left(self, eng: Engine) -> None:
+        if self.scope_l is not None:
+            return
+        self.scope_l = eng.new_scope(self.scope, name=f"{self.comb.mode}L")
+        self.scope_l.watch_failure(self)
+        wire_call_known(eng, self.scope_l, self.comb.left, self.arg_cell, self.res_cell, self.reversed_dir)
+        # Watch res_cell in scope_l so we wake when left narrows output
+        self.res_cell.subscribe(self)
+
+    def _spawn_right(self, eng: Engine) -> None:
+        if self.scope_r is not None:
+            return
+        self._right_spawned = True
+        self.scope_r = eng.new_scope(self.scope, name=f"{self.comb.mode}R")
+        self.scope_r.watch_failure(self)
+        wire_call_known(eng, self.scope_r, self.comb.right, self.arg_cell, self.res_cell, self.reversed_dir)
+        self.res_cell.subscribe(self)
+
+    def _branch_narrowed_arg(self, eng: Engine, branch: Scope) -> bool:
+        parent_arg = eng.read(self.arg_cell, self.scope)
+        branch_arg = eng.read(self.arg_cell, branch)
+        return branch_arg != parent_arg
+
+    def step(self, eng: Engine) -> None:
+        if self.comb.mode == "~":
+            self._step_fallback(eng)
+        else:
+            self._step_plus(eng)
+
+    def _step_fallback(self, eng: Engine) -> None:
+        if self.scope_l is None:
+            self._spawn_left(eng)
+            return  # Let left's propagators run first!
+
+        assert self.scope_l is not None
+        if self.scope_l.is_failed():
+            # Left failed -> run right directly in parent scope!
+            self.done = True
+            wire_call_known(eng, self.scope, self.comb.right, self.arg_cell, self.res_cell, self.reversed_dir)
+            return
+
+        # Did left finish cleanly without restricting arg_cell beyond parent?
+        left_narrowed_arg = self._branch_narrowed_arg(eng, self.scope_l)
+        left_res = eng.read(self.res_cell, self.scope_l)
+        left_active = self.scope_l.has_active_propagators()
+
+        if not left_narrowed_arg and not left_active:
+            # Unconditional success of left -> commit left and discard right!
+            eng.commit_scope(self.scope_l, self.scope)
+            self.done = True
+            return
+
+        # If left hasn't failed yet AND arg_cell is concrete singleton, wait for left's
+        # propagators to finish (we'll be re-woken if left fails or narrows res_cell).
+        if not left_narrowed_arg and left_active:
+            # If left already narrowed res_cell to a singleton and all guards passed
+            # wait one cycle for any remaining propagators in scope_l.
+            return
+
+        # Otherwise arg_cell is still abstract and left is conditional (narrowed arg_cell):
+        # spawn right speculatively to compute upper-bound `join(res_L, res_R)` while waiting!
+        if not self._right_spawned:
+            self._spawn_right(eng)
+            return
+        assert self.scope_r is not None
+        if self.scope_r.is_failed():
+            # Only left can ever succeed! Commit left.
+            eng.commit_scope(self.scope_l, self.scope)
+            self.done = True
+            return
+        if not self.scope_l.has_active_propagators() and not self.scope_r.has_active_propagators():
+            r_l = eng.read(self.res_cell, self.scope_l)
+            r_r = eng.read(self.res_cell, self.scope_r)
+            if r_l is not T.ANY and r_r is not T.ANY:
+                eng.narrow(self.res_cell, T.join(r_l, r_r), self.scope, "~-join")
+
+    def _step_plus(self, eng: Engine) -> None:
+        if self.scope_l is None or self.scope_r is None:
+            self._spawn_left(eng)
+            self._spawn_right(eng)
+            return  # Let both branches execute in the worklist first!
+
+        l_fail = self.scope_l.is_failed()
+        r_fail = self.scope_r.is_failed()
+
+        if l_fail and r_fail:
+            eng.fail_scope(self.scope, "both branches of '+' failed")
+            self.done = True
+            return
+
+        if l_fail and not r_fail:
+            if not self.scope_r.has_active_propagators():
+                eng.commit_scope(self.scope_r, self.scope)
+                self.done = True
+            else:
+                # Forward progress from sole survivor right away!
+                eng.narrow(self.res_cell, eng.read(self.res_cell, self.scope_r), self.scope, "+R-only")
+                eng.narrow(self.arg_cell, eng.read(self.arg_cell, self.scope_r), self.scope, "+R-arg")
+            return
+
+        if r_fail and not l_fail:
+            if not self.scope_l.has_active_propagators():
+                eng.commit_scope(self.scope_l, self.scope)
+                self.done = True
+            else:
+                eng.narrow(self.res_cell, eng.read(self.res_cell, self.scope_l), self.scope, "+L-only")
+                eng.narrow(self.arg_cell, eng.read(self.arg_cell, self.scope_l), self.scope, "+L-arg")
+            return
+
+        # Neither failed yet!
+        l_cond = self._branch_narrowed_arg(eng, self.scope_l)
+        r_cond = self._branch_narrowed_arg(eng, self.scope_r)
+        l_active = self.scope_l.has_active_propagators()
+        r_active = self.scope_r.has_active_propagators()
+
+        r_l = eng.read(self.res_cell, self.scope_l)
+        r_r = eng.read(self.res_cell, self.scope_r)
+        a_l = eng.read(self.arg_cell, self.scope_l)
+        a_r = eng.read(self.arg_cell, self.scope_r)
+
+        if not l_active and not r_active and ((not l_cond and not r_cond) or a_l == a_r):
+            # Both branches succeeded on the exact same input -> must AGREE!
+            agreed = T.meet(r_l, r_r)
+            if agreed is T.EMPTY:
+                eng.fail_scope(
+                    self.scope,
+                    f"combined ('+') procedures disagreed: {r_l.display()} vs {r_r.display()}",
+                )
+                self.done = True
+                return
+            eng.narrow(self.arg_cell, a_l, self.scope, "+-agree-arg")
+            eng.narrow(self.res_cell, agreed, self.scope, "+-agree")
+            self.done = True
+            return
+
+        # If one or both branches are conditional (input is still abstract),
+        # safely narrow `res_cell` to `join(r_l, r_r)` and keep waiting on `arg_cell`!
+        if r_l is not T.ANY and r_r is not T.ANY:
+            eng.narrow(self.res_cell, T.join(r_l, r_r), self.scope, "+-join")
+
+
+# ---------------------------------------------------------------------------
+# Main Procedure Call Propagator (`fn(arg) -> res`)
+# ---------------------------------------------------------------------------
+
+class CallProp(Propagator):
+    """Outer-inwards procedure call actor wired to `(fn_cell, arg_cell, res_cell)`.
+
+    Waits until `fn_cell` narrows enough to dispatch, then replaces itself with
+    the appropriate target propagator network (closure instantiation, builtin,
+    combine, type property/constraint, or field access).
+    """
+
+    def __init__(
+        self,
+        pid: int,
+        scope: Scope,
+        fn_cell: Cell,
+        arg_cell: Cell,
+        res_cell: Cell,
+        reversed_dir: bool = False,
+    ) -> None:
+        super().__init__(pid, scope, name=f"Call({fn_cell.name})")
+        self.fn_cell = fn_cell
+        self.arg_cell = arg_cell
+        self.res_cell = res_cell
+        self.reversed_dir = reversed_dir
+
+    def step(self, eng: Engine) -> None:
+        fn_t = eng.read(self.fn_cell, self.scope)
+        if fn_t is T.ANY:
+            return  # Wait for function to become known!
+
+        if isinstance(fn_t, T.SymbolicType):
+            eng.narrow(self.res_cell, T.SymbolicType(f"{fn_t.name}(...)"), self.scope, "sym-call")
+            self.done = True
+            return
+
+        # Atom lookup (`target .field`)?
+        arg_t = eng.read(self.arg_cell, self.scope)
+        if isinstance(arg_t, T.SingletonType) and arg_t.base is T.ATOM:
+            self.done = True
+            eng.spawn(
+                FieldAccessProp(eng.next_prop_id(), self.scope, self.fn_cell, arg_t.value, self.res_cell),
+                [self.fn_cell, self.res_cell],
+            )
+            return
+        if isinstance(arg_t, T.ConstantType) and T.is_atom_literal(arg_t.raw):
+            eng.narrow(self.arg_cell, T.SingletonType(T.ATOM, arg_t.raw), self.scope, "atom-arg")
+            self.done = True
+            eng.spawn(
+                FieldAccessProp(eng.next_prop_id(), self.scope, self.fn_cell, arg_t.raw, self.res_cell),
+                [self.fn_cell, self.res_cell],
+            )
+            return
+
+        # Known callable: ProcValueType
+        if isinstance(fn_t, T.ProcValueType):
+            self.done = True
+            wire_call_known(eng, self.scope, fn_t, self.arg_cell, self.res_cell, self.reversed_dir)
+            return
+
+        # TypeConstructorType (List(X), Tuple[...], Set(X), Assignable(X))
+        if isinstance(fn_t, T.TypeConstructorType):
+            if arg_t is T.ANY:
+                return  # Wait for type argument!
+            if isinstance(arg_t, T.TypeValueType):
+                constructed = fn_t.ctor(arg_t.target)
+                eng.narrow(self.res_cell, T.TypeValueType(constructed), self.scope, f"ctor:{fn_t.name}")
+                self.done = True
+                return
+            if isinstance(arg_t, T.SymbolicType):
+                eng.narrow(self.res_cell, T.TypeValueType(T.SymbolicType(f"{fn_t.name}({arg_t.name})")), self.scope)
+                self.done = True
+                return
+            # List of types for Tuple[...]
+            if isinstance(arg_t, T.SingletonType) and isinstance(arg_t.base, T.ListType):
+                elem_types = [
+                    e.target if isinstance(e, T.TypeValueType) else e
+                    for e in arg_t.value
+                ]
+                constructed = fn_t.ctor(T.make_tuple_type(elem_types))
+                eng.narrow(self.res_cell, T.TypeValueType(constructed), self.scope, f"ctor:{fn_t.name}")
+                self.done = True
+                return
+            return
+
+        # TypeValueType called with non-atom value: `T(x)` constrains `x : T` and returns `T`!
+        if isinstance(fn_t, T.TypeValueType):
+            if arg_t is T.ANY:
+                # Could still turn out to be an atom property lookup! Wait unless out is constrained,
+                # OR wait until arg narrows.
+                return
+            eng.narrow(self.arg_cell, fn_t.target, self.scope, f"type-constrain:{fn_t.target.display()}")
+            eng.narrow(self.res_cell, fn_t, self.scope, "type-call-ret")
+            self.done = True
+            return
+
+        # ArrowType (abstract procedure without concrete body yet): enforce signature!
+        if isinstance(fn_t, T.ArrowType):
+            if not self.reversed_dir:
+                eng.narrow(self.arg_cell, fn_t.domain, self.scope, "arrow-dom")
+                eng.narrow(self.res_cell, fn_t.codomain, self.scope, "arrow-cod")
+            else:
+                eng.narrow(self.arg_cell, fn_t.codomain, self.scope, "arrow-rev-dom")
+                eng.narrow(self.res_cell, fn_t.domain, self.scope, "arrow-rev-cod")
+            return  # Stay subscribed in case fn_cell narrows further to a ProcValueType!
+
+        # NamespaceType waits for atom arg (handled above once arg narrows)
+        if isinstance(fn_t, (T.NamespaceType, T.StructureType, T.StructureValueType)):
+            return
+
+
+# ---------------------------------------------------------------------------
+# Closure Instantiation (with Outer-Inwards Signature & Recursion Guard)
+# ---------------------------------------------------------------------------
+
+class ClosureCallProp(Propagator):
+    """Outer-inwards closure application actor.
+
+    Step 1 (always): enforces `in_cell <= domain` and `out_cell <= codomain`.
+    Step 2: expands the closure body into the current scope once safe (avoiding
+    infinite compile-time unfolding of recursive calls on abstract arguments —
+    if recursive with no concrete narrowing yet, it waits on `in_cell`/`out_cell`!).
+    """
+
+    def __init__(
+        self,
+        pid: int,
+        scope: Scope,
+        proc: T.ProcValueType,
+        impl: ClosureImpl,
+        in_cell: Cell,
+        out_cell: Cell,
+        call_depth_key: Tuple[int, int],
+    ) -> None:
+        super().__init__(pid, scope, name=f"ClosureCall({impl.name})")
+        self.proc = proc
+        self.impl = impl
+        self.in_cell = in_cell
+        self.out_cell = out_cell
+        self.call_depth_key = call_depth_key
+        self._signature_applied = False
+        self._expanded = False
+
+    def step(self, eng: Engine) -> None:
+        if not self._signature_applied:
+            self._signature_applied = True
+            eng.narrow(self.in_cell, self.proc.arrow.domain, self.scope, f"dom:{self.impl.name}")
+            eng.narrow(self.out_cell, self.proc.arrow.codomain, self.scope, f"cod:{self.impl.name}")
+            if self.scope.is_failed():
+                self.done = True
+                return
+
+        if self._expanded:
+            self.done = True
+            return
+
+        # Recursion guard: count how many times this exact closure AST is already
+        # active on the current scope lineage. If >= 1 and neither in_cell nor
+        # out_cell has narrowed to a concrete singleton, WAIT instead of diverging!
+        node_id = id(self.impl.node)
+        active_depth = _active_closure_depth(self.scope, node_id)
+        in_t = eng.read(self.in_cell, self.scope)
+        out_t = eng.read(self.out_cell, self.scope)
+
+        if active_depth >= 1 and not (T.is_singleton(in_t) or T.is_singleton(out_t)):
+            # Wait for either in_cell or out_cell to narrow before unfolding recursion!
+            return
+        if active_depth >= 64:
+            eng.fail_scope(self.scope, f"recursion depth limit exceeded in {self.impl.name}")
+            self.done = True
+            return
+
+        self._expanded = True
+        self.done = True
+        _instantiate_closure_body(eng, self.scope, self.impl, self.in_cell, self.out_cell)
+
+
+# Track active closure AST ids per scope chain (lightweight attribute on Scope)
+def _active_closure_depth(scope: Scope, node_id: int) -> int:
+    count = 0
+    cur: Optional[Scope] = scope
+    while cur is not None:
+        ids = getattr(cur, "_active_closures", None)
+        if ids is not None:
+            count += ids.count(node_id)
+        cur = cur.parent
+    return count
+
+
+def _record_active_closure(scope: Scope, node_id: int) -> None:
+    ids = getattr(scope, "_active_closures", None)
+    if ids is None:
+        ids = []
+        setattr(scope, "_active_closures", ids)
+    ids.append(node_id)
+
+
+def wire_call_known(
+    eng: Engine,
+    scope: Scope,
+    fn_t: T.WType,
+    arg_cell: Cell,
+    res_cell: Cell,
+    reversed_dir: bool = False,
+) -> None:
+    """Wire a known callable `fn_t` to `(arg_cell, res_cell)` in `scope`."""
+    if not isinstance(fn_t, T.ProcValueType):
+        fn_c = eng.new_cell("fn", fn_t, scope)
+        eng.spawn(CallProp(eng.next_prop_id(), scope, fn_c, arg_cell, res_cell, reversed_dir), [fn_c, arg_cell, res_cell])
+        return
+
+    impl = fn_t.impl
+    if isinstance(impl, ReversedProcImpl):
+        wire_call_known(eng, scope, impl.inner, arg_cell, res_cell, not reversed_dir)
+        return
+
+    if isinstance(impl, BuiltinProcImpl):
+        impl.wire(eng, scope, arg_cell, res_cell, reversed_dir)
+        return
+
+    if isinstance(impl, CombinedProcImpl):
+        eng.spawn(
+            CombineCallProp(eng.next_prop_id(), scope, impl, arg_cell, res_cell, reversed_dir),
+            [arg_cell, res_cell],
+        )
+        return
+
+    if isinstance(impl, ClosureImpl):
+        # Forward: (arg -> in_cell, res -> out_cell).
+        # Backward (`reversed_dir=True`): SWAP (arg -> out_cell, res -> in_cell)!
+        in_c, out_c = (res_cell, arg_cell) if reversed_dir else (arg_cell, res_cell)
+        eng.spawn(
+            ClosureCallProp(
+                eng.next_prop_id(),
+                scope,
+                fn_t,
+                impl,
+                in_c,
+                out_c,
+                (id(impl.node), scope.id),
+            ),
+            [in_c, out_c],
+        )
+        return
+
+
+# ---------------------------------------------------------------------------
+# Pattern Binding in Decorated Closure Headers (`Nat`n`, `Complex`z * Complex`w`, `Nat 0`, `Nat(`m+1)`)
+# ---------------------------------------------------------------------------
+
+def _is_op_call(node: A.AstNode, op_id: str) -> bool:
+    return (
+        isinstance(node, A.AstCall)
+        and isinstance(node.funct(), A.AstIdentifier)
+        and node.funct().identifier == op_id
+    )
+
+
+OP_PRODUCT = '{(80)["*" repeating1 prepend](80)}'
+OP_SPECIFY_TYPE = '{(48)[":," repeating0 prepend]() [":"] (47)}'
+OP_ADD = '{(75)["+"](75)}'
+OP_SUB = '{(75)["-"](76)}'
+OP_MUL = '{(80)["×"](80)}'
+OP_DIV = '{(80)["/"](81)}'
+OP_POW = '{(85)["^"](84)}'
+OP_PIPE = '{(30)["|"](29)}'
+OP_FALLBACK = '{(74)["~"](74)}'
+OP_SUBSET = '{(90)["//"](91)}'
+OP_AT = '{["@"](95)}'
+OP_COMMA = '{(40)["," repeating1 prepend](40)}'
+OP_ONE_TUPLE = '{[","] (41)}'
+OP_LIST_LIT = '{["["] () ["," repeating0 prepend] () ["]"]}'
+OP_LIST_CONS = '{["["] () ["|"] () ["]"]}'
+OP_EMPTY_LIST = '{["["] ["]"]}'
+OP_UNIT = '{["("] [")"]}'
+OP_REV = '{(95)["⁻¹"]}'
+OP_NAMED_VAL = '{(72)["->"](71)}'
+
+ARROW_OPS: Dict[str, str] = {
+    '{(70)["=>"](69)}': "=>",
+    '{(70)["=>>"](69)}': "=>>",
+    '{(70)["<=>>"](69)}': "<=>>",
+    '{(70)["<<=>>"](69)}': "<<=>>",
+    '{(70)["~>"](69)}': "~>",
+    '{(70)["~>>"](69)}': "~>>",
+    '{(70)["🕱=>"](69)}': "🕱=>",
+    '{(70)["🕱=>>"](69)}': "🕱=>>",
+    '{(70)["🕱~>"](69)}': "🕱~>",
+    '{(70)["🕱~>>"](69)}': "🕱~>>",
+}
+
+
+def _extract_header_type(node: Optional[A.AstNode], env: Dict[str, Cell], eng: Engine, scope: Scope) -> T.WType:
+    """Compute the static outer WType of a closure domain or codomain AST (ignoring binder names)."""
+    if node is None:
+        return T.ANY
+    # Product `A * B * ...`
+    if _is_op_call(node, OP_PRODUCT):
+        param = node.param()
+        if isinstance(param, A.AstTuple):
+            return T.make_tuple_type(_extract_header_type(m, env, eng, scope) for m in param.members)
+    # Decorated `T`x`, `Nat 0`, `Nat(`m+1)` -> CALL(type_expr, pattern_expr)
+    if isinstance(node, A.AstCall) and _looks_like_type_pattern(node):
+        return _extract_header_type(node.funct(), env, eng, scope)
+    # Fast path for plain identifier (Nat, String, Complex, etc.)
+    if isinstance(node, A.AstIdentifier):
+        c = env.get(node.identifier)
+        if c is not None:
+            t = eng.read(c, scope)
+            if isinstance(t, T.TypeValueType):
+                return t.target
+            if isinstance(t, T.SymbolicType):
+                return t
+    # Compound type expression (e.g. Nat//[0, 1], List(X), A =>> B): evaluate in an isolated sub-scope!
+    tmp_scope = eng.new_scope(scope, name="hdr_eval")
+    tc = eng.new_cell("hdr_type")
+    compile_expr(node, env, eng, tmp_scope, tc)
+    eng.run_only(tmp_scope)
+    t = eng.read(tc, tmp_scope)
+    if isinstance(t, T.TypeValueType):
+        return t.target
+    if isinstance(t, T.SymbolicType):
+        return t
+    return T.ANY
+
+
+def _looks_like_type_pattern(node: A.AstCall) -> bool:
+    """True when `CALL(fn, arg)` in a closure domain/codomain is a decorated binding like `Nat`n` or `Nat 0`."""
+    fn = node.funct()
+    arg = node.param()
+    # Operator calls like `List(X)`, `Nat//[0,1]`, `A =>> B`, `A * B` are type expressions, NOT bindings!
+    if isinstance(fn, A.AstIdentifier):
+        if fn.identifier.startswith("{") or fn.identifier in (
+            "List", "Set", "MultiSet", "Tuple", "Vector", "Assignable",
+            "Union", "Intersection", "DisjointUnion", "Total", "NamedValue",
+            "Relation", "Equivalence", "Decidable", "Distinguishable",
+            "StructureHom", "StructureIso", "Unique%", "Eq%", "Neq%", "Not%",
+        ):
+            return False
+    if isinstance(arg, (A.AstNewIdentifier, A.AstNewFreeIdentifier, A.AstUnderscoreId, A.AstLiteral)):
+        return True
+    if _contains_new_ident(arg):
+        return True
+    return False
+
+
+def _contains_new_ident(node: A.AstNode) -> bool:
+    if isinstance(node, (A.AstNewIdentifier, A.AstNewFreeIdentifier)):
+        return True
+    if isinstance(node, A.AstTuple):
+        return any(_contains_new_ident(m) for m in node.members)
+    if isinstance(node, A.AstCall):
+        return _contains_new_ident(node.funct()) or _contains_new_ident(node.param())
+    if isinstance(node, A.AstEqual):
+        return _contains_new_ident(node.lhs) or _contains_new_ident(node.rhs)
+    return False
+
+
+def _bind_header_pattern(
+    node: Optional[A.AstNode],
+    target_cell: Cell,
+    local_env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+) -> None:
+    """Wire a closure's domain or codomain pattern AST against `target_cell`."""
+    if node is None:
+        return
+
+    # Tuple product pattern `P1 * P2 * ...`
+    if _is_op_call(node, OP_PRODUCT):
+        param = node.param()
+        if isinstance(param, A.AstTuple):
+            m_cells = [eng.new_cell(f"tup_{i}") for i in range(len(param.members))]
+            eng.spawn(TupleProp(eng.next_prop_id(), scope, m_cells, target_cell), [*m_cells, target_cell])
+            for m_node, m_cell in zip(param.members, m_cells):
+                _bind_header_pattern(m_node, m_cell, local_env, eng, scope)
+            return
+
+    # Decorated `TypeExpr Pattern` (e.g. `Nat`n`, `Complex`z`, `Nat 0`, `Nat(`m+1)`, `T _`)
+    if isinstance(node, A.AstCall) and _looks_like_type_pattern(node):
+        type_expr = node.funct()
+        pat_expr = node.param()
+        # Constrain target_cell by TypeExpr
+        t = _extract_header_type(type_expr, local_env, eng, scope)
+        eng.narrow(target_cell, t, scope, "pat-type")
+        # Bind pattern!
+        if isinstance(pat_expr, (A.AstNewIdentifier, A.AstNewFreeIdentifier)):
+            local_env[pat_expr.identifier] = target_cell
+            return
+        if isinstance(pat_expr, A.AstUnderscoreId):
+            return
+        if isinstance(pat_expr, A.AstLiteral):
+            eng.narrow(target_cell, T.ConstantType(pat_expr.const), scope, "pat-lit")
+            return
+        # Complex pattern expression like `(`m + 1)`: compile pat_expr directly into `target_cell`!
+        # Any `m` introduced inside gets its cell constrained to `t` if appropriate!
+        _predeclare_pattern_vars(pat_expr, t, local_env, eng, scope)
+        compile_expr(pat_expr, local_env, eng, scope, target_cell)
+        return
+
+    # Plain type annotation (no binding variable): just constrain target_cell
+    t = _extract_header_type(node, local_env, eng, scope)
+    eng.narrow(target_cell, t, scope, "hdr-type")
+
+
+def _predeclare_pattern_vars(
+    node: A.AstNode,
+    hint_type: T.WType,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+) -> None:
+    if isinstance(node, (A.AstNewIdentifier, A.AstNewFreeIdentifier)):
+        if node.identifier not in env:
+            env[node.identifier] = eng.new_cell(node.identifier, hint_type, scope)
+        return
+    if isinstance(node, A.AstTuple):
+        for m in node.members:
+            _predeclare_pattern_vars(m, hint_type, env, eng, scope)
+    elif isinstance(node, A.AstCall):
+        _predeclare_pattern_vars(node.funct(), hint_type, env, eng, scope)
+        _predeclare_pattern_vars(node.param(), hint_type, env, eng, scope)
+
+
+def _instantiate_closure_body(
+    eng: Engine,
+    scope: Scope,
+    impl: ClosureImpl,
+    in_cell: Cell,
+    out_cell: Cell,
+) -> None:
+    # Use a tracking wrapper scope only for recursion depth metadata on the same scope
+    _record_active_closure(scope, id(impl.node))
+    local_env = impl.env_dict()
+    local_env["$in"] = in_cell
+    local_env["$"] = in_cell
+    local_env["$out"] = out_cell
+
+    # Bind domain & codomain header patterns (`Complex`z * Complex`w`, `Nat`fn`, `Nat(`m+1)`)
+    _bind_header_pattern(impl.node.domain, in_cell, local_env, eng, scope)
+    _bind_header_pattern(impl.node.codomain, out_cell, local_env, eng, scope)
+    if scope.is_failed():
+        return
+
+    # If the body explicitly mentions `$out` or codomain bound an identifier (like `Nat`fn`),
+    # the body's trailing expression does NOT get unified with `out_cell` (per techSpec §Closures!).
+    cod_binds_var = impl.node.codomain is not None and _contains_new_ident(impl.node.codomain)
+    explicit_out = impl.node.expr.gotClRslt() or cod_binds_var
+
+    # Pre-declare any top-level new identifiers introduced in the body so mutually/recursively
+    # referenced local helpers (like `f2n` in `factorial`!) are visible across the block!
+    _predeclare_block_idents(impl.node.expr, local_env, eng, scope)
+
+    if explicit_out:
+        sink = eng.new_cell("body_sink")
+        compile_expr(impl.node.expr, local_env, eng, scope, sink)
+    else:
+        compile_expr(impl.node.expr, local_env, eng, scope, out_cell)
+
+
+def _predeclare_block_idents(node: A.AstNode, env: Dict[str, Cell], eng: Engine, scope: Scope) -> None:
+    """Pre-allocate Cells for `x = ...` / `x : T = ...` bindings in a semicolon block
+    so recursive and out-of-order constraints within the same pure block share the same Cell."""
+    stmts = node.stmts if isinstance(node, A.AstSemicolon) else (node,)
+    for st in stmts:
+        name = _binding_lhs_name(st)
+        if name is not None and name not in env:
+            env[name] = eng.new_cell(name)
+
+
+def _binding_lhs_name(node: A.AstNode) -> Optional[str]:
+    if isinstance(node, A.AstEqual):
+        if isinstance(node.lhs, A.AstNewIdentifier):
+            return node.lhs.identifier
+        if _is_op_call(node.lhs, OP_SPECIFY_TYPE):
+            param = node.lhs.param()
+            if isinstance(param, A.AstTuple) and len(param.members) == 2:
+                lhs_t = param.members[0]
+                if isinstance(lhs_t, A.AstTuple) and len(lhs_t.members) == 1:
+                    if isinstance(lhs_t.members[0], A.AstNewIdentifier):
+                        return lhs_t.members[0].identifier
+        # Declarative `f(x) = ...`
+        head = _head_new_ident(node.lhs)
+        if head is not None:
+            return head
+    elif _is_op_call(node, OP_SPECIFY_TYPE):
+        param = node.param()
+        if isinstance(param, A.AstTuple) and len(param.members) == 2:
+            lhs_t = param.members[0]
+            if isinstance(lhs_t, A.AstTuple) and len(lhs_t.members) == 1:
+                if isinstance(lhs_t.members[0], A.AstNewIdentifier):
+                    return lhs_t.members[0].identifier
+    return None
+
+
+def _head_new_ident(node: A.AstNode) -> Optional[str]:
+    if isinstance(node, A.AstNewIdentifier):
+        return node.identifier
+    if isinstance(node, A.AstCall):
+        return _head_new_ident(node.funct())
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Structure Compilation (`< : body >`, `< Parent : body >`)
+# ---------------------------------------------------------------------------
+
+def _compile_structure(
+    node: A.AstStructureType,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+    out_cell: Cell,
+    name_hint: str = "<structure>",
+) -> None:
+    """Compile `< Parent : body >` into a `TypeValueType(StructureType(...))`."""
+    parent_struct: Optional[T.StructureType] = None
+    parent_is_symbolic = False
+    if node.parent_expr is not None:
+        tmp_sc = eng.new_scope(scope, name="struct_parent_eval")
+        pc = eng.new_cell("struct_parent")
+        compile_expr(node.parent_expr, env, eng, tmp_sc, pc)
+        eng.run_only(tmp_sc)
+        pt = eng.read(pc, tmp_sc)
+        if isinstance(pt, T.TypeValueType) and isinstance(pt.target, T.StructureType):
+            parent_struct = pt.target
+        elif isinstance(pt, T.StructureType):
+            parent_struct = pt
+        elif isinstance(pt, (T.SymbolicType, T.TypeValueType)):
+            # Symbolic parent (e.g. Equivalence(T)): build a symbolic structure
+            parent_struct = T.StructureType(name=pt.display(), lineage=(pt.display(),), fields=())
+            parent_is_symbolic = True
+
+    # Build a structure evaluation environment inheriting parent fields as Cells!
+    struct_env = dict(env)
+    field_cells: Dict[str, Cell] = {}
+    field_order: List[str] = []
+    base_field: Optional[str] = parent_struct.base_field if parent_struct else None
+
+    if parent_struct is not None:
+        for fname, ftype in parent_struct.fields:
+            fc = eng.new_cell(f"{name_hint}.{fname}", ftype, scope)
+            field_cells[fname] = fc
+            field_order.append(fname)
+            struct_env[fname] = fc
+
+    stmts = node.body.stmts if isinstance(node.body, A.AstSemicolon) else (node.body,)
+
+    # Pass 1: allocate field cells for newly declared fields (`re : Real;`, `$base = `T : Type;`)
+    for st in stmts:
+        if isinstance(st, A.AstTuple) and not st.members:
+            continue
+        actual = st
+        is_base = False
+        if isinstance(st, A.AstEqual) and isinstance(st.lhs, A.AstIdentifier) and st.lhs.identifier == "$base":
+            actual = st.rhs
+            is_base = True
+        fname = _binding_lhs_name(actual)
+        if fname is None and parent_is_symbolic and isinstance(actual, A.AstEqual) and isinstance(actual.lhs, A.AstIdentifier):
+            fname = actual.lhs.identifier
+        if fname is not None and fname not in field_cells:
+            fc = eng.new_cell(f"{name_hint}.{fname}")
+            field_cells[fname] = fc
+            field_order.append(fname)
+            struct_env[fname] = fc
+            if is_base:
+                base_field = fname
+
+    # Pass 2: compile each field declaration / constraint in the structure body!
+    for st in stmts:
+        if isinstance(st, A.AstTuple) and not st.members:
+            continue
+        actual = st
+        if isinstance(st, A.AstEqual) and isinstance(st.lhs, A.AstIdentifier) and st.lhs.identifier == "$base":
+            actual = st.rhs
+        # `field : T` (pure type declaration inside structure)
+        if _is_op_call(actual, OP_SPECIFY_TYPE):
+            param = actual.param()
+            assert isinstance(param, A.AstTuple) and len(param.members) == 2
+            lhs_t, rhs_type_node = param.members
+            items = lhs_t.members if isinstance(lhs_t, A.AstTuple) else (lhs_t,)
+            tmp_sc = eng.new_scope(scope, name="field_type_eval")
+            tc = eng.new_cell("field_type")
+            compile_expr(rhs_type_node, struct_env, eng, tmp_sc, tc)
+            eng.run_only(tmp_sc)
+            ft_val = eng.read(tc, tmp_sc)
+            ft = ft_val.target if isinstance(ft_val, T.TypeValueType) else (ft_val if isinstance(ft_val, T.WType) else T.ANY)
+            for item in items:
+                if isinstance(item, (A.AstNewIdentifier, A.AstIdentifier)):
+                    fc = struct_env.get(item.identifier)
+                    if fc is None:
+                        fc = eng.new_cell(f"{name_hint}.{item.identifier}")
+                        struct_env[item.identifier] = fc
+                        field_cells[item.identifier] = fc
+                        field_order.append(item.identifier)
+                    # Note: for large structures (`T : Type`), store `SymbolicType(T)` or `TYPE`?
+                    # If ft is TYPE/CLASS, `T` is a type-valued field; its cell holds `TYPE` (or `ft`)
+                    # so expressions like `T * T =>> T` can reference `T` as a type!
+                    if ft in (T.TYPE, T.CLASS):
+                        eng.narrow(fc, T.TypeValueType(T.SymbolicType(item.identifier)), scope, "type-field")
+                    else:
+                        eng.narrow(fc, ft, scope, f"decl:{item.identifier}")
+            continue
+        # Otherwise compile constraint statement (e.g. `re = 0`, `first = "zero"`, `C = Complex`)
+        sink = eng.new_cell("struct_stmt")
+        compile_expr(actual, struct_env, eng, scope, sink)
+
+    # Wire a propagator that keeps the StructureType in `out_cell` updated as field cells narrow!
+    uid = eng.next_struct_uid(name_hint)
+    if parent_struct is not None:
+        # Sub-structure shares parent lineage; if it adds unconstrained data fields, extend lineage
+        new_fields_added = any(k not in dict(parent_struct.fields) for k in field_order)
+        lineage = parent_struct.lineage + ((uid,) if new_fields_added else ())
+    else:
+        lineage = (uid,)
+
+    # Synchronously publish initial StructureType snapshot so immediately following
+    # statements (`NamedZero = < Pair : ... >`) see the parent's declared fields!
+    init_fields = tuple((k, eng.read(field_cells[k], scope)) for k in field_order)
+    init_st = T.StructureType(
+        name=name_hint,
+        lineage=lineage,
+        fields=init_fields,
+        base_field=base_field,
+        body_ast=node,
+    )
+    eng.narrow(out_cell, T.TypeValueType(init_st), scope, f"struct-init:{name_hint}")
+
+    class _StructBuildProp(Propagator):
+        def step(self, e: Engine) -> None:
+            fields_snap = tuple((k, e.read(field_cells[k], self.scope)) for k in field_order)
+            st_obj = T.StructureType(
+                name=name_hint,
+                lineage=lineage,
+                fields=fields_snap,
+                base_field=base_field,
+                body_ast=node,
+            )
+            e.narrow(out_cell, T.TypeValueType(st_obj), self.scope, f"struct:{name_hint}")
+            if all(T.is_singleton(ft) for _, ft in fields_snap):
+                self.done = True
+
+    eng.spawn(
+        _StructBuildProp(eng.next_prop_id(), scope, name=f"Struct({name_hint})"),
+        list(field_cells.values()),
+    )
+
+
+# ---------------------------------------------------------------------------
+# AST -> Propagator Network Compiler (Outer-Inwards)
+# ---------------------------------------------------------------------------
+
+def compile_expr(
+    node: A.AstNode,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+    out_cell: Cell,
+    name_hint: str = "",
+) -> None:
+    """Compile any Wombat4 AST node into propagators targeting `out_cell`."""
+    if scope.is_failed():
+        return
+
+    # 1. Raw literal constant (`42`, `"hello"`, `.re`)
+    if isinstance(node, A.AstLiteral):
+        if T.is_atom_literal(node.const):
+            eng.narrow(out_cell, T.SingletonType(T.ATOM, node.const), scope, "atom-lit")
+        else:
+            eng.narrow(out_cell, T.ConstantType(node.const), scope, f"lit:{node.const}")
+        return
+
+    # 2. Closure input / output specials (`$in`/`$`, `$out`)
+    if isinstance(node, A.AstClParam):
+        c = env.get("$in")
+        if c is None:
+            eng.fail_scope(scope, "$in used outside closure")
+            return
+        eng.spawn(EquateProp(eng.next_prop_id(), scope, c, out_cell), [c, out_cell])
+        return
+
+    if isinstance(node, A.AstClRslt):
+        c = env.get("$out")
+        if c is None:
+            eng.fail_scope(scope, "$out used outside closure")
+            return
+        eng.spawn(EquateProp(eng.next_prop_id(), scope, c, out_cell), [c, out_cell])
+        return
+
+    # 3. Wildcard `_` -> unconstrained fresh cell
+    if isinstance(node, A.AstUnderscoreId):
+        return
+
+    # 4. Free identifier ``T -> symbolic type/value cell
+    if isinstance(node, A.AstNewFreeIdentifier):
+        c = env.get(node.identifier)
+        if c is None:
+            c = eng.new_cell(f"``{node.identifier}", T.TypeValueType(T.SymbolicType(node.identifier)), scope)
+            env[node.identifier] = c
+        eng.spawn(EquateProp(eng.next_prop_id(), scope, c, out_cell), [c, out_cell])
+        return
+
+    # 5. New identifier `x
+    if isinstance(node, A.AstNewIdentifier):
+        c = env.get(node.identifier)
+        if c is None:
+            c = eng.new_cell(node.identifier)
+            env[node.identifier] = c
+        eng.spawn(EquateProp(eng.next_prop_id(), scope, c, out_cell), [c, out_cell])
+        return
+
+    # 6. Existing identifier x
+    if isinstance(node, A.AstIdentifier):
+        if node.identifier == "$TBS":
+            eng.narrow(out_cell, T.SymbolicType("$TBS"), scope, "$TBS")
+            return
+        c = env.get(node.identifier)
+        if c is None:
+            eng.fail_scope(scope, f"unbound identifier '{node.identifier}'")
+            return
+        eng.spawn(EquateProp(eng.next_prop_id(), scope, c, out_cell), [c, out_cell])
+        return
+
+    # 7. Tuple `(a, b, ...)`
+    if isinstance(node, A.AstTuple):
+        if not node.members:
+            eng.narrow(out_cell, T.UNIT, scope, "unit")
+            return
+        m_cells = [eng.new_cell(f"t{i}") for i in range(len(node.members))]
+        eng.spawn(TupleProp(eng.next_prop_id(), scope, m_cells, out_cell), [*m_cells, out_cell])
+        for m, mc in zip(node.members, m_cells):
+            compile_expr(m, env, eng, scope, mc)
+        return
+
+    # 8. Semicolon block `s1 ; s2 ; ...`
+    if isinstance(node, A.AstSemicolon):
+        _predeclare_block_idents(node, env, eng, scope)
+        non_empty = [st for st in node.stmts if not (isinstance(st, A.AstTuple) and not st.members)]
+        if not non_empty:
+            eng.narrow(out_cell, T.UNIT, scope, "empty-semi")
+            return
+        for st in non_empty[:-1]:
+            sink = eng.new_cell("stmt")
+            compile_expr(st, env, eng, scope, sink)
+        compile_expr(non_empty[-1], env, eng, scope, out_cell)
+        return
+
+    # 9. Prefix `|` (SuccessTarget): expression must succeed (and if Bool, must be Bool.true!)
+    if isinstance(node, A.AstSuccessTarget):
+        compile_expr(node.expr, env, eng, scope, out_cell)
+
+        class _SuccessCheckProp(Propagator):
+            def step(self, e: Engine) -> None:
+                t = e.read(out_cell, self.scope)
+                if isinstance(t, T.SingletonType) and t.base is T.BOOL:
+                    if t.value is False:
+                        e.fail_scope(self.scope, "success target '|' received Bool.false")
+                    self.done = True
+                elif t is T.BOTTOM_PROP:
+                    e.fail_scope(self.scope, "success target '|' received ⊥")
+                    self.done = True
+
+        eng.spawn(_SuccessCheckProp(eng.next_prop_id(), scope, "SuccessTarget"), [out_cell])
+        return
+
+    # 10. `foreach x : T, ... do body od` -> Prop placeholder (verified in proof kernel later)
+    if isinstance(node, A.AstForeach):
+        eng.narrow(out_cell, T.PROP, scope, "foreach")
+        return
+
+    # 11. Structure type `< : body >` or `< Parent : body >`
+    if isinstance(node, A.AstStructureType):
+        _compile_structure(node, env, eng, scope, out_cell, name_hint=name_hint or "<struct>")
+        return
+
+    # 12. Closure `{ dom arrow cod : expr }` — OUTER-INWARDS (do NOT expand body yet!)
+    if isinstance(node, A.AstClosure):
+        arrow_kind = "=>"
+        if node.arrow is not None:
+            arrow_kind = (
+                node.arrow.const.strip('"')
+                if isinstance(node.arrow, A.AstLiteral)
+                else str(node.arrow).strip()
+            )
+        dom_t = _extract_header_type(node.domain, env, eng, scope)
+        cod_t = _extract_header_type(node.codomain, env, eng, scope)
+        arrow_t = T.ArrowType(dom_t, cod_t, arrow_kind)
+        impl = ClosureImpl(
+            node=node,
+            env=tuple(env.items()),
+            arrow_kind=arrow_kind,
+            name=name_hint or "<closure>",
+        )
+        eng.narrow(out_cell, T.ProcValueType(arrow_t, impl, impl.name), scope, "closure")
+        return
+
+    # 13. Equality / Binding `lhs = rhs`
+    if isinstance(node, A.AstEqual):
+        _compile_equal(node, env, eng, scope, out_cell)
+        return
+
+    # 14. Procedure Call `fn(arg)`
+    if isinstance(node, A.AstCall):
+        fn_cell = eng.new_cell(f"fn({str(node.funct())[:20]})")
+        arg_cell = eng.new_cell("arg")
+        compile_expr(node.funct(), env, eng, scope, fn_cell)
+        compile_expr(node.param(), env, eng, scope, arg_cell)
+        eng.spawn(
+            CallProp(eng.next_prop_id(), scope, fn_cell, arg_cell, out_cell),
+            [fn_cell, arg_cell, out_cell],
+        )
+        return
+
+    eng.fail_scope(scope, f"unsupported AST node: {type(node).__name__}")
+
+
+def _compile_equal(
+    node: A.AstEqual,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+    out_cell: Cell,
+) -> None:
+    # Case A: `$out = rhs`
+    if isinstance(node.lhs, A.AstClRslt):
+        c = env.get("$out")
+        if c is None:
+            eng.fail_scope(scope, "$out used outside closure")
+            return
+        compile_expr(node.rhs, env, eng, scope, c)
+        eng.spawn(EquateProp(eng.next_prop_id(), scope, c, out_cell), [c, out_cell])
+        return
+
+    # Case B: `` `x : T = rhs ``
+    if _is_op_call(node.lhs, OP_SPECIFY_TYPE):
+        param = node.lhs.param()
+        assert isinstance(param, A.AstTuple) and len(param.members) == 2
+        lhs_items, type_node = param.members
+        items = lhs_items.members if isinstance(lhs_items, A.AstTuple) else (lhs_items,)
+        name = items[0].identifier if len(items) == 1 and isinstance(items[0], A.AstNewIdentifier) else ""
+        if name:
+            var_cell = env.get(name)
+            if var_cell is None:
+                var_cell = eng.new_cell(name)
+                env[name] = var_cell
+            # Wire a reactive TypeAnnotProp so even forward/queued type aliases like NonNegReal apply!
+            tc = eng.new_cell(f"{name}:type")
+            compile_expr(type_node, env, eng, scope, tc)
+
+            class _TypeAnnotProp(Propagator):
+                def __init__(self, pid: int, sc: Scope) -> None:
+                    super().__init__(pid, sc, name=f"TypeAnnot({name})")
+                    self._sub_attached = False
+
+                def step(self, e: Engine) -> None:
+                    tv = e.read(tc, self.scope)
+                    if tv is T.ANY:
+                        return
+                    if isinstance(tv, T.TypeValueType):
+                        target = tv.target
+                        if isinstance(target, T.SubsetType) and not self._sub_attached:
+                            self._sub_attached = True
+                            e.spawn(SubsetCheckProp(e.next_prop_id(), self.scope, var_cell), [var_cell])
+                        e.narrow(var_cell, target, self.scope, f"annot:{name}")
+                        if T.is_singleton(tv):
+                            self.done = True
+                    elif isinstance(tv, T.SymbolicType):
+                        self.done = True
+
+            eng.spawn(_TypeAnnotProp(eng.next_prop_id(), scope), [tc, var_cell])
+            compile_expr(node.rhs, env, eng, scope, var_cell, name_hint=name)
+            eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
+            return
+
+    # Case C: `` `x = rhs ``
+    if isinstance(node.lhs, A.AstNewIdentifier):
+        name = node.lhs.identifier
+        var_cell = env.get(name)
+        if var_cell is None:
+            var_cell = eng.new_cell(name)
+            env[name] = var_cell
+        # Handle self-referential builtin declarations like `` `Class = $builtin.Class : Class↑+1 ``
+        if _is_op_call(node.rhs, OP_SPECIFY_TYPE):
+            param = node.rhs.param()
+            assert isinstance(param, A.AstTuple) and len(param.members) == 2
+            lhs_items, type_node = param.members
+            val_expr = lhs_items.members[0] if isinstance(lhs_items, A.AstTuple) and len(lhs_items.members) == 1 else lhs_items
+            compile_expr(val_expr, env, eng, scope, var_cell, name_hint=name)
+            eng.run_only(scope)
+            # Also evaluate type_node (now that `name` is bound!) and verify kind compatibility
+            tmp_sc = eng.new_scope(scope, name=f"kind_eval:{name}")
+            tc = eng.new_cell(f"{name}:kind")
+            compile_expr(type_node, env, eng, tmp_sc, tc)
+            eng.run_only(tmp_sc)
+            tv = eng.read(tc, tmp_sc)
+            if isinstance(tv, T.TypeValueType) and tv.target not in (T.TYPE, T.CLASS, T.STRUCTURE_TYPE_KIND):
+                eng.narrow(var_cell, tv.target, scope, f"rhs-annot:{name}")
+            eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
+            return
+        # Handle chained equality like `` `NewTypeData = < : ... > = $builtin.NewTypeData ``
+        if isinstance(node.rhs, A.AstEqual):
+            compile_expr(node.rhs.lhs, env, eng, scope, var_cell, name_hint=name)
+            compile_expr(node.rhs.rhs, env, eng, scope, var_cell, name_hint=name)
+            eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
+            return
+        compile_expr(node.rhs, env, eng, scope, var_cell, name_hint=name)
+        eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
+        return
+
+    # Case D: Declarative function definition `` `F(``T:Type) = ... ``
+    head_new = _head_new_ident(node.lhs)
+    if head_new is not None:
+        var_cell = env.get(head_new)
+        if var_cell is None:
+            var_cell = eng.new_cell(head_new)
+            env[head_new] = var_cell
+        eng.narrow(var_cell, T.SymbolicType(head_new), scope, f"decl-fn:{head_new}")
+        eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
+        return
+
+    # Case E: General bidirectional equality constraint `lhs = rhs`!
+    lhs_c = eng.new_cell("eq_lhs")
+    rhs_c = eng.new_cell("eq_rhs")
+    compile_expr(node.lhs, env, eng, scope, lhs_c)
+    compile_expr(node.rhs, env, eng, scope, rhs_c)
+    eng.spawn(EquateProp(eng.next_prop_id(), scope, lhs_c, rhs_c, out_cell), [lhs_c, rhs_c, out_cell])
+
+
+# ---------------------------------------------------------------------------
+# Type Property Lookup (`.fromConstant`, `Bool.true`, `Nat.zero`, `Nat.succ`, etc.)
+# ---------------------------------------------------------------------------
+
+_TYPE_PROPERTIES: Dict[Tuple[T.WType, str], T.WType] = {}
+
+
+def register_type_property(wtype: T.WType, atom_name: str, value: T.WType) -> None:
+    _TYPE_PROPERTIES[(wtype, atom_name)] = value
+
+
+def lookup_type_property(wtype: T.WType, atom_name: str) -> Optional[T.WType]:
+    if (wtype, atom_name) in _TYPE_PROPERTIES:
+        return _TYPE_PROPERTIES[(wtype, atom_name)]
+    # DisjointUnion tag constructors: `Total(Y).succeed` -> proc `Y <=>> Total(Y)`
+    if isinstance(wtype, T.DisjointUnionType):
+        vt = wtype.get_variant(atom_name)
+        if vt is not None:
+            def _wire_inject(eng: Engine, scope: Scope, arg_c: Cell, res_c: Cell, rev: bool) -> None:
+                class _InjectProp(Propagator):
+                    def step(self, e: Engine) -> None:
+                        if not rev:
+                            e.narrow(arg_c, vt, self.scope, f"du-arg:{atom_name}")
+                            at = e.read(arg_c, self.scope)
+                            if at is not T.ANY:
+                                e.narrow(res_c, T.VariantSingletonType(wtype, atom_name, at), self.scope, f"du-inj:{atom_name}")
+                                if T.is_singleton(at):
+                                    self.done = True
+                        else:
+                            rt = e.read(arg_c, self.scope)
+                            if isinstance(rt, T.VariantSingletonType):
+                                if rt.tag != atom_name:
+                                    e.fail_scope(self.scope, f"tag mismatch: {rt.tag} vs {atom_name}")
+                                else:
+                                    e.narrow(res_c, rt.payload, self.scope, f"du-proj:{atom_name}")
+                                    self.done = True
+
+                eng.spawn(_InjectProp(eng.next_prop_id(), scope, f"DU{atom_name}"), [arg_c, res_c])
+
+            return T.ProcValueType(
+                T.ArrowType(vt, wtype, "<=>>"),
+                BuiltinProcImpl(f"DU{atom_name}", _wire_inject),
+                f"{wtype.display()}{atom_name}",
+            )
+    return None

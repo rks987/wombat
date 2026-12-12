@@ -1,0 +1,1133 @@
+# wtype.py -- Adhesive `isa` Type Lattice for Wombat4
+#
+# In Wombat4, values are singleton subtypes (`T // [v]`), and computation is
+# monotone narrowing downward along the `isa` lattice via `meet` (Intersection):
+#
+#   Any  >=  Int  >=  Nat  >=  Nat//[0, 1]  >=  Nat//[1]  >=  Empty
+#
+# Because `meet` is commutative, associative, and idempotent, any propagator
+# network whose cells only narrow via `meet` is confluent (order-independent).
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Tuple
+
+
+# ---------------------------------------------------------------------------
+# Base Type Class
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class WType:
+    """Base class for all immutable Wombat4 types in the `isa` lattice."""
+
+    def display(self) -> str:
+        return repr(self)
+
+    def __str__(self) -> str:
+        return self.display()
+
+
+# ---------------------------------------------------------------------------
+# Top / Bottom / Kind Types
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class AnyType(WType):
+    def display(self) -> str:
+        return "Any"
+
+
+@dataclass(frozen=True)
+class EmptyType(WType):
+    def display(self) -> str:
+        return "Empty"
+
+
+@dataclass(frozen=True)
+class KindType(WType):
+    """Meta-types: Class, Type, Prop, $Top, $Bottom, StructureType, QuotientType."""
+    name: str
+
+    def display(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True)
+class PrimType(WType):
+    """Primitive ground types in the small topos."""
+    name: str
+
+    def display(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True)
+class SymbolicType(WType):
+    """Opaque/abstract type or unbound type variable (e.g. ``T or unimplemented $builtin)."""
+    name: str
+
+    def display(self) -> str:
+        return self.name
+
+
+# Canonical singletons for built-in types
+ANY = AnyType()
+EMPTY = EmptyType()
+
+CLASS = KindType("Class")
+TYPE = KindType("Type")
+PROP = KindType("Prop")
+TOP_PROP = KindType("$Top")
+BOTTOM_PROP = KindType("$Bottom")
+STRUCTURE_TYPE_KIND = KindType("StructureType")
+QUOTIENT_TYPE_KIND = KindType("QuotientType")
+
+UNIT = PrimType("Unit")
+ATOM = PrimType("Atom")
+BOOL = PrimType("Bool")
+STRING = PrimType("String")
+NAT = PrimType("Nat")
+INT = PrimType("Int")
+RATIONAL = PrimType("Rational")
+REAL = PrimType("Real")
+TIME_ORDER = PrimType("TimeOrder")
+
+# Direct `isa` parent edges among ground/kind types (transitive closure computed below)
+_PRIM_SUPERS: Dict[WType, Tuple[WType, ...]] = {
+    NAT: (INT,),
+    INT: (RATIONAL,),
+    RATIONAL: (REAL,),
+    BOOL: (PROP,),
+    TOP_PROP: (PROP,),
+    BOTTOM_PROP: (PROP,),
+    PROP: (TYPE,),
+    UNIT: (TYPE,),
+    ATOM: (TYPE,),
+    STRING: (TYPE,),
+    REAL: (TYPE,),
+    TIME_ORDER: (TYPE,),
+    STRUCTURE_TYPE_KIND: (CLASS,),
+    QUOTIENT_TYPE_KIND: (CLASS,),
+    TYPE: (CLASS,),
+    CLASS: (ANY,),
+}
+
+# Disjoint value-domain families among ground types (values of different families never overlap)
+_DISJOINT_FAMILIES: Dict[WType, str] = {
+    UNIT: "unit",
+    ATOM: "atom",
+    BOOL: "prop",
+    TOP_PROP: "prop",
+    BOTTOM_PROP: "prop",
+    PROP: "prop",
+    STRING: "string",
+    NAT: "number",
+    INT: "number",
+    RATIONAL: "number",
+    REAL: "number",
+    TIME_ORDER: "time",
+}
+
+
+# ---------------------------------------------------------------------------
+# Unclassified Constants, Singletons, Finite Sets, and Subsets
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ConstantType(WType):
+    """An unclassified constant literal waiting to be claimed via `.fromConstant`."""
+    raw: str
+
+    def display(self) -> str:
+        return f"Constant({self.raw})"
+
+
+@dataclass(frozen=True)
+class SingletonType(WType):
+    """A singleton subtype `base // [value]` — the exact meeting point of types and values."""
+    base: WType
+    value: Any
+
+    def display(self) -> str:
+        if self.base is UNIT:
+            return "()"
+        if self.base is STRING:
+            return f'String//[{self.value!r}]'
+        if self.base is ATOM:
+            return f'Atom//[{self.value}]'
+        if self.base is BOOL:
+            return "Bool.true" if self.value else "Bool.false"
+        if self.base is TOP_PROP:
+            return "⊤"
+        return f"{self.base.display()}//[{self.value}]"
+
+
+@dataclass(frozen=True)
+class FiniteSetType(WType):
+    """A finite subtype `base // [v1, v2, ...]` (normalized: len >= 2)."""
+    base: WType
+    values: FrozenSet[Any]
+
+    def display(self) -> str:
+        vals = sorted(self.values, key=lambda x: str(x))
+        inner = ", ".join(repr(v) if isinstance(v, str) else str(v) for v in vals)
+        return f"{self.base.display()}//[{inner}]"
+
+
+@dataclass(frozen=True)
+class SubsetType(WType):
+    """A predicate-restricted subtype `base // pred`."""
+    base: WType
+    predicate: Any  # Typically a ProcValueType or AST closure
+    label: str = ""
+
+    def display(self) -> str:
+        lbl = self.label or "P"
+        return f"({self.base.display()} // {lbl})"
+
+
+# ---------------------------------------------------------------------------
+# Compound Types: Tuples, Lists, Arrows, Structures, Disjoint Unions, Procs
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class TupleType(WType):
+    """Flat non-associative tuple product `T1 * T2 * ...`."""
+    members: Tuple[WType, ...]
+
+    def display(self) -> str:
+        if not self.members:
+            return "Unit"
+        if len(self.members) == 1:
+            return f"(,{self.members[0].display()})"
+        return "(" + " * ".join(m.display() for m in self.members) + ")"
+
+
+@dataclass(frozen=True)
+class ListType(WType):
+    """Covariant homogeneous list type `List(elem)`."""
+    elem: WType
+
+    def display(self) -> str:
+        return f"List({self.elem.display()})"
+
+
+@dataclass(frozen=True)
+class ArrowType(WType):
+    """Procedure/Action arrow type `domain kind codomain`."""
+    domain: WType
+    codomain: WType
+    kind: str = "=>>"  # '=>', '=>>', '<=>>', '<<=>>', '~>', '~>>'
+
+    def display(self) -> str:
+        return f"({self.domain.display()} {self.kind} {self.codomain.display()})"
+
+
+# Arrow subtyping hierarchy:
+#   <<=>>  isa  <=>>  isa  =>>  isa  =>
+#   ~>>    isa  ~>
+_ARROW_SUPERS: Dict[str, Tuple[str, ...]] = {
+    "<<=>>": ("<=>>", "=>>", "=>"),
+    "<=>>": ("=>>", "=>"),
+    "=>>": ("=>",),
+    "=>": (),
+    "~>>": ("~>",),
+    "~>": (),
+    "🕱=>>": ("=>>", "=>", "🕱=>"),
+    "🕱=>": ("=>",),
+    "🕱~>>": ("~>>", "~>", "🕱~>"),
+    "🕱~>": ("~>",),
+}
+
+
+@dataclass(frozen=True)
+class TypeValueType(WType):
+    """Singleton representing a specific WType treated as a first-class value (of kind Type/Class)."""
+    target: WType
+
+    def display(self) -> str:
+        return f"Type//[{self.target.display()}]"
+
+
+@dataclass(frozen=True)
+class ProcValueType(WType):
+    """Singleton representing a specific procedure value (closure, builtin, combined proc)."""
+    arrow: ArrowType
+    impl: Any
+    name: str = "<proc>"
+
+    def display(self) -> str:
+        return f"{self.name}:{self.arrow.display()}"
+
+
+@dataclass(frozen=True)
+class StructureType(WType):
+    """Unified Structure type `< Parent : fields... >` — small record or large theory.
+
+    A StructureType whose fields have all narrowed to concrete singletons is
+    itself a singleton structure type (extractable with `@`).
+    """
+    name: str
+    lineage: Tuple[str, ...]  # Nominal ancestry IDs from root parent to self
+    fields: Tuple[Tuple[str, WType], ...] = ()
+    base_field: Optional[str] = None
+    body_ast: Any = field(default=None, compare=False, hash=False)
+
+    def field_dict(self) -> Dict[str, WType]:
+        return dict(self.fields)
+
+    def get_field(self, field_name: str) -> Optional[WType]:
+        for k, v in self.fields:
+            if k == field_name:
+                return v
+        return None
+
+    def with_fields(self, new_fields: Dict[str, WType], name: Optional[str] = None) -> StructureType:
+        # Preserve original field order, append any new fields in order
+        ordered: List[Tuple[str, WType]] = []
+        seen = set()
+        for k, _ in self.fields:
+            ordered.append((k, new_fields[k]))
+            seen.add(k)
+        for k, v in new_fields.items():
+            if k not in seen:
+                ordered.append((k, v))
+        return StructureType(
+            name=name or self.name,
+            lineage=self.lineage,
+            fields=tuple(ordered),
+            base_field=self.base_field,
+            body_ast=self.body_ast,
+        )
+
+    def display(self) -> str:
+        inner = "; ".join(f"{k}: {v.display()}" for k, v in self.fields)
+        return f"<{self.name} : {inner}>"
+
+
+@dataclass(frozen=True)
+class StructureValueType(WType):
+    """Concrete instantiated value `@S` of a StructureType (all data fields resolved)."""
+    struct_type: StructureType
+    values: Tuple[Tuple[str, WType], ...]  # Each value is a concrete/singleton WType
+
+    def get_field(self, field_name: str) -> Optional[WType]:
+        for k, v in self.values:
+            if k == field_name:
+                return v
+        return None
+
+    def display(self) -> str:
+        inner = "; ".join(f"{k} = {v.display()}" for k, v in self.values)
+        return f"@<{self.struct_type.name} : {inner}>"
+
+
+@dataclass(frozen=True)
+class DisjointUnionType(WType):
+    """Tagged disjoint union `DisjointUnion(.tag1 -> T1, .tag2 -> T2)`."""
+    variants: Tuple[Tuple[str, WType], ...]
+
+    def get_variant(self, tag: str) -> Optional[WType]:
+        for k, v in self.variants:
+            if k == tag:
+                return v
+        return None
+
+    def display(self) -> str:
+        inner = ", ".join(f"{k} -> {v.display()}" for k, v in self.variants)
+        return f"DisjointUnion({inner})"
+
+
+@dataclass(frozen=True)
+class VariantSingletonType(WType):
+    """Injected value `DU.tag(payload)` of a DisjointUnionType."""
+    union_type: DisjointUnionType
+    tag: str
+    payload: WType
+
+    def display(self) -> str:
+        return f"{self.tag}({self.payload.display()})"
+
+
+@dataclass(frozen=True)
+class NamespaceType(WType):
+    """First-class namespace object such as `$builtin`."""
+    name: str
+    entries: Any = field(compare=False, hash=False)
+
+    def display(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True)
+class TypeConstructorType(WType):
+    """Parameterized type constructor like `List`, `Tuple`, `Set`, `Assignable`."""
+    name: str
+    ctor: Callable[[WType], WType] = field(compare=False, hash=False)
+
+    def display(self) -> str:
+        return self.name
+
+
+# ---------------------------------------------------------------------------
+# Adhesive Lattice Operations: Union & Intersection Antichains
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class UnionType(WType):
+    """Canonical antichain join of >= 2 incomparable types."""
+    members: FrozenSet[WType]
+
+    def display(self) -> str:
+        parts = sorted((m.display() for m in self.members))
+        return "Union(" + ", ".join(parts) + ")"
+
+
+@dataclass(frozen=True)
+class IntersectionType(WType):
+    """Canonical antichain meet of >= 2 incomparable types."""
+    members: FrozenSet[WType]
+
+    def display(self) -> str:
+        parts = sorted((m.display() for m in self.members))
+        return "Intersection(" + ", ".join(parts) + ")"
+
+
+# ---------------------------------------------------------------------------
+# Constant Parsing (.fromConstant) & Numeric Normalization
+# ---------------------------------------------------------------------------
+
+_STRING_RE = re.compile(r'^"((?:\\.|[^"\\])*)"$')
+_NAT_RE = re.compile(r'^[0-9]+$')
+_INT_RE = re.compile(r'^-?[0-9]+$')
+_DEC_RE = re.compile(r'^-?[0-9]+(?:\.[0-9]+)?$')
+_ATOM_RE = re.compile(
+    r'^\.\$?[a-zA-Z\u0370-\u03ff\u1f00-\u1ffe][_a-zA-Z0-9\u0370-\u03ff\u1f00-\u1ffe]*[%?]?\'*$'
+)
+
+
+def _unescape_string(body: str) -> str:
+    escapes = {'"': '"', '\\': '\\', 'n': '\n', 't': '\t', 'r': '\r'}
+    out: List[str] = []
+    i = 0
+    while i < len(body):
+        if body[i] == '\\' and i + 1 < len(body):
+            out.append(escapes.get(body[i + 1], body[i + 1]))
+            i += 2
+        else:
+            out.append(body[i])
+            i += 1
+    return ''.join(out)
+
+
+def is_atom_literal(raw: str) -> bool:
+    return bool(_ATOM_RE.match(raw))
+
+
+def make_number_singleton(value: Any, requested_base: Optional[WType] = None) -> WType:
+    """Normalize numeric values to exact Python int/Fraction with the tightest Wombat numeric base.
+
+    Because `Nat isa Int isa Rational isa Real` in Wombat4, a value like `3`
+    lives simultaneously in all four; storing it with exact `int(3)` and base
+    `NAT` (or `INT` if negative, `RATIONAL` if exact non-integer Fraction)
+    makes `meet(Real//[3], Nat) == Nat//[3]` exact and canonical!
+    """
+    if isinstance(value, bool):
+        return EMPTY
+    if isinstance(value, Fraction):
+        if value.denominator == 1:
+            value = int(value.numerator)
+    elif isinstance(value, float):
+        f = Fraction(value).limit_denominator(10**12)
+        if float(f) == value:
+            value = int(f.numerator) if f.denominator == 1 else f
+
+    if isinstance(value, int):
+        tightest = NAT if value >= 0 else INT
+    elif isinstance(value, Fraction):
+        tightest = RATIONAL
+    else:
+        tightest = REAL
+
+    if requested_base is not None:
+        if requested_base is NAT and (not isinstance(value, int) or value < 0):
+            return EMPTY
+        if requested_base is INT and not isinstance(value, int):
+            return EMPTY
+        if requested_base is RATIONAL and not isinstance(value, (int, Fraction)):
+            return EMPTY
+    return SingletonType(tightest, value)
+
+
+def parse_constant(target: WType, raw: str) -> WType:
+    """Apply `target.fromConstant(raw)`, returning a SingletonType or EMPTY."""
+    if target is STRING:
+        m = _STRING_RE.match(raw)
+        if m:
+            return SingletonType(STRING, _unescape_string(m.group(1)))
+        return EMPTY
+    if target is ATOM:
+        if _ATOM_RE.match(raw):
+            return SingletonType(ATOM, raw)
+        return EMPTY
+    if target is NAT:
+        if _NAT_RE.match(raw):
+            return make_number_singleton(int(raw), NAT)
+        return EMPTY
+    if target is INT:
+        if _INT_RE.match(raw):
+            return make_number_singleton(int(raw), INT)
+        return EMPTY
+    if target in (RATIONAL, REAL):
+        if _NAT_RE.match(raw) or _INT_RE.match(raw):
+            return make_number_singleton(int(raw), target)
+        if _DEC_RE.match(raw):
+            return make_number_singleton(Fraction(raw), target)
+        return EMPTY
+    if isinstance(target, SingletonType):
+        parsed = parse_constant(target.base, raw)
+        if parsed is EMPTY:
+            return EMPTY
+        return meet(parsed, target)
+    if isinstance(target, FiniteSetType):
+        parsed = parse_constant(target.base, raw)
+        if parsed is EMPTY:
+            return EMPTY
+        return meet(parsed, target)
+    if isinstance(target, SubsetType):
+        parsed = parse_constant(target.base, raw)
+        if parsed is EMPTY:
+            return EMPTY
+        return meet(parsed, target)
+    if isinstance(target, UnionType):
+        hits = [parse_constant(m, raw) for m in target.members]
+        hits = [h for h in hits if h is not EMPTY]
+        return join_all(hits)
+    if isinstance(target, IntersectionType):
+        acc: WType = ConstantType(raw)
+        for m in target.members:
+            acc = meet(acc, m)
+            if acc is EMPTY:
+                return EMPTY
+        return acc
+    return EMPTY
+
+
+def make_finite_set(base: WType, values: Iterable[Any]) -> WType:
+    """Construct a normalized FiniteSetType (`len 0 -> EMPTY`, `len 1 -> SingletonType`)."""
+    norm_vals: List[Tuple[WType, Any]] = []
+    for v in values:
+        if base in (NAT, INT, RATIONAL, REAL):
+            s = make_number_singleton(v, base)
+            if s is not EMPTY and isinstance(s, SingletonType):
+                norm_vals.append((s.base, s.value))
+        else:
+            norm_vals.append((base, v))
+    if not norm_vals:
+        return EMPTY
+    unique_vals = frozenset(v for _, v in norm_vals)
+    # Pick tightest common base
+    tight_base = norm_vals[0][0]
+    for b, _ in norm_vals[1:]:
+        tight_base = join(tight_base, b)
+    if len(unique_vals) == 1:
+        only = next(iter(unique_vals))
+        return SingletonType(tight_base, only)
+    return FiniteSetType(tight_base, unique_vals)
+
+
+def make_tuple_type(members: Iterable[WType]) -> WType:
+    ms = tuple(members)
+    if not ms:
+        return UNIT
+    if any(m is EMPTY for m in ms):
+        return EMPTY
+    return TupleType(ms)
+
+
+# ---------------------------------------------------------------------------
+# Subtyping (`isa`)
+# ---------------------------------------------------------------------------
+
+def _prim_ancestors(t: WType) -> FrozenSet[WType]:
+    visited = {t}
+    stack = [t]
+    while stack:
+        cur = stack.pop()
+        for sup in _PRIM_SUPERS.get(cur, ()):
+            if sup not in visited:
+                visited.add(sup)
+                stack.append(sup)
+    return frozenset(visited)
+
+
+def _is_numeric(t: WType) -> bool:
+    return t in (NAT, INT, RATIONAL, REAL)
+
+
+def _value_fits_numeric(val: Any, target: WType) -> bool:
+    if isinstance(val, bool):
+        return False
+    if target is NAT:
+        return isinstance(val, int) and val >= 0
+    if target is INT:
+        return isinstance(val, int)
+    if target is RATIONAL:
+        return isinstance(val, (int, Fraction))
+    if target is REAL:
+        return isinstance(val, (int, Fraction, float))
+    return False
+
+
+def is_subtype(a: WType, b: WType) -> bool:
+    """Return True iff `a isa b` in the adhesive Wombat4 type lattice."""
+    if a == b:
+        return True
+    if a is EMPTY or b is ANY:
+        return True
+    if b is EMPTY or a is ANY:
+        return False
+
+    # Symbolic types are only equal to themselves (or <= ANY)
+    if isinstance(a, SymbolicType) or isinstance(b, SymbolicType):
+        return False
+
+    # Union on LHS: every branch must be <= b
+    if isinstance(a, UnionType):
+        return all(is_subtype(m, b) for m in a.members)
+
+    # Intersection on RHS: a must be <= every conjunct
+    if isinstance(b, IntersectionType):
+        return all(is_subtype(a, m) for m in b.members)
+
+    # Union on RHS: a <= some branch (sufficient; exact for atomic/singleton types)
+    if isinstance(b, UnionType):
+        if isinstance(a, FiniteSetType):
+            return all(is_subtype(SingletonType(a.base, v), b) for v in a.values)
+        return any(is_subtype(a, m) for m in b.members)
+
+    # Intersection on LHS: some conjunct <= b
+    if isinstance(a, IntersectionType):
+        return any(is_subtype(m, b) for m in a.members)
+
+    # Primitive / Kind tower
+    if a in _PRIM_SUPERS or b in _PRIM_SUPERS:
+        if isinstance(a, (PrimType, KindType)) and isinstance(b, (PrimType, KindType)):
+            return b in _prim_ancestors(a)
+
+    # First-class Type values: Type//[T] isa Type (or Class)
+    if isinstance(a, TypeValueType):
+        if b in (TYPE, CLASS):
+            return True
+        if isinstance(b, TypeValueType):
+            return is_subtype(a.target, b.target)
+        if b is STRUCTURE_TYPE_KIND and isinstance(a.target, StructureType):
+            return True
+        return False
+
+    # Singletons
+    if isinstance(a, SingletonType):
+        if isinstance(b, SingletonType):
+            return a.value == b.value and (
+                is_subtype(a.base, b.base) or (_is_numeric(a.base) and _value_fits_numeric(a.value, b.base))
+            )
+        if isinstance(b, FiniteSetType):
+            return a.value in b.values and (
+                is_subtype(a.base, b.base) or (_is_numeric(a.base) and _value_fits_numeric(a.value, b.base))
+            )
+        if _is_numeric(a.base) and _is_numeric(b):
+            return _value_fits_numeric(a.value, b)
+        return is_subtype(a.base, b)
+
+    # Finite sets
+    if isinstance(a, FiniteSetType):
+        if isinstance(b, FiniteSetType):
+            return a.values.issubset(b.values) and is_subtype(a.base, b.base)
+        return all(is_subtype(SingletonType(a.base, v), b) for v in a.values)
+
+    # Subset types: (T // P) isa T
+    if isinstance(a, SubsetType):
+        if isinstance(b, SubsetType):
+            return a.predicate == b.predicate and is_subtype(a.base, b.base)
+        return is_subtype(a.base, b)
+
+    # Tuples: pointwise covariant (and () == UNIT)
+    if isinstance(a, TupleType) and b is UNIT:
+        return len(a.members) == 0
+    if a is UNIT and isinstance(b, TupleType):
+        return len(b.members) == 0
+    if isinstance(a, TupleType) and isinstance(b, TupleType):
+        return len(a.members) == len(b.members) and all(
+            is_subtype(x, y) for x, y in zip(a.members, b.members)
+        )
+
+    # Lists: covariant
+    if isinstance(a, ListType) and isinstance(b, ListType):
+        return is_subtype(a.elem, b.elem)
+
+    # Arrows: contravariant domain, covariant codomain, arrow kind strengthening
+    if isinstance(a, ArrowType) and isinstance(b, ArrowType):
+        kind_ok = (a.kind == b.kind) or (b.kind in _ARROW_SUPERS.get(a.kind, ()))
+        return kind_ok and is_subtype(b.domain, a.domain) and is_subtype(a.codomain, b.codomain)
+
+    # ProcValueType isa ArrowType
+    if isinstance(a, ProcValueType):
+        if isinstance(b, ArrowType):
+            return is_subtype(a.arrow, b)
+        if isinstance(b, ProcValueType):
+            return a.impl == b.impl
+        return False
+
+    # Structures: nominal lineage + fieldwise covariance
+    if isinstance(a, StructureType) and isinstance(b, StructureType):
+        # b's lineage must be a prefix of a's lineage
+        if len(b.lineage) > len(a.lineage) or a.lineage[: len(b.lineage)] != b.lineage:
+            return False
+        a_fields = a.field_dict()
+        for k, bv in b.fields:
+            if k not in a_fields or not is_subtype(a_fields[k], bv):
+                return False
+        return True
+
+    if isinstance(a, StructureValueType):
+        if isinstance(b, StructureType):
+            return is_subtype(a.struct_type, b)
+        if isinstance(b, StructureValueType):
+            return a.struct_type.lineage == b.struct_type.lineage and a.values == b.values
+        return False
+
+    # Disjoint unions
+    if isinstance(a, VariantSingletonType):
+        if isinstance(b, DisjointUnionType):
+            v_type = b.get_variant(a.tag)
+            return v_type is not None and is_subtype(a.payload, v_type)
+        if isinstance(b, VariantSingletonType):
+            return a.tag == b.tag and is_subtype(a.payload, b.payload)
+        return False
+
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Lattice Meet (`Intersection`) and Join (`Union`)
+# ---------------------------------------------------------------------------
+
+def _known_disjoint(a: WType, b: WType) -> bool:
+    """True when two types are provably disjoint (their intersection is EMPTY)."""
+    fa = _DISJOINT_FAMILIES.get(a)
+    fb = _DISJOINT_FAMILIES.get(b)
+    if fa is not None and fb is not None and fa != fb:
+        return True
+    # Value-bearing compound types vs ground primitives
+    ground_or_prim = (PrimType, SingletonType, FiniteSetType)
+    if isinstance(a, TupleType) and isinstance(b, (PrimType, ListType, ArrowType, StructureType, StructureValueType, DisjointUnionType, VariantSingletonType)):
+        return not (len(a.members) == 0 and b is UNIT)
+    if isinstance(b, TupleType) and isinstance(a, (PrimType, ListType, ArrowType, StructureType, StructureValueType, DisjointUnionType, VariantSingletonType)):
+        return not (len(b.members) == 0 and a is UNIT)
+    if isinstance(a, (StructureType, StructureValueType)) and isinstance(b, (PrimType, ListType, ArrowType, DisjointUnionType)):
+        return True
+    if isinstance(b, (StructureType, StructureValueType)) and isinstance(a, (PrimType, ListType, ArrowType, DisjointUnionType)):
+        return True
+    if isinstance(a, (ArrowType, ProcValueType)) and isinstance(b, ground_or_prim):
+        return True
+    if isinstance(b, (ArrowType, ProcValueType)) and isinstance(a, ground_or_prim):
+        return True
+    if isinstance(a, ListType) and isinstance(b, ground_or_prim):
+        return True
+    if isinstance(b, ListType) and isinstance(a, ground_or_prim):
+        return True
+    return False
+
+
+def meet(a: WType, b: WType) -> WType:
+    """Compute the greatest lower bound (`Intersection`) of `a` and `b` in the `isa` lattice."""
+    if a == b:
+        return a
+    if a is EMPTY or b is EMPTY:
+        return EMPTY
+    if a is ANY:
+        return b
+    if b is ANY:
+        return a
+
+    # Subtype shortcuts
+    if is_subtype(a, b):
+        return a
+    if is_subtype(b, a):
+        return b
+
+    # Distributive law over UnionType
+    if isinstance(a, UnionType):
+        return join_all(meet(m, b) for m in a.members)
+    if isinstance(b, UnionType):
+        return join_all(meet(a, m) for m in b.members)
+
+    # ConstantType claimed by target type via .fromConstant
+    if isinstance(a, ConstantType) and isinstance(b, ConstantType):
+        return a if a.raw == b.raw else EMPTY
+    if isinstance(a, ConstantType):
+        if isinstance(b, SymbolicType):
+            return a
+        return parse_constant(b, a.raw)
+    if isinstance(b, ConstantType):
+        if isinstance(a, SymbolicType):
+            return b
+        return parse_constant(a, b.raw)
+
+    # Symbolic types act permissively when meeting concrete types
+    if isinstance(a, SymbolicType):
+        return b
+    if isinstance(b, SymbolicType):
+        return a
+
+    # Singleton meets
+    if isinstance(a, SingletonType) and isinstance(b, SingletonType):
+        if a.value != b.value:
+            return EMPTY
+        base = meet(a.base, b.base)
+        return EMPTY if base is EMPTY else SingletonType(base, a.value)
+
+    if isinstance(a, SingletonType):
+        return _meet_singleton(a, b)
+    if isinstance(b, SingletonType):
+        return _meet_singleton(b, a)
+
+    # FiniteSet meets
+    if isinstance(a, FiniteSetType):
+        kept = []
+        for v in a.values:
+            m = meet(SingletonType(a.base, v), b)
+            if isinstance(m, SingletonType):
+                kept.append(m.value)
+        return make_finite_set(a.base, kept)
+    if isinstance(b, FiniteSetType):
+        return meet(b, a)
+
+    # SubsetType meets
+    if isinstance(a, SubsetType):
+        new_base = meet(a.base, b)
+        if new_base is EMPTY:
+            return EMPTY
+        if isinstance(new_base, (SingletonType, FiniteSetType)):
+            # Preserve SubsetType wrapper if predicate hasn't been checked yet;
+            # the propagator engine evaluates predicates against singletons!
+            return IntersectionType(frozenset({new_base, a}))
+        return SubsetType(new_base, a.predicate, a.label)
+    if isinstance(b, SubsetType):
+        return meet(b, a)
+
+    # Tuple meets (pointwise)
+    if isinstance(a, TupleType) and isinstance(b, TupleType):
+        if len(a.members) != len(b.members):
+            return EMPTY
+        return make_tuple_type(meet(x, y) for x, y in zip(a.members, b.members))
+
+    # List meets (covariant)
+    if isinstance(a, ListType) and isinstance(b, ListType):
+        return ListType(meet(a.elem, b.elem))
+
+    # StructureType meets (same lineage -> fieldwise meet!)
+    if isinstance(a, StructureType) and isinstance(b, StructureType):
+        # One lineage must be a prefix of the other
+        if len(a.lineage) >= len(b.lineage) and a.lineage[: len(b.lineage)] == b.lineage:
+            deeper, shallower = a, b
+        elif len(b.lineage) > len(a.lineage) and b.lineage[: len(a.lineage)] == a.lineage:
+            deeper, shallower = b, a
+        else:
+            return EMPTY
+        merged: Dict[str, WType] = dict(deeper.fields)
+        for k, sv in shallower.fields:
+            if k in merged:
+                mv = meet(merged[k], sv)
+                if mv is EMPTY:
+                    return EMPTY
+                merged[k] = mv
+            else:
+                merged[k] = sv
+        return deeper.with_fields(merged)
+
+    if isinstance(a, StructureValueType) and isinstance(b, StructureType):
+        ms = meet(a.struct_type, b)
+        if ms is EMPTY or not isinstance(ms, StructureType):
+            return EMPTY
+        # Also ensure every concrete value fits the narrowed field type
+        new_vals: List[Tuple[str, WType]] = []
+        for k, v in a.values:
+            ft = ms.get_field(k)
+            nv = meet(v, ft) if ft is not None else v
+            if nv is EMPTY:
+                return EMPTY
+            new_vals.append((k, nv))
+        return StructureValueType(ms, tuple(new_vals))
+    if isinstance(b, StructureValueType) and isinstance(a, StructureType):
+        return meet(b, a)
+
+    if isinstance(a, StructureValueType) and isinstance(b, StructureValueType):
+        ms = meet(a.struct_type, b.struct_type)
+        if ms is EMPTY or not isinstance(ms, StructureType):
+            return EMPTY
+        a_map = dict(a.values)
+        b_map = dict(b.values)
+        if set(a_map.keys()) != set(b_map.keys()):
+            return EMPTY
+        merged_vals: List[Tuple[str, WType]] = []
+        for k, av in a.values:
+            mv = meet(av, b_map[k])
+            if mv is EMPTY:
+                return EMPTY
+            merged_vals.append((k, mv))
+        return StructureValueType(ms, tuple(merged_vals))
+
+    # Variant meets
+    if isinstance(a, VariantSingletonType) and isinstance(b, VariantSingletonType):
+        if a.tag != b.tag:
+            return EMPTY
+        p = meet(a.payload, b.payload)
+        return EMPTY if p is EMPTY else VariantSingletonType(a.union_type, a.tag, p)
+    if isinstance(a, VariantSingletonType) and isinstance(b, DisjointUnionType):
+        vt = b.get_variant(a.tag)
+        if vt is None:
+            return EMPTY
+        p = meet(a.payload, vt)
+        return EMPTY if p is EMPTY else VariantSingletonType(b, a.tag, p)
+    if isinstance(b, VariantSingletonType) and isinstance(a, DisjointUnionType):
+        return meet(b, a)
+
+    # ProcValueType meets ArrowType: narrow signature if compatible
+    if isinstance(a, ProcValueType) and isinstance(b, ArrowType):
+        if is_subtype(a.arrow, b):
+            return a
+        # Allow narrowing a closure's arrow with a compatible target arrow
+        dom = meet(a.arrow.domain, b.domain)
+        cod = meet(a.arrow.codomain, b.codomain)
+        if dom is EMPTY and a.arrow.domain is not EMPTY and b.domain is not EMPTY:
+            return EMPTY
+        if cod is EMPTY and a.arrow.codomain is not EMPTY and b.codomain is not EMPTY:
+            return EMPTY
+        return ProcValueType(ArrowType(dom, cod, b.kind), a.impl, a.name)
+    if isinstance(b, ProcValueType) and isinstance(a, ArrowType):
+        return meet(b, a)
+
+    # Arrow meets Arrow
+    if isinstance(a, ArrowType) and isinstance(b, ArrowType):
+        kind = a.kind if (a.kind == b.kind or b.kind in _ARROW_SUPERS.get(a.kind, ())) else (
+            b.kind if a.kind in _ARROW_SUPERS.get(b.kind, ()) else None
+        )
+        if kind is None:
+            return EMPTY
+        return ArrowType(join(a.domain, b.domain), meet(a.codomain, b.codomain), kind)
+
+    # TypeValueType meets: refine inner target type via meet!
+    if isinstance(a, TypeValueType) and isinstance(b, TypeValueType):
+        m = meet(a.target, b.target)
+        return EMPTY if m is EMPTY else TypeValueType(m)
+
+    # Known disjoint types -> EMPTY
+    if _known_disjoint(a, b):
+        return EMPTY
+
+    # Flatten IntersectionTypes into an antichain
+    parts: List[WType] = []
+    for x in (a, b):
+        if isinstance(x, IntersectionType):
+            parts.extend(x.members)
+        else:
+            parts.append(x)
+    return _normalize_intersection(parts)
+
+
+def _meet_singleton(s: SingletonType, other: WType) -> WType:
+    if is_subtype(s, other):
+        return s
+    if isinstance(other, FiniteSetType):
+        if s.value in other.values:
+            base = meet(s.base, other.base)
+            return EMPTY if base is EMPTY else SingletonType(base, s.value)
+        return EMPTY
+    if isinstance(other, SubsetType):
+        mb = meet(s, other.base)
+        if mb is EMPTY:
+            return EMPTY
+        return IntersectionType(frozenset({mb, other}))
+    if _is_numeric(s.base) and _is_numeric(other):
+        if _value_fits_numeric(s.value, other):
+            return make_number_singleton(s.value, other)
+        return EMPTY
+    if isinstance(other, IntersectionType):
+        acc: WType = s
+        for m in other.members:
+            acc = meet(acc, m)
+            if acc is EMPTY:
+                return EMPTY
+        return acc
+    if _known_disjoint(s.base, other):
+        return EMPTY
+    # Concrete singletons of incompatible primitive types are disjoint
+    if isinstance(other, (PrimType, TupleType, ListType, ArrowType, StructureType, StructureValueType, DisjointUnionType)):
+        return EMPTY
+    return IntersectionType(frozenset({s, other}))
+
+
+def _normalize_intersection(parts: List[WType]) -> WType:
+    # Pairwise check & antichain reduction (keep minimal elements)
+    reduced: List[WType] = []
+    for p in parts:
+        if p is EMPTY:
+            return EMPTY
+        if p is ANY:
+            continue
+        dominated = False
+        next_reduced: List[WType] = []
+        for q in reduced:
+            if is_subtype(q, p):
+                dominated = True
+                next_reduced.append(q)
+            elif is_subtype(p, q):
+                continue
+            elif _known_disjoint(p, q):
+                return EMPTY
+            else:
+                next_reduced.append(q)
+        if not dominated:
+            next_reduced.append(p)
+        reduced = next_reduced
+    if not reduced:
+        return ANY
+    if len(reduced) == 1:
+        return reduced[0]
+    return IntersectionType(frozenset(reduced))
+
+
+def join(a: WType, b: WType) -> WType:
+    """Compute the least upper bound (`Union`) of `a` and `b` in the `isa` lattice."""
+    if a == b:
+        return a
+    if a is EMPTY:
+        return b
+    if b is EMPTY:
+        return a
+    if a is ANY or b is ANY:
+        return ANY
+    if is_subtype(a, b):
+        return b
+    if is_subtype(b, a):
+        return a
+
+    # Merge singletons / finite sets of compatible bases into FiniteSetType!
+    if isinstance(a, SingletonType) and isinstance(b, SingletonType):
+        if a.base == b.base or (_is_numeric(a.base) and _is_numeric(b.base)):
+            base = join(a.base, b.base)
+            return make_finite_set(base, (a.value, b.value))
+    if isinstance(a, FiniteSetType) and isinstance(b, SingletonType):
+        if a.base == b.base or (_is_numeric(a.base) and _is_numeric(b.base)):
+            return make_finite_set(join(a.base, b.base), a.values | {b.value})
+    if isinstance(b, FiniteSetType) and isinstance(a, SingletonType):
+        return join(b, a)
+    if isinstance(a, FiniteSetType) and isinstance(b, FiniteSetType):
+        if a.base == b.base or (_is_numeric(a.base) and _is_numeric(b.base)):
+            return make_finite_set(join(a.base, b.base), a.values | b.values)
+
+    parts: List[WType] = []
+    for x in (a, b):
+        if isinstance(x, UnionType):
+            parts.extend(x.members)
+        else:
+            parts.append(x)
+    # Antichain reduction (keep maximal elements)
+    reduced: List[WType] = []
+    for p in parts:
+        if p is EMPTY:
+            continue
+        if p is ANY:
+            return ANY
+        dominated = False
+        next_reduced: List[WType] = []
+        for q in reduced:
+            if is_subtype(p, q):
+                dominated = True
+                next_reduced.append(q)
+            elif is_subtype(q, p):
+                continue
+            else:
+                next_reduced.append(q)
+        if not dominated:
+            next_reduced.append(p)
+        reduced = next_reduced
+    if not reduced:
+        return EMPTY
+    if len(reduced) == 1:
+        return reduced[0]
+    return UnionType(frozenset(reduced))
+
+
+def join_all(items: Iterable[WType]) -> WType:
+    acc: WType = EMPTY
+    for item in items:
+        acc = join(acc, item)
+        if acc is ANY:
+            return ANY
+    return acc
+
+
+def meet_all(items: Iterable[WType]) -> WType:
+    acc: WType = ANY
+    for item in items:
+        acc = meet(acc, item)
+        if acc is EMPTY:
+            return EMPTY
+    return acc
+
+
+# ---------------------------------------------------------------------------
+# Concrete / Singleton Inspection Helpers
+# ---------------------------------------------------------------------------
+
+def is_singleton(t: WType) -> bool:
+    """True if `t` represents a single uniquely determined runtime value."""
+    if t is UNIT or t is TOP_PROP:
+        return True
+    if isinstance(t, TypeValueType):
+        return not isinstance(t.target, SymbolicType)
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType)):
+        return True
+    if isinstance(t, StructureValueType):
+        return True
+    if isinstance(t, TupleType):
+        return all(is_singleton(m) for m in t.members)
+    if isinstance(t, VariantSingletonType):
+        return is_singleton(t.payload)
+    return False
+
+
+def structure_is_singleton(st: StructureType) -> bool:
+    """True if every field of `st` has narrowed to a unique value (extractable via `@`)."""
+    return all(is_singleton(ft) for _, ft in st.fields)
+
+
+def extract_python_value(t: WType) -> Tuple[bool, Any]:
+    """If `t` is a concrete singleton, return `(True, value)`; else `(False, None)`."""
+    if t is UNIT:
+        return True, ()
+    if t is TOP_PROP:
+        return True, True
+    if isinstance(t, SingletonType):
+        return True, t.value
+    if isinstance(t, TupleType) and all(is_singleton(m) for m in t.members):
+        vals = []
+        for m in t.members:
+            ok, v = extract_python_value(m)
+            if not ok:
+                return False, None
+            vals.append(v)
+        return True, tuple(vals)
+    if isinstance(t, StructureValueType):
+        d: Dict[str, Any] = {}
+        for k, v in t.values:
+            ok, pv = extract_python_value(v)
+            d[k] = pv if ok else v
+        return True, d
+    return False, None
