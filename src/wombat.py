@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import compiler
 import wuniverse as WUniv
+import wproof as WProof
 import wtype as T
 import wops as O
 
@@ -69,6 +70,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Run the Topos/Class mugen size stratification checker before execution",
     )
     parser.add_argument(
+        "--check-proofs",
+        action="store_true",
+        help="Run the Mitchell-Bénabou Prop proof checker (reports $TBS holes)",
+    )
+    parser.add_argument(
+        "--strict-proofs",
+        action="store_true",
+        help="Like --check-proofs, but also fail if any $TBS proof holes remain",
+    )
+    parser.add_argument(
         "--trace",
         action="store_true",
         help="Print actor/propagator cell-narrowing trace messages",
@@ -103,6 +114,21 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"[sizes] OK ({len(res.binding_levels)} bindings verified)")
         except WUniv.UniverseCycleError as exc:
             print(f"[sizes] ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    if args.check_proofs or args.strict_proofs:
+        prep = WProof.check_ast_proofs(ast)
+        if not prep.ok:
+            for err in prep.errors:
+                print(f"[proofs] ERROR: {err}", file=sys.stderr)
+            return 1
+        complete_n = sum(1 for t in prep.theorems if t.complete)
+        print(
+            f"[proofs] OK ({complete_n}/{len(prep.theorems)} theorems complete, {len(prep.holes)} $TBS hole(s))"
+        )
+        if args.strict_proofs and prep.holes:
+            for h in prep.holes:
+                print(f"[proofs] HOLE in {h.theorem} ({h.location}): {h.expected}", file=sys.stderr)
             return 1
 
     run = O.compile_and_run_ast(ast, trace=args.trace)
