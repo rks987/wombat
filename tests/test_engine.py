@@ -137,10 +137,53 @@ class TestPropagatorEngineExamples(unittest.TestCase):
         _, _, fail_i, _ = O.invoke_proc(r, embed_real, in_type=T.REAL, out_type=i_val)
         self.assertTrue(fail_i)
 
-    def test_other_examples_compile_cleanly(self) -> None:
-        for fname in ("list_impls.w", "vect_rigidity.w"):
-            r = O.compile_and_run_file(os.path.join(ROOT, "examples", fname))
+    def test_all_seven_examples_compile_cleanly(self) -> None:
+        examples_dir = os.path.join(ROOT, "examples")
+        files = sorted(f for f in os.listdir(examples_dir) if f.endswith(".w"))
+        self.assertGreaterEqual(len(files), 7)
+        for fname in files:
+            r = O.compile_and_run_file(os.path.join(examples_dir, fname))
             self.assertFalse(r.failed, f"{fname} failed: {r.scope.fail_reason}")
+
+    def test_import_nat_spec_and_run_derived_arithmetic(self) -> None:
+        r = O.compile_and_run_source(
+            '%^import wombat.spec.nat\n'
+            '`sum34 = Nat.addNat(3, 4);\n'
+            '`prod34 = Nat.mulNat(3, 4);\n'
+            '`same44 = Nat.eqNatBool(4, 4);\n'
+            '`diff34 = Nat.eqNatBool(3, 4);\n'
+            '`p : PosNat = 5;\n'
+            '(sum34, prod34, same44, diff34, p)\n'
+        )
+        self.assertFalse(r.failed, r.scope.fail_reason)
+        self.assertEqual(r.get("sum34"), T.make_number_singleton(7))
+        self.assertEqual(r.get("prod34"), T.make_number_singleton(12))
+        self.assertEqual(r.get("same44"), T.SingletonType(T.BOOL, True))
+        self.assertEqual(r.get("diff34"), T.SingletonType(T.BOOL, False))
+        self.assertEqual(r.get("p"), T.make_number_singleton(5))
+
+        # PosNat rejects 0
+        r_bad = O.compile_and_run_source('%^import wombat.spec.nat\n`p : PosNat = 0;\np\n')
+        self.assertTrue(r_bad.failed)
+
+    def test_cli_runner(self) -> None:
+        import io
+        import contextlib
+        import wombat as CLI
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = CLI.main([os.path.join(ROOT, "tests", "a", "t1.w"), "--check-sizes"])
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        self.assertIn("[sizes] OK", out)
+        self.assertIn("hello world", out)
+
+        buf2 = io.StringIO()
+        with contextlib.redirect_stdout(buf2):
+            rc2 = CLI.main([os.path.join(ROOT, "tests", "a", "t2_closures.w"), "--call", "label", '"a"'])
+        self.assertEqual(rc2, 0)
+        self.assertIn("alpha", buf2.getvalue())
 
 
 class TestBidirectionalAndActorNarrowing(unittest.TestCase):

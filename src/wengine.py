@@ -187,6 +187,15 @@ class Engine:
         self.trace: List[str] = []
         self.steps = 0
         self.call_stack_guard: Dict[Tuple[int, int], int] = {}
+        self.type_properties: Dict[Tuple[T.WType, str], T.WType] = {}
+
+    def register_type_property(self, wtype: T.WType, atom_name: str, value: T.WType) -> None:
+        self.type_properties[(wtype, atom_name)] = value
+
+    def lookup_type_property(self, wtype: T.WType, atom_name: str) -> Optional[T.WType]:
+        if (wtype, atom_name) in self.type_properties:
+            return self.type_properties[(wtype, atom_name)]
+        return lookup_type_property(wtype, atom_name)
 
     def new_cell(self, name: str = "", init: T.WType = T.ANY, scope: Optional[Scope] = None) -> Cell:
         c = Cell(self._next_cell_id, name=name)
@@ -423,9 +432,10 @@ class SubsetCheckProp(Propagator):
     """Whenever a cell holds `Intersection(Singleton(v), SubsetType(base, pred))`,
     test `pred(v)` in a child scope to accept `Singleton(v)` or fail (`EMPTY`)."""
 
-    def __init__(self, pid: int, scope: Scope, cell: Cell) -> None:
+    def __init__(self, pid: int, scope: Scope, cell: Cell, extra_cells: Sequence[Cell] = ()) -> None:
         super().__init__(pid, scope, name=f"SubsetCheck({cell.name})")
         self.cell = cell
+        self.extra_cells = tuple(extra_cells)
         self._tested: Set[Tuple[T.WType, Any]] = set()
 
     def step(self, eng: Engine) -> None:
@@ -458,8 +468,11 @@ class SubsetCheckProp(Propagator):
                 if res_t is T.BOTTOM_PROP:
                     eng.fail_scope(self.scope, f"{val.display()} returned ⊥ for {sub.display()}")
                     return
-        # Passed all subset checks -> simplify cell to the concrete singleton!
+        # Passed all subset checks -> simplify cell (and equated sink) to the concrete singleton!
         self.scope.values[self.cell] = val
+        for ec in self.extra_cells:
+            if ec in self.scope.values and isinstance(self.scope.values[ec], T.IntersectionType):
+                self.scope.values[ec] = val
         self.done = True
 
 
@@ -518,7 +531,7 @@ class FieldAccessProp(Propagator):
 
         # 3. TypeValueType holding a StructureType or PrimType (type property lookup like `Bool.true`, `String.fromConstant`)
         if isinstance(t, T.TypeValueType):
-            prop_val = lookup_type_property(t.target, self.atom_name)
+            prop_val = eng.lookup_type_property(t.target, self.atom_name)
             if prop_val is not None:
                 eng.narrow(self.out, prop_val, self.scope, f"tprop:{self.atom_name}")
                 self.done = True
@@ -1495,6 +1508,8 @@ def compile_expr(
         for st in non_empty[:-1]:
             sink = eng.new_cell("stmt")
             compile_expr(st, env, eng, scope, sink)
+            if scope is eng.root_scope:
+                eng.run()
         compile_expr(non_empty[-1], env, eng, scope, out_cell)
         return
 
@@ -1613,14 +1628,17 @@ def _compile_equal(
                         target = tv.target
                         if isinstance(target, T.SubsetType) and not self._sub_attached:
                             self._sub_attached = True
-                            e.spawn(SubsetCheckProp(e.next_prop_id(), self.scope, var_cell), [var_cell])
+                            e.spawn(
+                                SubsetCheckProp(e.next_prop_id(), self.scope, var_cell, extra_cells=(out_cell,)),
+                                [var_cell],
+                            )
                         e.narrow(var_cell, target, self.scope, f"annot:{name}")
                         if T.is_singleton(tv):
                             self.done = True
                     elif isinstance(tv, T.SymbolicType):
                         self.done = True
 
-            eng.spawn(_TypeAnnotProp(eng.next_prop_id(), scope), [tc, var_cell])
+            eng.spawn(_TypeAnnotProp(eng.next_prop_id(), scope), [tc])
             compile_expr(node.rhs, env, eng, scope, var_cell, name_hint=name)
             eng.spawn(EquateProp(eng.next_prop_id(), scope, var_cell, out_cell), [var_cell, out_cell])
             return

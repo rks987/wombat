@@ -527,6 +527,106 @@ def _wire_inter_infix(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cel
     eng.spawn(_InterProp(eng.next_prop_id(), scope, "Intersection"), [lc, rc, res_c])
 
 
+def _wire_new_type(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.NewType`:
+      - `NewType @< NewTypeData : Spec = S; Unique = u >` defines a rigid NewType whose `.$spec` is `S`.
+      - `NewType < Base.$spec : derived... >` creates an extended spec wrapper for `isEqual`.
+    """
+
+    class _NewTypeProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            spec_struct: Optional[T.StructureType] = None
+            if isinstance(at, T.StructureValueType):
+                sp = at.get_field("Spec")
+                if sp is T.STRUCTURE_TYPE_KIND or sp is T.ANY:
+                    return  # Wait for `Spec = ...` to narrow!
+                if isinstance(sp, T.TypeValueType) and isinstance(sp.target, T.StructureType):
+                    spec_struct = sp.target
+                elif isinstance(sp, T.StructureType):
+                    spec_struct = sp
+            elif isinstance(at, T.StructureType):
+                sp = at.get_field("Spec")
+                if sp is not None:
+                    # This is a NewTypeData structure: wait until `Spec` narrows to a concrete StructureType!
+                    if sp is T.STRUCTURE_TYPE_KIND or sp is T.ANY:
+                        return
+                    if isinstance(sp, T.TypeValueType) and isinstance(sp.target, T.StructureType):
+                        spec_struct = sp.target
+                    elif isinstance(sp, T.StructureType):
+                        spec_struct = sp
+                    else:
+                        return
+                else:
+                    spec_struct = at
+            elif isinstance(at, T.TypeValueType) and isinstance(at.target, T.StructureType):
+                spec_struct = at.target
+            else:
+                return
+
+            if spec_struct is None:
+                return
+
+            existing = e.read(res_c, self.scope)
+            if isinstance(existing, T.TypeValueType) and not isinstance(existing.target, T.SymbolicType):
+                target_type = existing.target
+            else:
+                # Fresh nominal NewType backed by spec_struct
+                target_type = spec_struct
+                e.narrow(res_c, T.TypeValueType(target_type), self.scope, "NewType")
+
+            # Attach `.$spec` property onto target_type (substituting primitive carrier & existing ops!)
+            bound_spec = spec_struct
+            if isinstance(target_type, T.PrimType) and spec_struct.base_field is not None:
+                fd = spec_struct.field_dict()
+                fd[spec_struct.base_field] = T.TypeValueType(target_type)
+                for fname in list(fd.keys()):
+                    prop = e.lookup_type_property(target_type, f".{fname}")
+                    if prop is not None:
+                        fd[fname] = prop
+                bound_spec = spec_struct.with_fields(fd)
+
+            e.register_type_property(target_type, ".$spec", T.TypeValueType(bound_spec))
+            # Expose all spec fields (e.g. `Nat.induct`, `Nat.succNotZero`) on `target_type`
+            for fname, fval in bound_spec.fields:
+                if fname != bound_spec.base_field and e.lookup_type_property(target_type, f".{fname}") is None:
+                    e.register_type_property(target_type, f".{fname}", fval)
+            self.done = True
+
+    eng.spawn(_NewTypeProp(eng.next_prop_id(), scope, "NewType"), [arg_c, res_c])
+
+
+def _wire_is_equal(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.isEqual`: `A isEqual B` merges derived properties of `B` onto `A`."""
+    lc, rc = _split_pair(eng, scope, arg_c, "eqL", "eqR")
+
+    class _IsEqualProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            lt = e.read(lc, self.scope)
+            rt = e.read(rc, self.scope)
+            if lt is T.ANY or rt is T.ANY:
+                return
+            a = lt.target if isinstance(lt, T.TypeValueType) else lt
+            b = rt.target if isinstance(rt, T.TypeValueType) else rt
+            b_spec: Optional[T.StructureType] = None
+            if isinstance(b, T.StructureType):
+                b_spec = b
+            else:
+                sp = e.lookup_type_property(b, ".$spec")
+                if isinstance(sp, T.TypeValueType) and isinstance(sp.target, T.StructureType):
+                    b_spec = sp.target
+            if b_spec is not None:
+                for fname, fval in b_spec.fields:
+                    if e.lookup_type_property(a, f".{fname}") is None:
+                        e.register_type_property(a, f".{fname}", fval)
+            e.narrow(res_c, T.TOP_PROP, self.scope, "isEqual")
+            self.done = True
+
+    eng.spawn(_IsEqualProp(eng.next_prop_id(), scope, "isEqual"), [lc, rc, res_c])
+
+
 def _wire_named_value(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
     kc, vc = _split_pair(eng, scope, arg_c, "nvKey", "nvVal")
 
@@ -871,6 +971,8 @@ def build_builtin_namespace() -> T.NamespaceType:
         "unionInfix": _proc("∪", _wire_union_infix),
         "intersectionInfix": _proc("∩", _wire_inter_infix),
         "At": _proc("@", _wire_at),
+        "NewType": _proc("NewType", _wire_new_type),
+        "isEqual": _proc("isEqual", _wire_is_equal),
         "nTuple": _proc(",", _wire_identity_tuple),
         "oneTuple": _proc(",_", _wire_one_tuple),
         "listOperator": _proc("[...]", _wire_list_literal),

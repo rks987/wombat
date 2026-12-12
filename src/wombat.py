@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+# wombat.py -- CLI entry point for Wombat4 (parse, size-check, compile & run)
+#
+# Usage:
+#   python3 src/wombat.py <file.w>
+#   python3 src/wombat.py <file.w> --trace
+#   python3 src/wombat.py <file.w> --check-sizes
+#   python3 src/wombat.py <file.w> --call factorial 5
+#   python3 src/wombat.py <file.w> --call factorial 120 --rev
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from typing import List, Optional
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import compiler
+import wuniverse as WUniv
+import wtype as T
+import wops as O
+
+
+def _parse_cli_arg(raw: str) -> T.WType:
+    """Parse a simple CLI argument (`Nat`, `Real`, `5`, `"hi"`, etc.) into a WType."""
+    named = {
+        "Any": T.ANY,
+        "Empty": T.EMPTY,
+        "Nat": T.NAT,
+        "Int": T.INT,
+        "Rational": T.RATIONAL,
+        "Real": T.REAL,
+        "String": T.STRING,
+        "Bool": T.BOOL,
+        "Prop": T.PROP,
+        "Unit": T.UNIT,
+        "Bool.true": T.SingletonType(T.BOOL, True),
+        "Bool.false": T.SingletonType(T.BOOL, False),
+    }
+    if raw in named:
+        return named[raw]
+    if raw.startswith("(") and raw.endswith(")"):
+        inner = raw[1:-1].strip()
+        if not inner:
+            return T.UNIT
+        parts = [p.strip() for p in inner.split(",")]
+        return T.make_tuple_type(_parse_cli_arg(p) for p in parts)
+    # Try numeric, then string, else raw constant
+    num = T.parse_constant(T.REAL, raw)
+    if num is not T.EMPTY:
+        return num
+    s = T.parse_constant(T.STRING, raw)
+    if s is not T.EMPTY:
+        return s
+    return T.SingletonType(T.STRING, raw)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="wombat",
+        description="Wombat4 compiler, topos size checker, and actor-narrowing runner.",
+    )
+    parser.add_argument("file", help="Path to a .w or .wh Wombat4 file")
+    parser.add_argument(
+        "--check-sizes",
+        action="store_true",
+        help="Run the Topos/Class mugen size stratification checker before execution",
+    )
+    parser.add_argument(
+        "--trace",
+        action="store_true",
+        help="Print actor/propagator cell-narrowing trace messages",
+    )
+    parser.add_argument(
+        "--show-bindings",
+        action="store_true",
+        help="Display top-level user bindings after quiescence",
+    )
+    parser.add_argument(
+        "--call",
+        nargs=2,
+        metavar=("PROC", "ARG"),
+        help="Invoke a compiled procedure PROC with ARG (e.g. --call factorial 5)",
+    )
+    parser.add_argument(
+        "--rev",
+        action="store_true",
+        help="With --call, run the procedure BACKWARDS (constrain output cell instead of input)",
+    )
+    args = parser.parse_args(argv)
+
+    if not os.path.isfile(args.file):
+        print(f"wombat: file not found: {args.file}", file=sys.stderr)
+        return 2
+
+    ast = compiler.parse_file(args.file)
+
+    if args.check_sizes:
+        try:
+            res = WUniv.check_ast_universes(ast)
+            print(f"[sizes] OK ({len(res.binding_levels)} bindings verified)")
+        except WUniv.UniverseCycleError as exc:
+            print(f"[sizes] ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    run = O.compile_and_run_ast(ast, trace=args.trace)
+    if args.trace:
+        for line in run.engine.trace:
+            print(line)
+
+    if run.failed:
+        print(f"FAIL: {run.scope.fail_reason}", file=sys.stderr)
+        return 1
+
+    if args.show_bindings:
+        for name, cell in run.env.items():
+            if name.startswith("{") or name.startswith("$"):
+                continue
+            print(f"  {name} = {run.engine.read(cell, run.scope).display()}")
+
+    if args.call:
+        proc_name, arg_str = args.call
+        arg_type = _parse_cli_arg(arg_str)
+        if args.trace:
+            run.engine.trace.clear()
+        if args.rev:
+            in_t, out_t, failed, sc = O.invoke_proc(run, proc_name, in_type=T.ANY, out_type=arg_type)
+        else:
+            in_t, out_t, failed, sc = O.invoke_proc(run, proc_name, in_type=arg_type, out_type=T.ANY)
+        if args.trace:
+            for line in run.engine.trace:
+                print(line)
+        if failed:
+            print(f"CALL FAIL: {sc.fail_reason}", file=sys.stderr)
+            return 1
+        print(f"in  = {in_t.display()}")
+        print(f"out = {out_t.display()}")
+        return 0
+
+    print(run.result_type.display())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,7 +1,7 @@
 # lexer.py -- turn file into iterator of tokens
 
 from collections.abc import Iterable
-from typing import NamedTuple, Generator, Tuple, List, Dict, Optional, Pattern
+from typing import NamedTuple, Generator, Tuple, List, Dict, Optional, Pattern, Set
 import decimal
 import re
 import os
@@ -33,6 +33,8 @@ class Found(NamedTuple):
 
 white: Pattern[str] = re.compile(r"\s*")
 upSlash: Pattern[str] = re.compile(r"\%\/")
+importCmdRE: Pattern[str] = re.compile(r"%\^import\s+([A-Za-z0-9_.]+)(?:\s*#.*)?\s*\n?$")
+_WLIB_DIR: str = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "wlib"))
 
 # Optional tight universe-level / mugen displacement suffix on any identifier or operator:
 #   ↑<spec>   (Unicode primary: ↑0, ↑+1, ↑u, ↑`u, ↑``u, ↑(u+1), ↑(1, 0))
@@ -45,12 +47,34 @@ LEVEL_ANNOT_TYPES = frozenset({"Identifier", "NewIdentifier", "NewFreeIdentifier
 
 tokenClassByPrio: Dict[decimal.Decimal, List[TokenClass]] = {}
 tokenClassPrios: List[decimal.Decimal] = []
+_included_files: Set[str] = set()
 
 
 def reset_lexer_state() -> None:
-    global tokenClassByPrio, tokenClassPrios
+    global tokenClassByPrio, tokenClassPrios, _included_files
     tokenClassByPrio = {}
     tokenClassPrios = []
+    _included_files = set()
+
+
+def resolve_import_package(pkg_name: str, from_file: str) -> Optional[str]:
+    """Resolve a dotted `%^import` package name (e.g. `wombat.spec.nat`) to a `.wh`/`.w` file."""
+    parts = pkg_name.split(".")
+    candidates: List[str] = []
+    if parts[0] == "wombat" and len(parts) >= 2:
+        rel = os.path.join(*parts[1:])
+        candidates.append(os.path.join(_WLIB_DIR, rel + ".wh"))
+        candidates.append(os.path.join(_WLIB_DIR, rel + ".w"))
+        if parts[1] == "core" and len(parts) == 2:
+            candidates.append(os.path.join(_WLIB_DIR, "wombat.wh"))
+    base_dir = os.path.dirname(os.path.abspath(from_file))
+    rel_all = os.path.join(*parts)
+    candidates.append(os.path.join(base_dir, rel_all + ".wh"))
+    candidates.append(os.path.join(base_dir, rel_all + ".w"))
+    for c in candidates:
+        if os.path.isfile(c):
+            return os.path.abspath(c)
+    return None
 
 
 def insertTokenClass(prio: decimal.Decimal, tokenClass: TokenClass) -> None:
@@ -82,6 +106,8 @@ def update_operator_only_pattern(
 
 
 def lexer(fileName: str, _top: bool = True) -> Generator[Token, None, None]:
+    abs_file = os.path.abspath(fileName)
+    _included_files.add(abs_file)
     lineNum = 0
     if _top:
         yield Token(
@@ -99,6 +125,20 @@ def lexer(fileName: str, _top: bool = True) -> Generator[Token, None, None]:
                 continue
             indent = len(indentM[0])
             pos = indent
+            imp_m = importCmdRE.match(line, indent)
+            if imp_m:
+                pkg = imp_m.group(1)
+                resolved = resolve_import_package(pkg, fileName)
+                if resolved is not None and resolved not in _included_files:
+                    yield from lexer(resolved, _top=False)
+                    # Clean statement boundary after imported module
+                    yield Token(
+                        tT=TokTT(text=";", tType="OperatorOnly"),
+                        indent=0,
+                        whiteB4=True,
+                        location=(resolved, 0, 0),
+                    )
+                continue
             if upSlash.match(line, indent):
                 # lex command: %/include or %/token
                 m = re.compile(r"include\s+(\S+)\s*\n?").fullmatch(line, indent + 2)
@@ -106,7 +146,9 @@ def lexer(fileName: str, _top: bool = True) -> Generator[Token, None, None]:
                     include_path = m[1]
                     if not os.path.isabs(include_path):
                         include_path = os.path.join(os.path.dirname(os.path.abspath(fileName)), include_path)
-                    yield from lexer(include_path, _top=False)
+                    abs_inc = os.path.abspath(include_path)
+                    if abs_inc not in _included_files:
+                        yield from lexer(abs_inc, _top=False)
                 else:
                     n = re.compile(
                         r'token\s+(\w+)\s+(\d+\.?\d*)\s+("(?:[^\\"]|\\.)*")?\s*([^\n]+)'

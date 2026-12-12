@@ -776,7 +776,10 @@ class AstUniverseChecker:
             if isinstance(node.lhs, A.AstNewIdentifier):
                 self.solver.add_eq(lhs_v, rhs_v, reason=f"def {node.lhs.identifier}")
                 # Remember top-level definitions for polymorphic reuse
-                if isinstance(node.rhs, A.AstStructureType):
+                if isinstance(node.rhs, A.AstStructureType) and node.lhs.identifier not in (
+                    "Category",
+                    "SmallCategory",
+                ):
                     self.binding_sigs[node.lhs.identifier] = self.solver.generalize([rhs_v])
             else:
                 self.solver.add_leq(rhs_v, lhs_v, 0, reason="eq/unify cumulativity")
