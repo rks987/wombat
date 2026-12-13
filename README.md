@@ -23,6 +23,9 @@ docs/
                           Multi-Implementations), B (Types, Classes & Hidden mugen
                           Stratification), and C (Separate Compilation, Compiler & Runtime)
   techSpec.pdf            Compiled PDF specification ready to read on GitHub
+  sciw.typ                Scientific Wombat (`sciw`) design: Matrices, Tensors,
+                          Geometric Algebra Cl(p,q,r), Torsors, and Units (Typst)
+  sciw.pdf                Compiled PDF of Scientific Wombat design
 src/
   lexer.py                Configurable lexer (with optional uniform size suffixes)
   woperator.py            Mixfix & repeating operator table

@@ -11,9 +11,10 @@ __pycache__/
 venv/
 env/
 
-# Compiled Wombat build artifacts (keep docs/techSpec.pdf tracked for GitHub readers)
+# Compiled Wombat build artifacts (keep docs/*.pdf specs tracked for GitHub readers)
 docs/*.pdf
 !docs/techSpec.pdf
+!docs/sciw.pdf
 *.wi
 *.wo
 
