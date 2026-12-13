@@ -153,6 +153,29 @@ class TestTechSpecSnippets(unittest.TestCase):
                 r = _run_snippet(run_code, preamble=preamble)
                 self.assertFalse(r.failed, f"Block #{idx} (L{ln}) failed: {r.scope.fail_reason}")
 
+    def test_run_approx_numbers_snippet_verbatim(self) -> None:
+        """Section 9 verbatim snippet: repeating `+'` Shewchuk vs nested, correlated RV vs Dist.convolveAdd."""
+        from fractions import Fraction
+        blocks = extract_techspec_blocks()
+        approx_block = next(c for _, c in blocks if "`flatSum" in c and "`corrZero" in c)
+        r = _run_snippet(approx_block)
+        self.assertFalse(r.failed, f"Section 9 snippet failed: {r.scope.fail_reason}")
+        flat_s = r.get("flatSum")
+        nest_s = r.get("nestedSum")
+        self.assertIsInstance(flat_s, T.SingletonType)
+        self.assertEqual(flat_s.value, 1e16 + 2.0)
+        self.assertIsInstance(nest_s, T.SingletonType)
+        self.assertEqual(nest_s.value, 1e16)
+        corr_zero = r.get("corrZero")
+        self.assertIsInstance(corr_zero, T.DistValueType)
+        self.assertEqual(corr_zero.entries, ((0, Fraction(1)),))
+        indep_sum = r.get("indepSum")
+        self.assertIsInstance(indep_sum, T.DistValueType)
+        self.assertEqual(
+            indep_sum.entries,
+            ((0, Fraction(1, 4)), (1, Fraction(1, 2)), (2, Fraction(1, 4))),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

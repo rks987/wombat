@@ -38,6 +38,9 @@
 `Int = $builtin.Int : Type;
 `Rational = $builtin.Rational : Type;
 `Real = $builtin.Real : Type;
+`FiniteFloat64 = $builtin.FiniteFloat64 : Type;
+`Float64 = $builtin.Float64 : Type;
+`Interval = $builtin.Interval : Type;
 `TimeOrder = $builtin.TimeOrder : Type;
 
 # Canonical truth-value propositions in Prop (Ω):
@@ -71,6 +74,7 @@
 `Set = $builtin.Set : Type <=>> Type;    # Power object P(X) = (X =>> Prop)
 `Tuple = $builtin.Tuple : List Type <=>> Type;
 `Vector = $builtin.Vector;
+`Dist = $builtin.Dist : Type <=>> Type;
 
 # [], [a, b, c], [head | tail], ∅
 ``{["["] ["]"]} = $builtin.emptyList : List Empty;
@@ -93,6 +97,13 @@
 `{(80)["×"](80)} = $builtin.multiply;
 `{(80)["/"](81)} = $builtin.divide;
 `{(85)["^"](84)} = $builtin.exponent;
+
+# --- Approximate arithmetic (non-associative; repeating `+'` & `×'` take all operands at once!) ---
+`RV(``Omega:Type, ``T:Type) = Omega =>> T;
+`{(75)["+'" repeating1 prepend](75)} = $builtin.approxAdd;
+`{(80)["×'" repeating1 prepend](80)} = $builtin.approxMul;
+`{(75)["-'"](76)} = $builtin.approxSub;
+`{(80)["/'"](81)} = $builtin.approxDiv;
 
 # --- Adhesive Type Lattice, Subsets & Conversions ---
 # Note: Isa% and ConvertsTo% return truth values in Prop (=>> Prop, not <=>> Prop),

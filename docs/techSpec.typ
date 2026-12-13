@@ -392,6 +392,47 @@ A canonical TLA+ specification takes the form `Spec = Init And% □%[Next]_v And
 - *Compilation vs. Runtime:* Compilation is simply the portion of type narrowing and opportunistic proving performed before time `0`. The compiler tracks dependency edges between expressions (a lattice-narrowing actor/propagator network) so that, at runtime, whenever an action completes, every waiting expression narrows and advances immediately.
 - *Core compiler proof obligations:* (1) diamond compatibility for `isa`/`convertsTo`, (2) `Prop` witnesses wherever required, (3) branch agreement for `+` combines, (4) `NewTypeData.Unique` contractibility, (5) semantic compliance when discharging `🕱` evil arrows, and (6) declared TLA+ safety, liveness, and stuttering-refinement obligations.
 
+= Approximate Numbers, Floating Point, Intervals, and Probability
+
+Exact numeric types (`Nat isa Int isa Rational isa Real`) satisfy `CommutativeMonoid` and field axioms, justifying exact associative operators `+`, `×`, `-`, `/`. Approximate and uncertain quantities do *not* satisfy those algebraic laws, so Wombat4 refuses to let them hijack `+` or `×`, separating them into three honest layers:
+
+== Machine Floating Point (`Float64`, `FiniteFloat64`) and Repeating `+'` / `×'`
+
+IEEE-754 floating-point arithmetic violates associativity for both addition (`(1e16 + 1) + 1 ≠ 1e16 + (1 + 1)`) and multiplication (double rounding and overflow/underflow), and `NaN` violates reflexive `Eq%`. Accordingly:
+
+- *Honest lattice placement:* `Float64` separates finite dyadic values from non-finite sentinels (`Float64.posInf`, `Float64.negInf`, `Float64.nan`). Every finite binary float $m dot 2^e$ is an exact dyadic rational, giving the exact pullback:
+  `FiniteFloat64 isa Rational` and `FiniteFloat64 isa Float64` (i.e. `Intersection(Float64, Real) = FiniteFloat64`).
+  Converting the other way (`Real` -> `Float64`) is always an explicit rounding operation, never a silent `isa`.
+- *No fake `Monoid`:* `Float64` does *not* expose `.addMonoid` or `.mulMonoid`; using exact `+` or `×` on `Float64` is a type error.
+- *Repeating non-associative operators (`+'`, `×'`) and binary (`-'`, `/'`):* Rather than pretending approximate addition is associative, `+'` and `×'` are *repeating, non-associative* operators (just like `,` and `*`) that pass the entire operand list `List(T) =>> T` at once (an `ApproxListOp`, with no associativity axiom):
+  - `a +' b +' c` passes `[a, b, c]` in a single call, allowing an exact-accumulation backend (Shewchuk / Kulisch superaccumulator) with a *single* final rounding — making flat sums permutation-invariant and dramatically more accurate than naive left-to-right binary rounding.
+  - Explicitly nested `(a +' b) +' c` visibly marks an intermediate rounding boundary.
+
+== Validated Enclosures (`Interval`)
+
+An outward-rounded `Interval(lo, hi)` (with `lo <=% hi`) carries a provable soundness guarantee in `Prop`: whenever $x in [l_1, u_1]$ and $y in [l_2, u_2]$, the exact sum $x + y$ is guaranteed to lie inside `I1 +' I2` (computed by rounding exact lower bounds toward $-infinity$ and upper bounds toward $+infinity$). Exact-rational intervals form a genuine `CommutativeMonoid` (Minkowski sum), while float-backed intervals use repeating `+'` and `×'`. Like all bare set enclosures, independent intervals exhibit the *dependency problem* (`I -' I` widens rather than cancelling to `0`), which leads directly to the probabilistic layer.
+
+== Probability Distributions (`Dist`) and Correlated Random Variables (`RV`)
+
+Proper approximate numbers are probability distributions, yet two marginal distributions `dx : Dist(Real)` and `dy : Dist(Real)` *cannot* be combined naively under `+` because marginals omit their *joint* correlation: independent sums convolve ($P_X * P_Y$, $"Var"(X + Y) = "Var"(X) + "Var"(Y)$), whereas correlated self-subtraction $X - X$ must collapse to the point mass $delta_0$ ($"Var" = 0$).
+
+Following *Markov Categories* (Fritz, Perrone, Patterson — a core pillar of modern categorical probability):
+- *Bare `Dist(T)` (marginal distribution):* Does *not* expose `+` or `+'`. It exposes only operations well-defined on marginals: `Dist.dirac`, `Dist.uniform`, `Dist.categorical`, `Dist.expectation`, `Dist.variance`, explicit independent convolution `Dist.convolveAdd`, and `Dist.pushforward`.
+- *Correlated uncertain values = Random Variables `RV(Ω, T) = (Ω =>> T)`:* Over a shared probability space `(Ω, μ : Dist(Ω))`, random variables *do* form an honest pointwise `Ring` / `CommutativeMonoid` (`(X + Y)(ω) = X(ω) + Y(ω)`). Correlations cancel automatically (`X - X = 0`), and `Dist.pushforward(μ, rv)` recovers the resulting marginal distribution:
+
+```
+# Repeating `+'` sums all operands with single Shewchuk rounding:
+`big : Float64 = 10000000000000000.0;
+`one : Float64 = 1.0;
+`flatSum   = big +' one +' one;      # 10000000000000002.0 (exact single rounding!)
+`nestedSum = (big +' one) +' one;    # 10000000000000000.0 (explicit inner rounding)
+
+# Correlated RV vs independent Dist convolution:
+`coin = Dist.uniform([0, 1]);
+`corrZero = Dist.pushforward(coin, { Real`x =>> Real : x - x });  # Dirac(0), Var = 0
+`indepSum = Dist.convolveAdd(coin, coin);                         # {0:1/4, 1:1/2, 2:1/4}
+```
+
 #pagebreak()
 #set heading(numbering: none)
 = Appendix A: Multiple Implementations, Rigidity, and Representation Independence

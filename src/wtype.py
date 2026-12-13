@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -94,6 +95,9 @@ NAT = PrimType("Nat")
 INT = PrimType("Int")
 RATIONAL = PrimType("Rational")
 REAL = PrimType("Real")
+FINITE_FLOAT64 = PrimType("FiniteFloat64")
+FLOAT64 = PrimType("Float64")
+INTERVAL = PrimType("Interval")
 TIME_ORDER = PrimType("TimeOrder")
 
 # Direct `isa` parent edges among ground/kind types (transitive closure computed below)
@@ -101,6 +105,9 @@ _PRIM_SUPERS: Dict[WType, Tuple[WType, ...]] = {
     NAT: (INT,),
     INT: (RATIONAL,),
     RATIONAL: (REAL,),
+    FINITE_FLOAT64: (RATIONAL, FLOAT64),
+    FLOAT64: (TYPE,),
+    INTERVAL: (TYPE,),
     BOOL: (PROP,),
     TOP_PROP: (PROP,),
     BOTTOM_PROP: (PROP,),
@@ -129,6 +136,9 @@ _DISJOINT_FAMILIES: Dict[WType, str] = {
     INT: "number",
     RATIONAL: "number",
     REAL: "number",
+    FINITE_FLOAT64: "number",
+    FLOAT64: "number",
+    INTERVAL: "interval",
     TIME_ORDER: "time",
 }
 
@@ -235,6 +245,36 @@ class AssignableRefType(WType):
     def display(self) -> str:
         tag = self.label or f"#{self.ref_id}"
         return f"Assignable({self.elem.display()})//[@{tag}]"
+
+
+@dataclass(frozen=True)
+class IntervalValueType(WType):
+    """Validated outward-rounded closed interval `[lo, hi]` with `lo <= hi`."""
+    lo: float
+    hi: float
+
+    def display(self) -> str:
+        return f"Interval[{self.lo!r}, {self.hi!r}]"
+
+
+@dataclass(frozen=True)
+class DistType(WType):
+    """Probability distribution type `Dist(elem)` (Giry / Markov category monad)."""
+    elem: WType
+
+    def display(self) -> str:
+        return f"Dist({self.elem.display()})"
+
+
+@dataclass(frozen=True)
+class DistValueType(WType):
+    """Finite discrete probability distribution with exact rational probabilities summing to 1."""
+    elem: WType
+    entries: Tuple[Tuple[Any, Fraction], ...]  # canonically sorted (value, probability) pairs
+
+    def display(self) -> str:
+        inner = ", ".join(f"{v}: {p}" for v, p in self.entries)
+        return f"Dist({self.elem.display()})//{{{inner}}}"
 
 
 @dataclass(frozen=True)
@@ -497,6 +537,20 @@ def make_number_singleton(value: Any, requested_base: Optional[WType] = None) ->
     return SingletonType(tightest, value)
 
 
+def make_float64_singleton(val: Any) -> WType:
+    """Create a canonical Float64 / FiniteFloat64 singleton (hashable even for NaN/±Inf)."""
+    if isinstance(val, str) and val in ("nan", "posInf", "negInf"):
+        return SingletonType(FLOAT64, val)
+    f = float(val)
+    if math.isnan(f):
+        return SingletonType(FLOAT64, "nan")
+    if math.isinf(f):
+        return SingletonType(FLOAT64, "posInf" if f > 0 else "negInf")
+    if f == 0.0:
+        f = 0.0  # Canonicalize -0.0 -> 0.0 for lattice identity
+    return SingletonType(FINITE_FLOAT64, f)
+
+
 def parse_constant(target: WType, raw: str) -> WType:
     """Apply `target.fromConstant(raw)`, returning a SingletonType or EMPTY."""
     if target is STRING:
@@ -521,6 +575,13 @@ def parse_constant(target: WType, raw: str) -> WType:
             return make_number_singleton(int(raw), target)
         if _DEC_RE.match(raw):
             return make_number_singleton(Fraction(raw), target)
+        return EMPTY
+    if target in (FLOAT64, FINITE_FLOAT64):
+        if _NAT_RE.match(raw) or _INT_RE.match(raw) or _DEC_RE.match(raw):
+            res = make_float64_singleton(float(raw))
+            if target is FINITE_FLOAT64 and isinstance(res, SingletonType) and res.base is not FINITE_FLOAT64:
+                return EMPTY
+            return res
         return EMPTY
     if isinstance(target, SingletonType):
         parsed = parse_constant(target.base, raw)
@@ -713,6 +774,18 @@ def is_subtype(a: WType, b: WType) -> bool:
             return a.ref_id == b.ref_id
         return False
 
+    # Intervals & Probability Distributions
+    if isinstance(a, IntervalValueType):
+        return b is INTERVAL or b is TYPE or a == b
+    if isinstance(a, DistType) and isinstance(b, DistType):
+        return is_subtype(a.elem, b.elem)
+    if isinstance(a, DistValueType):
+        if isinstance(b, DistType):
+            return is_subtype(a.elem, b.elem)
+        if isinstance(b, DistValueType):
+            return a.entries == b.entries and is_subtype(a.elem, b.elem)
+        return False
+
     # Arrows: contravariant domain, covariant codomain, arrow kind strengthening
     if isinstance(a, ArrowType) and isinstance(b, ArrowType):
         kind_ok = (a.kind == b.kind) or (b.kind in _ARROW_SUPERS.get(a.kind, ()))
@@ -813,6 +886,10 @@ def meet(a: WType, b: WType) -> WType:
         return a
     if is_subtype(b, a):
         return b
+
+    # Adhesive pullback: Intersection(Float64, Real/Rational) == FiniteFloat64
+    if (a is FLOAT64 and b in (RATIONAL, REAL)) or (b is FLOAT64 and a in (RATIONAL, REAL)):
+        return FINITE_FLOAT64
 
     # Distributive law over UnionType
     if isinstance(a, UnionType):
@@ -1169,7 +1246,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, IntervalValueType, DistValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True

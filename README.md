@@ -12,6 +12,7 @@
   - Whenever $\mathbf{Mod}(S)$ is *contractible* (`Unique%(StructureIso(s1, s2))`), `NewType` packages it as a small `Type` whose implementations (`ConsList`, `ArrayList`, `RopeList`) can be swapped freely via pragmas, compiler specialization, or adaptive runtime migration, with `🕱`-discharged fast overrides.
 - **`Class`es with hidden floating size (`mugen`):** `Type` is a `Class` (blocking Russell's paradox without universe-number clutter). Under the hood, a `mugen` displacement solver lets `Class` float smoothly so higher category theory (`Category`, `CAT`, functor categories) never hits a 2-level NBG wall.
 - **Bidirectional embeddings & time-ordered `Action`s:** Embeddings (`<=>>`) run forward and backward; `+` (commutative combine) and `~` (fallback) replace `if`/`case`; impure `Action`s (`~>>`) and mutable `Assignable`s live outside the pure topos ordered by `TimeOrder`.
+- **Honest Approximate Numbers (`Float64`, `Interval`, `Dist`/`RV`):** Machine floats (`Float64`), outward-rounded `Interval`s, and marginal probability distributions (`Dist`) do *not* falsely claim exact associative `+`/`×`. Instead, `FiniteFloat64 isa Rational` (pullback of `Float64` and `Real`), repeating non-associative `+'` and `×'` pass all flat operands at once (enabling single-rounding Shewchuk summation while preserving explicit nested rounding `(a +' b) +' c`), and correlated uncertainty is modeled cleanly via Markov-category random variables `RV(Ω, T) = Ω =>> T` with `Dist.pushforward` vs explicit independent `Dist.convolveAdd`.
 
 ## Repository Layout
 
@@ -49,6 +50,7 @@ wlib/
     nat.wh                Dedekind's 4-axiom `NatSpec`, arithmetic via `isEqual`, `Nat64`/`Fin`
     list.wh               Rigid `List(X)` spec, derived ops, covariant `isa` lift
     temporal.wh           TLA+ temporal specification structures & proof combinators
+    approx.wh             Approximate number specs (`ApproxListOp`, `ApproxArith`, `ProbSpace`)
 examples/
   topos_and_classes.w     Small Topos (`Complex`, `⊤`/`⊥`, `Nat//[42]`) vs `Class`, `TypeCat`, `CAT`
   complex_impls.w         `Complex` both as small rigid `Structure` and Cartesian/Polar `NewType`
@@ -58,6 +60,7 @@ examples/
   rational_and_set.w      Quotient vs reduced `Rational`; `FinSet(X)` order-independence
   nat_monoid_clean.w      Monoid proof for `(Nat, addNat, zero)` against `wlib/spec/nat.wh`
   tla_counter_and_mutex.w Executable TLA+ Bounded Counter & Peterson's 2-process Mutex (`--check-tla`)
+  approx_numbers.w        `Float64` repeating `+'`/`×'`, outward-rounded `Interval`, `Dist` & `RV`
 tests/
   test_pipeline.py        Parser, lexer, and evaluator tests
   test_topos_sizes.py     Topos/Class size stratification, `natUniqueIso.w`, and paradox rejection tests

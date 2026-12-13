@@ -899,6 +899,48 @@ class FieldAccessProp(Propagator):
                 self.done = True
                 return
 
+        # 8. TypeConstructorType properties (e.g. `Dist.uniform`, `Dist.dirac`, `Dist.pushforward`),
+        # including when intersected with its kind signature (`Dist : Type <=>> Type`)
+        tc_t: Optional[T.TypeConstructorType] = None
+        if isinstance(t, T.TypeConstructorType):
+            tc_t = t
+        elif isinstance(t, T.IntersectionType):
+            for m in t.members:
+                if isinstance(m, T.TypeConstructorType):
+                    tc_t = m
+                    break
+        if tc_t is not None:
+            prop_val = eng.lookup_type_property(tc_t, self.atom_name)
+            if prop_val is None:
+                prop_val = eng.lookup_type_property(T.SymbolicType(tc_t.name), self.atom_name)
+            if prop_val is not None:
+                eng.narrow(self.out, prop_val, self.scope, f"ctorprop:{self.atom_name}")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no property '{self.atom_name}' on type constructor {tc_t.name}")
+            return
+
+        # 9. IntervalValueType fields (`iv.lo`, `iv.hi`, `iv.width`, `iv.mid`)
+        if isinstance(t, T.IntervalValueType):
+            if self.atom_name == ".lo":
+                eng.narrow(self.out, T.make_float64_singleton(t.lo), self.scope, "interval.lo")
+                self.done = True
+                return
+            if self.atom_name == ".hi":
+                eng.narrow(self.out, T.make_float64_singleton(t.hi), self.scope, "interval.hi")
+                self.done = True
+                return
+            if self.atom_name == ".width":
+                eng.narrow(self.out, T.make_float64_singleton(t.hi - t.lo), self.scope, "interval.width")
+                self.done = True
+                return
+            if self.atom_name == ".mid":
+                eng.narrow(self.out, T.make_float64_singleton(0.5 * (t.lo + t.hi)), self.scope, "interval.mid")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
 
 # ---------------------------------------------------------------------------
 # Combine (`+`) and Fallback (`~`) Speculative Propagator

@@ -1,0 +1,50 @@
+%/include ../wombat.wh
+# wlib/spec/approx.wh -- Approximate Numbers: Floating Point, Validated Intervals,
+#                        and Probability Distributions / Random Variables (Markov Categories)
+#
+# Wombat4 refuses to let non-associative or correlation-dependent approximate
+# quantities masquerade as exact Monoids under `+` or `×`:
+#   1. Machine Floats (`Float64`, `FiniteFloat64`):
+#        - `FiniteFloat64 isa Rational` (exact dyadic embedding) and `isa Float64`.
+#        - Uses repeating non-associative `+'` and `×'` (`List(T) =>> T`) so flat
+#          sums/products pass all operands at once (Shewchuk single-rounding `fsum`),
+#          and binary `-'` / `/'`.
+#   2. Validated Outward-Rounded Enclosures (`Interval`):
+#        - Closed intervals `[lo, hi]` with directed rounding (`lo` toward -∞, `hi`
+#          toward +∞) so exact sums/products are provably enclosed.
+#   3. Probabilistic Approximate Numbers (`Dist`, `RV`):
+#        - Bare marginal `Dist(T)` rejects naive `+` (marginals omit correlation!),
+#          exposing `Dist.dirac`, `Dist.uniform`, `Dist.categorical`, `Dist.expectation`,
+#          `Dist.variance`, explicit independent `Dist.convolveAdd`, and `Dist.pushforward`.
+#        - Correlated quantities live as Random Variables `RV(Ω, T) = (Ω =>> T)` over
+#          a shared sample space `(Ω, μ : Dist(Ω))`, where exact pointwise algebra holds
+#          (`x - x = 0`, `x + x = 2x`) and correlations are preserved automatically!
+
+%^package wombat.spec.approx
+
+# --- Algebraic interface for non-associative n-ary approximate operations ---
+`ApproxListOp = < :
+  $base = `T : Type;
+  `op : List(T) =>> T;
+>;
+
+`ApproxArith = < :
+  $base = `T : Type;
+  `approxSum : List(T) =>> T;
+  `approxProd : List(T) =>> T;
+  `approxSub : T * T =>> T;
+  `approxDiv : T * T =>> T;
+>;
+
+# --- Probability Space `(Ω, μ : Dist(Ω))` (Markov Category context) ---
+`ProbSpace = < :
+  $base = `Omega : Type;
+  `measure : Dist(Omega);
+>;
+
+# Convenience aliases
+`roundToFloat64 = Float64.fromReal;
+`toExactRational = FiniteFloat64.toRational;
+`interval = Interval.of;
+
+%^export ApproxListOp, ApproxArith, ProbSpace, roundToFloat64, toExactRational, interval

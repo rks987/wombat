@@ -68,6 +68,10 @@ OP_SUB = '{(75)["-"](76)}'
 OP_MUL = '{(80)["×"](80)}'
 OP_DIV = '{(80)["/"](81)}'
 OP_POW = '{(85)["^"](84)}'
+OP_APPROX_ADD = '{(75)["+\'" repeating1 prepend](75)}'
+OP_APPROX_MUL = '{(80)["×\'" repeating1 prepend](80)}'
+OP_APPROX_SUB = '{(75)["-\'"](76)}'
+OP_APPROX_DIV = '{(80)["/\'"](81)}'
 OP_PIPE = '{(30)["|"](29)}'
 OP_FALLBACK = '{(74)["~" ](74)}'
 OP_FALLBACK_ALT = '{(74)["~"](74)}'
@@ -102,6 +106,8 @@ INFIX_DISPLAY: Dict[str, str] = {
     OP_MUL: "×",
     OP_DIV: "/",
     OP_POW: "^",
+    OP_APPROX_SUB: "-'",
+    OP_APPROX_DIV: "/'",
     OP_PIPE: "|",
     OP_FALLBACK: "~",
     OP_FALLBACK_ALT: "~",
@@ -273,6 +279,11 @@ def format_parenthesized(node: A.AstNode, max_depth: int = 8) -> str:
             p = node.param()
             ms = p.members if isinstance(p, A.AstTuple) else (p,)
             return "(" + " * ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
+        if op in (OP_APPROX_ADD, OP_APPROX_MUL):
+            p = node.param()
+            ms = p.members if isinstance(p, A.AstTuple) else (p,)
+            sym = "+'" if op == OP_APPROX_ADD else "×'"
+            return "(" + f" {sym} ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
         if op == OP_SPECIFY_TYPE:
             p = node.param()
             if isinstance(p, A.AstTuple) and len(p.members) == 2:
