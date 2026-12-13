@@ -108,6 +108,22 @@ def update_operator_only_pattern(
 def lexer(fileName: str, _top: bool = True) -> Generator[Token, None, None]:
     abs_file = os.path.abspath(fileName)
     _included_files.add(abs_file)
+    with open(fileName, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+    yield from _lex_lines(lines, fileName, _top=_top)
+
+
+def lexer_text(text: str, fileName: str, _top: bool = True) -> Generator[Token, None, None]:
+    """Lex an in-memory Wombat4 buffer without touching disk (for LSP & linters)."""
+    abs_file = os.path.abspath(fileName)
+    _included_files.add(abs_file)
+    lines = text.splitlines(keepends=True)
+    if not lines:
+        lines = [""]
+    yield from _lex_lines(lines, fileName, _top=_top)
+
+
+def _lex_lines(lines: Iterable[str], fileName: str, _top: bool = True) -> Generator[Token, None, None]:
     lineNum = 0
     if _top:
         yield Token(
@@ -116,8 +132,7 @@ def lexer(fileName: str, _top: bool = True) -> Generator[Token, None, None]:
             whiteB4=False,
             location=(fileName, 0, 0),
         )
-    with open(fileName, "r", encoding="utf-8") as f:
-        for line in f:
+    for line in lines:
             whiteB4 = True  # at a new line
             lineNum += 1
             indentM = white.match(line)

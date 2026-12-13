@@ -308,6 +308,15 @@ def getExpr(
         )
         ast = opFunL(opInfo.astFun, tuple(pAsts))
         _attach_level(ast, tok)
+        if opInfo.astFun is None and tok.tT.text == "(":
+            ast.explicit_parens = True
+        else:
+            ast.op_token = tok
+            ast.op_info = opInfo
+            if tok.tT.text == " ":
+                ast.call_kind = "space"
+            elif tok.tT.text == "":
+                ast.call_kind = "tight"
 
     if start_pos is not None:
         ast.start_line = start_pos[0]
@@ -315,8 +324,11 @@ def getExpr(
         ast.filename = get_real_path(start_pos[2])
         if isinstance(toks, TrackingIterator) and toks.last_tok is not None:
             ast.end_line = toks.last_tok.location[1]
+            prefix_len = 2 if toks.last_tok.tT.tType == 'NewFreeIdentifier' else (
+                1 if toks.last_tok.tT.tType == 'NewIdentifier' else 0
+            )
             extra_len = len(toks.last_tok.level_annot) if toks.last_tok.level_annot else 0
-            ast.end_col = toks.last_tok.location[2] + len(toks.last_tok.tT.text) + extra_len
+            ast.end_col = toks.last_tok.location[2] + prefix_len + len(toks.last_tok.tT.text) + extra_len
 
     tok, toks = getNextNonComment(toks)
     if tok is None or posSubop(tok.tT, opCtx):
@@ -560,6 +572,28 @@ def parse_file(file_path: str) -> A.AstClosure:
     reset_compiler_state()
     toks = TrackingIterator(L.lexer(file_path))
     return compiler(toks)
+
+
+def parse_file_with_tokens(file_path: str) -> Tuple[A.AstClosure, List[L.Token]]:
+    reset_compiler_state()
+    toks = TrackingIterator(L.lexer(file_path))
+    ast = compiler(toks)
+    return ast, toks.history
+
+
+def parse_text(text: str, file_path: str) -> A.AstClosure:
+    """Parse an in-memory Wombat4 buffer (resolving relative includes against `file_path`)."""
+    reset_compiler_state()
+    toks = TrackingIterator(L.lexer_text(text, file_path))
+    return compiler(toks)
+
+
+def parse_text_with_tokens(text: str, file_path: str) -> Tuple[A.AstClosure, List[L.Token]]:
+    """Parse an in-memory Wombat4 buffer and also return the full lexed token history."""
+    reset_compiler_state()
+    toks = TrackingIterator(L.lexer_text(text, file_path))
+    ast = compiler(toks)
+    return ast, toks.history
 
 
 if __name__ == "__main__":

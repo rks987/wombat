@@ -3,8 +3,19 @@ import re
 
 T = TypeVar('T')
 
+class WombatSyntaxError(Exception):
+    """Structured lexer/parser error with exact file, 1-based line, and 0-based column."""
+
+    def __init__(self, message: str, filename: str, line: int, col: int) -> None:
+        self.raw_message = message
+        self.filename = filename
+        self.line = line
+        self.col = col
+        super().__init__(f"{message} in {filename}({line}/{col})")
+
+
 def die(s: str, fn: str, lineNum: int, pos: int) -> None:
-    raise Exception(s + " in " + fn + "(" + str(lineNum) + "/" + str(pos) + ")")
+    raise WombatSyntaxError(s, fn, lineNum, pos)
 
 def unquote(s: Optional[str]) -> Optional[str]: # remove leading/trailing " and convert \\ to \ and \" to "
     if s is None:

@@ -21,6 +21,7 @@ import compiler
 import wuniverse as WUniv
 import wproof as WProof
 import wtla as WTla
+import wlint as WLint
 import wtype as T
 import wops as O
 
@@ -86,6 +87,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Run the Mini-TLC finite-state TLA+ model checker on Spec Implies%% properties",
     )
     parser.add_argument(
+        "--lint",
+        action="store_true",
+        help="Run the precedence, bracketing, and layout linter (W001..W006)",
+    )
+    parser.add_argument(
         "--trace",
         action="store_true",
         help="Print actor/propagator cell-narrowing trace messages",
@@ -113,6 +119,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
 
     ast = compiler.parse_file(args.file)
+
+    if args.lint:
+        with open(args.file, "r", encoding="utf-8") as f:
+            src_text = f.read()
+        diags = WLint.lint_ast(ast, args.file, src_text)
+        if not diags:
+            print(f"[lint] OK (0 precedence/bracketing warnings)")
+        else:
+            for d in diags:
+                print(f"[lint] {d.display()}")
 
     if args.check_sizes:
         try:

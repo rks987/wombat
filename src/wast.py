@@ -22,6 +22,10 @@ class AstNode:
     end_line: Optional[int]
     end_col: Optional[int]
     level_annot: Optional[Any]
+    explicit_parens: bool
+    call_kind: Optional[str]  # 'tight' (200), 'space' (100), or None (explicit operator)
+    op_token: Optional[Any]
+    op_info: Optional[Any]
 
     def __init__(self, parent: Optional['AstNode'] = None, closure: Optional['AstScope'] = None) -> None:
         self.parent = parent
@@ -34,6 +38,10 @@ class AstNode:
         self.end_line = None
         self.end_col = None
         self.level_annot = None
+        self.explicit_parens = False
+        self.call_kind = None
+        self.op_token = None
+        self.op_info = None
 
     def _lvl(self) -> str:
         if self.level_annot is None:
