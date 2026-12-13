@@ -28,15 +28,23 @@ src/
   wast.py                 AST definitions
   compiler.py             Operator-precedence parser & MCT directives
   wuniverse.py            mugen size-stratification solver (Type / Class / paradox detection)
+  wtype.py                Adhesive `isa` type lattice (Union/Intersection, subsets, Assignable)
+  wengine.py              Outer-inwards actor/propagator engine, TimeOrder store & rollback
+  wops.py                 Bidirectional arithmetic, comparisons, NewType/Assignable ops
+  wproof.py               Mitchell-Bénabou `Prop` & TLA+ formal proof checker
+  wimpl.py                Multi-implementation registry, fastOverride/fastConvert & adaptive migration
+  wtla.py                 Executable TLA+ trace monitor & Mini-TLC finite-state model checker
+  wombat.py               CLI (`--check-sizes`, `--check-proofs`, `--check-tla`, `--call`, `--rev`)
   wbuiltin.py             Bootstrap builtins & minimal evaluator
   utility.py              Error reporting & helpers
 wlib/
   wombat.wh               Core lexical rules & AST operators (wombat.core)
-  builtin.wh              Topos builtins (`Type`, `Prop`, `⊤`, `⊥`, `Class`, `Unique%`, `NewTypeData`)
+  builtin.wh              Topos builtins (`Type`, `Prop`, `⊤`, `⊥`, `Class`, `Assignable`, TLA+ ops)
   spec/
     rigidity.wh           `SmallCategory`, locally small `Category`, `initialUniqueIso`
     nat.wh                Dedekind's 4-axiom `NatSpec`, arithmetic via `isEqual`, `Nat64`/`Fin`
     list.wh               Rigid `List(X)` spec, derived ops, covariant `isa` lift
+    temporal.wh           TLA+ temporal specification structures & proof combinators
 examples/
   topos_and_classes.w     Small Topos (`Complex`, `⊤`/`⊥`, `Nat//[42]`) vs `Class`, `TypeCat`, `CAT`
   complex_impls.w         `Complex` both as small rigid `Structure` and Cartesian/Polar `NewType`
@@ -45,6 +53,7 @@ examples/
   vect_rigidity.w         Baez Stuff/Structure/Property: coordinate-free `Vect` vs rigid `CoordVect`
   rational_and_set.w      Quotient vs reduced `Rational`; `FinSet(X)` order-independence
   nat_monoid_clean.w      Monoid proof for `(Nat, addNat, zero)` against `wlib/spec/nat.wh`
+  tla_counter_and_mutex.w Executable TLA+ Bounded Counter & Peterson's 2-process Mutex (`--check-tla`)
 tests/
   test_pipeline.py        Parser, lexer, and evaluator tests
   test_topos_sizes.py     Topos/Class size stratification, `natUniqueIso.w`, and paradox rejection tests
@@ -57,6 +66,9 @@ tests/
 ```bash
 # Run the full test suite
 python3 -m unittest discover -s tests -v
+
+# Run TLA+ model checking on Bounded Counter & Peterson's Mutex
+python3 src/wombat.py --check-sizes --check-tla examples/tla_counter_and_mutex.w
 
 # Build the specification PDF (requires Typst)
 typst compile docs/techSpec.typ docs/techSpec.pdf

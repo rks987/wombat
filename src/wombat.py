@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compiler
 import wuniverse as WUniv
 import wproof as WProof
+import wtla as WTla
 import wtype as T
 import wops as O
 
@@ -80,6 +81,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Like --check-proofs, but also fail if any $TBS proof holes remain",
     )
     parser.add_argument(
+        "--check-tla",
+        action="store_true",
+        help="Run the Mini-TLC finite-state TLA+ model checker on Spec Implies%% properties",
+    )
+    parser.add_argument(
         "--trace",
         action="store_true",
         help="Print actor/propagator cell-narrowing trace messages",
@@ -129,6 +135,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.strict_proofs and prep.holes:
             for h in prep.holes:
                 print(f"[proofs] HOLE in {h.theorem} ({h.location}): {h.expected}", file=sys.stderr)
+            return 1
+
+    if args.check_tla:
+        trep = WTla.check_tla_ast(ast)
+        for err in trep.errors:
+            print(f"[tla] ERROR: {err}", file=sys.stderr)
+        for res in trep.results:
+            tag = "OK" if res.ok else "FAIL"
+            print(f"[tla] {tag} {res.property_name} ({res.kind}): {res.message}")
+            if not res.ok:
+                for idx, st in enumerate(res.counterexample_stem):
+                    print(f"        stem[{idx}]: {st.display()}", file=sys.stderr)
+                for idx, st in enumerate(res.counterexample_cycle):
+                    print(f"        cycle[{idx}]: {st.display()}", file=sys.stderr)
+        if not trep.ok:
             return 1
 
     run = O.compile_and_run_ast(ast, trace=args.trace)
