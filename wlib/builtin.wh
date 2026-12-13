@@ -141,6 +141,33 @@
 `toForAll% = $builtin.toForAll%;
 `toExists% = $builtin.toExists%;
 
+# --- Temporal Logic of Actions (TLA+ inside small Prop = Ω over TimeOrder) ---
+`Behavior(``S:Type) = TimeOrder =>> S;
+`StateProp(``S:Type) = S =>> Prop;
+`StepProp(``S:Type) = (S * S) =>> Prop;
+`TempProp(``S:Type) = Behavior(S) =>> Prop;
+
+`Always% = $builtin.Always%;
+`Eventually% = $builtin.Eventually%;
+`EventuallyAlways% = $builtin.EventuallyAlways%;
+`AlwaysEventually% = $builtin.AlwaysEventually%;
+`LeadsTo% = $builtin.LeadsTo%;
+`StepStutter = $builtin.StepStutter;
+`StepStrict = $builtin.StepStrict;
+`Enabled% = $builtin.Enabled%;
+`WF% = $builtin.WF%;
+`SF% = $builtin.SF%;
+
+`{["□%"](95)} = $builtin.Always%;
+`{["◇%"](95)} = $builtin.Eventually%;
+`{["◇□%"](95)} = $builtin.EventuallyAlways%;
+`{["□◇%"](95)} = $builtin.AlwaysEventually%;
+`{(51)["↝%"](50)} = $builtin.LeadsTo%;
+`{(53)["Until%"](52)} = $builtin.Until%;
+`{(53)["WeakUntil%"](52)} = $builtin.WeakUntil%;
+`{["["] () ["]_"](95)} = $builtin.StepStutter;
+`{["⟨"] () ["⟩_"](95)} = $builtin.StepStrict;
+
 # @ extracts the unique value of a singleton type (or fails); @⊤ succeeds, @⊥ fails.
 `{["@"](95)} = $builtin.At : Type``T => T;
 

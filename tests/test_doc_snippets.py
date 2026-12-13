@@ -67,9 +67,7 @@ class TestTechSpecSnippets(unittest.TestCase):
         wombat_wh = os.path.abspath(os.path.join(ROOT, "wlib", "wombat.wh"))
         for idx, (ln, code) in enumerate(blocks, 1):
             # Block #1 is the syntax schematic `{ InputType arrow OutputType : body }`.
-            # Chunk 5a/5b TLA+ & Assignable preview block will be enabled once its
-            # operators (`new`, `+:=`, `□%`, `◇□%`) are added to wlib/builtin.wh.
-            if "InputType arrow OutputType" in code or "`CounterSpec :" in code:
+            if "InputType arrow OutputType" in code:
                 continue
             with self.subTest(block=idx, line=ln):
                 with tempfile.NamedTemporaryFile("w", suffix=".w", delete=False, encoding="utf-8") as tf:
@@ -125,10 +123,20 @@ class TestTechSpecSnippets(unittest.TestCase):
         self.assertEqual(i_val.get_field("re"), T.make_number_singleton(0))
         self.assertEqual(i_val.get_field("im"), T.make_number_singleton(1))
 
+    def test_run_tla_counter_snippet_verbatim(self) -> None:
+        blocks = extract_techspec_blocks()
+        tla_blocks = [code for _, code in blocks if "`CounterSpec :" in code]
+        self.assertEqual(len(tla_blocks), 1)
+        r = _run_snippet(tla_blocks[0])
+        self.assertFalse(r.failed, r.scope.fail_reason)
+        _, out, failed, _ = O.invoke_proc(r, "runCounter", in_type=T.UNIT)
+        self.assertFalse(failed)
+        self.assertEqual(out, T.make_number_singleton(1))
+
     def test_run_remaining_techspec_snippets(self) -> None:
         blocks = extract_techspec_blocks()
         for idx, (ln, code) in enumerate(blocks, 1):
-            if "InputType arrow OutputType" in code or "`CounterSpec :" in code:
+            if "InputType arrow OutputType" in code:
                 continue
             # Snippets illustrating builtin.wh's own Magma / NewTypeData re-declare
             # already-bound nominal StructureTypes; wrap in a fresh local closure scope.

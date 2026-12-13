@@ -283,6 +283,95 @@ class PExistsUnique(PFormula):
 
 
 @dataclass(frozen=True)
+class PAlways(PFormula):
+    """TLA+ `□% P` / `Always%(P)`."""
+    inner: PFormula
+
+    def display(self) -> str:
+        return f"□%({self.inner.display()})"
+
+
+@dataclass(frozen=True)
+class PEventually(PFormula):
+    """TLA+ `◇% P` / `Eventually%(P)`."""
+    inner: PFormula
+
+    def display(self) -> str:
+        return f"◇%({self.inner.display()})"
+
+
+@dataclass(frozen=True)
+class PEventuallyAlways(PFormula):
+    """TLA+ `◇□% P` / `EventuallyAlways%(P)`."""
+    inner: PFormula
+
+    def display(self) -> str:
+        return f"◇□%({self.inner.display()})"
+
+
+@dataclass(frozen=True)
+class PAlwaysEventually(PFormula):
+    """TLA+ `□◇% P` / `AlwaysEventually%(P)`."""
+    inner: PFormula
+
+    def display(self) -> str:
+        return f"□◇%({self.inner.display()})"
+
+
+@dataclass(frozen=True)
+class PLeadsTo(PFormula):
+    """TLA+ `P ↝% Q` / `LeadsTo%(P, Q)`."""
+    left: PFormula
+    right: PFormula
+
+    def display(self) -> str:
+        return f"({self.left.display()} ↝% {self.right.display()})"
+
+
+@dataclass(frozen=True)
+class PUntil(PFormula):
+    """TLA+ `P Until% Q` / `P WeakUntil% Q`."""
+    left: PFormula
+    right: PFormula
+    weak: bool = False
+
+    def display(self) -> str:
+        op = "WeakUntil%" if self.weak else "Until%"
+        return f"({self.left.display()} {op} {self.right.display()})"
+
+
+@dataclass(frozen=True)
+class PStepStutter(PFormula):
+    """TLA+ stuttering step `[A]_v` (`A Or% (v' =% v)`)."""
+    action: PTerm
+    vars: PTerm
+
+    def display(self) -> str:
+        return f"[{self.action.display()}]_{self.vars.display()}"
+
+
+@dataclass(frozen=True)
+class PStepStrict(PFormula):
+    """TLA+ non-stuttering step `⟨A⟩_v` (`A And% (v' ≠% v)`)."""
+    action: PTerm
+    vars: PTerm
+
+    def display(self) -> str:
+        return f"⟨{self.action.display()}⟩_{self.vars.display()}"
+
+
+@dataclass(frozen=True)
+class PFairness(PFormula):
+    """TLA+ fairness `WF%(v, A)` / `SF%(v, A)`."""
+    kind: str  # "WF%" or "SF%"
+    vars: PTerm
+    action: PTerm
+
+    def display(self) -> str:
+        return f"{self.kind}({self.vars.display()}, {self.action.display()})"
+
+
+@dataclass(frozen=True)
 class PAtomProp(PFormula):
     term: PTerm
 
@@ -320,6 +409,32 @@ OP_CMP_PROP = '{(60)["<%"|"<=%"|">%"|">=%"|"=%"|"≠%" repeating1 prepend](60)}'
 OP_TOP = '{["⊤"]}'
 OP_BOTTOM = '{["⊥"]}'
 OP_PIPE = '{(30)["|"](29)}'
+OP_ALWAYS = '{["□%"](95)}'
+OP_EVENTUALLY = '{["◇%"](95)}'
+OP_EVENTUALLY_ALWAYS = '{["◇□%"](95)}'
+OP_ALWAYS_EVENTUALLY = '{["□◇%"](95)}'
+OP_LEADS_TO = '{(51)["↝%"](50)}'
+OP_UNTIL = '{(53)["Until%"](52)}'
+OP_WEAK_UNTIL = '{(53)["WeakUntil%"](52)}'
+OP_STEP_STUTTER = '{["["] () ["]_"](95)}'
+OP_STEP_STRICT = '{["⟨"] () ["⟩_"](95)}'
+
+TLA_PROOF_COMBINATORS: Set[str] = {
+    "tlaInv1",
+    "tlaAlwaysElim",
+    "tlaAlwaysIdemp",
+    "tlaAlwaysMono",
+    "tlaAlwaysAnd",
+    "tlaEventuallyIntro",
+    "tlaAlwaysToEventually",
+    "tlaAlwaysToEventuallyAlways",
+    "tlaEventuallyAlwaysToAlwaysEventually",
+    "tlaAlwaysEventuallyToEventually",
+    "tlaLeadsToFromImplies",
+    "tlaLeadsToTrans",
+    "tlaLeadsToDisj",
+    "tlaStutterRefine",
+}
 
 ARROW_OP_MAP: Dict[str, str] = {
     '{(70)["=>"](69)}': "=>",
@@ -432,6 +547,12 @@ def _free_vars_formula(f: PFormula) -> Set[str]:
         for _, bt in f.binders:
             out |= _free_vars_term(bt)
         return out
+    if isinstance(f, (PAlways, PEventually, PEventuallyAlways, PAlwaysEventually)):
+        return _free_vars_formula(f.inner)
+    if isinstance(f, (PLeadsTo, PUntil)):
+        return _free_vars_formula(f.left) | _free_vars_formula(f.right)
+    if isinstance(f, (PStepStutter, PStepStrict, PFairness)):
+        return _free_vars_term(f.action) | _free_vars_term(f.vars)
     if isinstance(f, PAtomProp):
         return _free_vars_term(f.term)
     return set()
@@ -478,6 +599,18 @@ def subst_formula(f: PFormula, env: Dict[str, PTerm]) -> PFormula:
                 new_binders.append((n, nbt))
         body = subst_formula(f.body, rename_sub) if rename_sub else f.body
         return type(f)(tuple(new_binders), subst_formula(body, inner))
+    if isinstance(f, (PAlways, PEventually, PEventuallyAlways, PAlwaysEventually)):
+        return type(f)(subst_formula(f.inner, env))
+    if isinstance(f, PLeadsTo):
+        return PLeadsTo(subst_formula(f.left, env), subst_formula(f.right, env))
+    if isinstance(f, PUntil):
+        return PUntil(subst_formula(f.left, env), subst_formula(f.right, env), weak=f.weak)
+    if isinstance(f, PStepStutter):
+        return PStepStutter(subst_term(f.action, env), subst_term(f.vars, env))
+    if isinstance(f, PStepStrict):
+        return PStepStrict(subst_term(f.action, env), subst_term(f.vars, env))
+    if isinstance(f, PFairness):
+        return PFairness(f.kind, subst_term(f.vars, env), subst_term(f.action, env))
     if isinstance(f, PAtomProp):
         return PAtomProp(subst_term(f.term, env))
     return f
@@ -528,6 +661,7 @@ class ProofContext:
     def __init__(self, parent: Optional[ProofContext] = None) -> None:
         self.parent = parent
         self.term_defs: Dict[str, PTerm] = {}          # Transparent term aliases (`zero = Nat.zero`, `P = { ... }`)
+        self.formula_defs: Dict[str, PFormula] = {}    # Transparent formula aliases (`Spec = Init And% □%[Next]_v`)
         self.var_types: Dict[str, PTerm] = {}          # Value types (`x : Nat`, `ns1 : NatSpec`)
         self.hyps: Dict[str, PFormula] = {}            # Proof hypotheses (`ih : P(k)`, `addZeroLeft : ∀%...`)
         self.struct_schemas: Dict[str, StructSchema] = {}
@@ -543,6 +677,14 @@ class ProofContext:
         while cur is not None:
             if name in cur.term_defs:
                 return cur.term_defs[name]
+            cur = cur.parent
+        return None
+
+    def lookup_formula_def(self, name: str) -> Optional[PFormula]:
+        cur: Optional[ProofContext] = self
+        while cur is not None:
+            if name in cur.formula_defs:
+                return cur.formula_defs[name]
             cur = cur.parent
         return None
 
@@ -711,9 +853,59 @@ def normalize_formula(f: PFormula, ctx: ProofContext, depth: int = 0) -> PFormul
             sub_ctx.term_defs[n] = PVar(n)
         return type(f)(tuple(norm_binders), normalize_formula(f.body, sub_ctx, depth + 1))
 
+    if isinstance(f, (PAlways, PEventually, PEventuallyAlways, PAlwaysEventually)):
+        return type(f)(normalize_formula(f.inner, ctx, depth + 1))
+
+    if isinstance(f, PLeadsTo):
+        return PLeadsTo(normalize_formula(f.left, ctx, depth + 1), normalize_formula(f.right, ctx, depth + 1))
+
+    if isinstance(f, PUntil):
+        return PUntil(
+            normalize_formula(f.left, ctx, depth + 1),
+            normalize_formula(f.right, ctx, depth + 1),
+            weak=f.weak,
+        )
+
+    if isinstance(f, PStepStutter):
+        return PStepStutter(normalize_term(f.action, ctx), normalize_term(f.vars, ctx))
+
+    if isinstance(f, PStepStrict):
+        return PStepStrict(normalize_term(f.action, ctx), normalize_term(f.vars, ctx))
+
+    if isinstance(f, PFairness):
+        return PFairness(f.kind, normalize_term(f.vars, ctx), normalize_term(f.action, ctx))
+
     if isinstance(f, PAtomProp):
         t = f.term
         if isinstance(t, PApp):
+            # Unfold StepStutter(A, v)(s, s') -> A(s, s') Or% (v(s') =% v(s))
+            if isinstance(t.fn, PApp) and isinstance(t.fn.fn, PVar) and t.fn.fn.name in ("StepStutter", OP_STEP_STUTTER):
+                st_args = t.fn.arg.items if isinstance(t.fn.arg, PTuple) else (t.fn.arg,)
+                pair = t.arg.items if isinstance(t.arg, PTuple) else (t.arg,)
+                if len(st_args) == 2 and len(pair) == 2:
+                    act_t = normalize_term(st_args[0], ctx)
+                    var_t = normalize_term(st_args[1], ctx)
+                    s_t = normalize_term(pair[0], ctx)
+                    sp_t = normalize_term(pair[1], ctx)
+                    unfolded = POr(
+                        apply_pred_beta(act_t, PTuple((s_t, sp_t))),
+                        PEq(apply_term_beta(var_t, sp_t), apply_term_beta(var_t, s_t)),
+                    )
+                    return normalize_formula(unfolded, ctx, depth + 1)
+            # Unfold StepStrict(A, v)(s, s') -> A(s, s') And% Not%(v(s') =% v(s))
+            if isinstance(t.fn, PApp) and isinstance(t.fn.fn, PVar) and t.fn.fn.name in ("StepStrict", OP_STEP_STRICT):
+                st_args = t.fn.arg.items if isinstance(t.fn.arg, PTuple) else (t.fn.arg,)
+                pair = t.arg.items if isinstance(t.arg, PTuple) else (t.arg,)
+                if len(st_args) == 2 and len(pair) == 2:
+                    act_t = normalize_term(st_args[0], ctx)
+                    var_t = normalize_term(st_args[1], ctx)
+                    s_t = normalize_term(pair[0], ctx)
+                    sp_t = normalize_term(pair[1], ctx)
+                    unfolded = PAnd(
+                        apply_pred_beta(act_t, PTuple((s_t, sp_t))),
+                        PNot(PEq(apply_term_beta(var_t, sp_t), apply_term_beta(var_t, s_t))),
+                    )
+                    return normalize_formula(unfolded, ctx, depth + 1)
             fn = normalize_term(t.fn, ctx)
             arg = normalize_term(t.arg, ctx)
             # Beta-unfold known predicate `P(x)` -> body[x]
@@ -722,6 +914,10 @@ def normalize_formula(f: PFormula, ctx: ProofContext, depth: int = 0) -> PFormul
                 if unfolded != f:
                     return normalize_formula(unfolded, ctx, depth + 1)
             return PAtomProp(PApp(fn, arg))
+        if isinstance(t, PVar):
+            fd = ctx.lookup_formula_def(t.name)
+            if fd is not None:
+                return normalize_formula(fd, ctx, depth + 1)
         nt = normalize_term(t, ctx)
         if nt == PVar("$Top") or nt == PVar("⊤"):
             return PTop()
@@ -819,6 +1015,27 @@ def formulas_alpha_equiv(a: PFormula, b: PFormula, ctx: ProofContext, rename: Op
         return formulas_alpha_equiv(na.ant, nb.ant, ctx, rm) and formulas_alpha_equiv(na.cons, nb.cons, ctx, rm)
     if isinstance(na, PIff) and isinstance(nb, PIff):
         return formulas_alpha_equiv(na.left, nb.left, ctx, rm) and formulas_alpha_equiv(na.right, nb.right, ctx, rm)
+    if type(na) is type(nb) and isinstance(na, (PAlways, PEventually, PEventuallyAlways, PAlwaysEventually)):
+        assert isinstance(nb, (PAlways, PEventually, PEventuallyAlways, PAlwaysEventually))
+        return formulas_alpha_equiv(na.inner, nb.inner, ctx, rm)
+    if isinstance(na, PLeadsTo) and isinstance(nb, PLeadsTo):
+        return formulas_alpha_equiv(na.left, nb.left, ctx, rm) and formulas_alpha_equiv(na.right, nb.right, ctx, rm)
+    if isinstance(na, PUntil) and isinstance(nb, PUntil):
+        return (
+            na.weak == nb.weak
+            and formulas_alpha_equiv(na.left, nb.left, ctx, rm)
+            and formulas_alpha_equiv(na.right, nb.right, ctx, rm)
+        )
+    if isinstance(na, PStepStutter) and isinstance(nb, PStepStutter):
+        return terms_alpha_equiv(na.action, nb.action, ctx, rm) and terms_alpha_equiv(na.vars, nb.vars, ctx, rm)
+    if isinstance(na, PStepStrict) and isinstance(nb, PStepStrict):
+        return terms_alpha_equiv(na.action, nb.action, ctx, rm) and terms_alpha_equiv(na.vars, nb.vars, ctx, rm)
+    if isinstance(na, PFairness) and isinstance(nb, PFairness):
+        return (
+            na.kind == nb.kind
+            and terms_alpha_equiv(na.vars, nb.vars, ctx, rm)
+            and terms_alpha_equiv(na.action, nb.action, ctx, rm)
+        )
     if isinstance(na, PAtomProp) and isinstance(nb, PAtomProp):
         return terms_alpha_equiv(na.term, nb.term, ctx, rm)
 
@@ -1079,6 +1296,39 @@ class ProofChecker:
                     return PExistsUnique(binders, body_f)
             if op == "Not%":
                 return PNot(self.ast_to_formula(node.param(), ctx))
+            # --- TLA+ Temporal Operators ---
+            if op in (OP_ALWAYS, "Always%"):
+                return PAlways(self.ast_to_formula(node.param(), ctx))
+            if op in (OP_EVENTUALLY, "Eventually%"):
+                return PEventually(self.ast_to_formula(node.param(), ctx))
+            if op in (OP_EVENTUALLY_ALWAYS, "EventuallyAlways%"):
+                return PEventuallyAlways(self.ast_to_formula(node.param(), ctx))
+            if op in (OP_ALWAYS_EVENTUALLY, "AlwaysEventually%"):
+                return PAlwaysEventually(self.ast_to_formula(node.param(), ctx))
+            if op in (OP_LEADS_TO, "LeadsTo%"):
+                args = _flatten_tuple_ast(node.param())
+                if len(args) == 2:
+                    return PLeadsTo(self.ast_to_formula(args[0], ctx), self.ast_to_formula(args[1], ctx))
+            if op in (OP_UNTIL, "Until%"):
+                args = _flatten_tuple_ast(node.param())
+                if len(args) == 2:
+                    return PUntil(self.ast_to_formula(args[0], ctx), self.ast_to_formula(args[1], ctx), weak=False)
+            if op in (OP_WEAK_UNTIL, "WeakUntil%"):
+                args = _flatten_tuple_ast(node.param())
+                if len(args) == 2:
+                    return PUntil(self.ast_to_formula(args[0], ctx), self.ast_to_formula(args[1], ctx), weak=True)
+            if op in (OP_STEP_STUTTER, "StepStutter"):
+                args = _flatten_tuple_ast(node.param())
+                if len(args) == 2:
+                    return PStepStutter(self.ast_to_term(args[0], ctx), self.ast_to_term(args[1], ctx))
+            if op in (OP_STEP_STRICT, "StepStrict"):
+                args = _flatten_tuple_ast(node.param())
+                if len(args) == 2:
+                    return PStepStrict(self.ast_to_term(args[0], ctx), self.ast_to_term(args[1], ctx))
+            if op in ("WF%", "SF%"):
+                args = _flatten_tuple_ast(node.param())
+                if len(args) == 2:
+                    return PFairness(op, self.ast_to_term(args[0], ctx), self.ast_to_term(args[1], ctx))
             if op == "Unique%":
                 # `Unique%(T)` == `∃!%{ T`_ =>> Prop : ⊤ }`
                 target_t = self.ast_to_term(node.param(), ctx)
@@ -1099,9 +1349,47 @@ class ProofChecker:
     def _looks_like_prop_type(self, type_node: A.AstNode, ctx: ProofContext) -> bool:
         """True if `type_node` denotes a `Prop` (i.e. a theorem/lemma statement to be proved)."""
         if isinstance(type_node, A.AstIdentifier):
-            return type_node.identifier in ("$Top", "$Bottom", OP_TOP, OP_BOTTOM, "⊤", "⊥")
+            if type_node.identifier in ("$Top", "$Bottom", OP_TOP, OP_BOTTOM, "⊤", "⊥"):
+                return True
+            if ctx.lookup_formula_def(type_node.identifier) is not None:
+                return True
+            vt = ctx.lookup_var_type(type_node.identifier)
+            if vt == PVar("Prop"):
+                return True
+            return False
         op = _op_id(type_node)
-        if op in (OP_FORALL, OP_EXISTS, OP_EXISTS_UNIQUE, OP_CMP_PROP, OP_AND_PROP, OP_OR_PROP, OP_IMPLIES, OP_IFF, "Not%", "Unique%"):
+        if op in (
+            OP_FORALL,
+            OP_EXISTS,
+            OP_EXISTS_UNIQUE,
+            OP_CMP_PROP,
+            OP_AND_PROP,
+            OP_OR_PROP,
+            OP_IMPLIES,
+            OP_IFF,
+            "Not%",
+            "Unique%",
+            OP_ALWAYS,
+            "Always%",
+            OP_EVENTUALLY,
+            "Eventually%",
+            OP_EVENTUALLY_ALWAYS,
+            "EventuallyAlways%",
+            OP_ALWAYS_EVENTUALLY,
+            "AlwaysEventually%",
+            OP_LEADS_TO,
+            "LeadsTo%",
+            OP_UNTIL,
+            "Until%",
+            OP_WEAK_UNTIL,
+            "WeakUntil%",
+            OP_STEP_STUTTER,
+            "StepStutter",
+            OP_STEP_STRICT,
+            "StepStrict",
+            "WF%",
+            "SF%",
+        ):
             return True
         if isinstance(type_node, A.AstCall):
             if isinstance(type_node.funct(), A.AstCall) and _op_id(type_node.funct()) in ("Neq%", "Eq%"):
@@ -1182,8 +1470,8 @@ class ProofChecker:
             ids = lhs_ids.members if isinstance(lhs_ids, A.AstTuple) else (lhs_ids,)
             if len(ids) == 1 and isinstance(ids[0], A.AstNewIdentifier):
                 name = ids[0].identifier
-                # If annotated with a `Prop` -> VERIFY THE PROOF!
-                if self._looks_like_prop_type(type_node, ctx):
+                # If annotated with a `Prop` (or RHS is a proof term like `tlaAlwaysElim(bp)`) -> VERIFY THE PROOF!
+                if self._looks_like_prop_type(type_node, ctx) or self._is_proof_term_expr(st.rhs, ctx):
                     expected = self.ast_to_formula(type_node, ctx)
                     prev_thm, prev_holes = self._current_theorem, self._current_theorem_holes
                     if is_top:
@@ -1208,8 +1496,13 @@ class ProofChecker:
                     return expected
 
                 # If annotated with a Structure type (e.g. `NatAddMonoid : Monoid = @< Monoid : ... >`)
+                # or a TLA+ temporal specification type (`Spec : TempProp(S) = Init And% □%[Next]_v`)
                 type_term = self.ast_to_term(type_node, ctx)
                 ctx.var_types[name] = type_term
+                if _op_id(type_node) == "TempProp":
+                    ctx.formula_defs[name] = self.ast_to_formula(st.rhs, ctx)
+                    ctx.term_defs[name] = self.ast_to_term(st.rhs, ctx)
+                    return None
                 rhs_term = self.ast_to_term(st.rhs, ctx)
                 ctx.term_defs[name] = rhs_term
                 if _is_op(st.rhs, OP_AT) and isinstance(st.rhs, A.AstCall) and isinstance(st.rhs.param(), A.AstStructureType):
@@ -1235,7 +1528,11 @@ class ProofChecker:
                 return None
             # Theorem/proof closure `{ NatSpec`ns1 * NatSpec`ns2 =>> GoalPropOrStruct : body }`
             if isinstance(st.rhs, A.AstClosure) and st.rhs.codomain is not None and not self._is_prop_codomain(st.rhs.codomain):
-                if self._looks_like_prop_type(st.rhs.codomain, ctx) or self._returns_struct_schema(st.rhs.codomain, ctx):
+                if (
+                    self._looks_like_prop_type(st.rhs.codomain, ctx)
+                    or self._returns_struct_schema(st.rhs.codomain, ctx)
+                    or self._domain_has_prop_binder(st.rhs.domain, ctx)
+                ):
                     self._check_proof_closure(name, st.rhs, ctx, is_top=is_top)
                     return None
             # Proof expression binding (`step = toForAll% ...`, `ind = Nat.induct.at(P).given(...)`, `onlyIso = ...`)
@@ -1484,18 +1781,40 @@ class ProofChecker:
                         self.check_proof(args[1], expected_w, ctx)
                         ctx.term_defs[name] = val_t
 
+    def _domain_has_prop_binder(self, dom: Optional[A.AstNode], ctx: ProofContext) -> bool:
+        if dom is None:
+            return False
+        parts = _flatten_tuple_ast(dom.param()) if (_is_op(dom, OP_PRODUCT) and isinstance(dom, A.AstCall)) else [dom]
+        for p in parts:
+            if isinstance(p, A.AstCall) and isinstance(p.param(), (A.AstNewIdentifier, A.AstNewFreeIdentifier, A.AstUnderscoreId)):
+                if self._looks_like_prop_type(p.funct(), ctx):
+                    return True
+        return False
+
     def _check_proof_closure(self, name: str, cl: A.AstClosure, ctx: ProofContext, is_top: bool) -> None:
         """Verify a theorem/lemma written as a closure `{ params =>> Goal : body }`."""
         binders = self._extract_binders(cl.domain, ctx)
         sub_ctx = ctx.child()
-        for bn, bt in binders:
+        dom_parts = (
+            _flatten_tuple_ast(cl.domain.param())
+            if (cl.domain is not None and _is_op(cl.domain, OP_PRODUCT) and isinstance(cl.domain, A.AstCall))
+            else ([cl.domain] if cl.domain is not None else [])
+        )
+        for idx, (bn, bt) in enumerate(binders):
             sub_ctx.var_types[bn] = bt
             sub_ctx.term_defs[bn] = PVar(bn)
             self._bind_struct_var_fields(bn, bt, sub_ctx)
+            # If the parameter's domain AST is a `Prop` (e.g. `(□% `P)`bp` or `(`A ↝% `B)`ab`),
+            # record it directly as a proof hypothesis in `sub_ctx`!
+            if idx < len(dom_parts):
+                dp = dom_parts[idx]
+                if isinstance(dp, A.AstCall) and isinstance(dp.param(), (A.AstNewIdentifier, A.AstNewFreeIdentifier)):
+                    if self._looks_like_prop_type(dp.funct(), sub_ctx):
+                        sub_ctx.record_hyp(bn, self.ast_to_formula(dp.funct(), sub_ctx))
 
         assert cl.codomain is not None
         # Register signature in outer ctx BEFORE checking body
-        if self._looks_like_prop_type(cl.codomain, sub_ctx):
+        if self._looks_like_prop_type(cl.codomain, sub_ctx) or self._domain_has_prop_binder(cl.domain, sub_ctx):
             goal_f = self.ast_to_formula(cl.codomain, sub_ctx)
             full_prop = PForall(tuple(binders), goal_f) if binders else goal_f
             ctx.record_hyp(name, full_prop)
@@ -1518,9 +1837,11 @@ class ProofChecker:
                 if is_top:
                     self._current_theorem, self._current_theorem_holes = prev_thm, prev_holes
         else:
-            # Returns a Structure with Prop fields (e.g. `buildNatHom : NatSpec * NatSpec =>> NatHomType(ns1, ns2)`)
+            # Returns a Structure (with or without Prop fields, e.g. `buildNatHom` or refinement map `ref`)
             cod_t = self.ast_to_term(cl.codomain, sub_ctx)
             ctx.var_types[f"__ret__{name}"] = PLam(tuple(b[0] for b in binders), cod_t)
+            # Also store transparent term definition so pure structure maps (like `ref(s).val`) beta-reduce!
+            ctx.term_defs[name] = self.ast_to_term(cl, ctx)
             prev_thm, prev_holes = self._current_theorem, self._current_theorem_holes
             if is_top:
                 self._current_theorem = name
@@ -1552,7 +1873,7 @@ class ProofChecker:
 
     def _is_proof_term_expr(self, node: A.AstNode, ctx: ProofContext) -> bool:
         op = _op_id(node)
-        if op in ("toForAll%", "toImplies%", "toExists%", "toOr", OP_AND_PROOF, "contradict"):
+        if op in ("toForAll%", "toImplies%", "toExists%", "toOr", OP_AND_PROOF, "contradict") or op in TLA_PROOF_COMBINATORS:
             return True
         if isinstance(node, A.AstCall):
             fn = node.funct()
@@ -1799,6 +2120,10 @@ class ProofChecker:
             cons = self.infer_proof(cl.expr, sub_ctx)
             return PImplies(ant, cons)
 
+        # --- TLA+ Temporal Logic Proof Rules (`tlaInv1`, `tlaLeadsToTrans`, etc.) ---
+        if isinstance(node, A.AstCall) and _op_id(node) in TLA_PROOF_COMBINATORS:
+            return self._infer_tla_proof(_op_id(node) or "", node, ctx)
+
         # --- Method calls on proof terms ---
 
         # `p.at(t1, t2, ...)` (∀% elimination)
@@ -1938,6 +2263,359 @@ class ProofChecker:
                         return subst_formula(nh.body, sub)
 
         raise ProofError(f"Cannot infer proposition proved by: {node}", node)
+
+    # --- TLA+ Temporal Logic Proof Rules (Lamport INV1, S4/LTL, LeadsTo, Stutter Refinement) ---
+
+    def _extract_state_pred(self, f: PFormula, var_name: str) -> PTerm:
+        """From a formula `P(s)` (or arbitrary body over `s`), return predicate term `P` (or `\\s => body`)."""
+        if isinstance(f, PAtomProp) and isinstance(f.term, PApp) and f.term.arg == PVar(var_name):
+            return f.term.fn
+        return PLam((var_name,), f)
+
+    def _extract_stutter_step(
+        self,
+        f: PFormula,
+        s1_term: PTerm,
+        s2_term: PTerm,
+        ctx: ProofContext,
+    ) -> Optional[Tuple[PTerm, PTerm]]:
+        """Extract `(Next_pred, vars_term)` from a stuttering step formula evaluated at `(s1_term, s2_term)`.
+
+        Accepts BOTH:
+          1. Compact form: `StepStutter(Next, v)(s1, s2)` or `([Next]_v)(s1, s2)`
+          2. Unfolded form: `Next(s1, s2) Or% (v(s2) =% v(s1))` (or `v(s1) =% v(s2)` or `s2 =% s1`)
+        Returns None if the step formula does NOT include stuttering invariance!
+        """
+        # Form 1: compact StepStutter(Next, v)(s1, s2)
+        if isinstance(f, PAtomProp) and isinstance(f.term, PApp):
+            t = f.term
+            if isinstance(t.fn, PApp) and isinstance(t.fn.fn, PVar) and t.fn.fn.name in ("StepStutter", OP_STEP_STUTTER):
+                st_args = t.fn.arg.items if isinstance(t.fn.arg, PTuple) else (t.fn.arg,)
+                pair = t.arg.items if isinstance(t.arg, PTuple) else (t.arg,)
+                if len(st_args) == 2 and len(pair) == 2:
+                    if terms_alpha_equiv(normalize_term(pair[0], ctx), normalize_term(s1_term, ctx), ctx) and terms_alpha_equiv(
+                        normalize_term(pair[1], ctx), normalize_term(s2_term, ctx), ctx
+                    ):
+                        return st_args[0], st_args[1]
+        # Form 2: explicit unfolded `Next(s1, s2) Or% (v(s2) =% v(s1))`
+        if isinstance(f, POr) and isinstance(f.right, PEq):
+            act_f, eq_f = f.left, f.right
+            # Extract Next from act_f
+            next_t: Optional[PTerm] = None
+            if isinstance(act_f, PAtomProp) and isinstance(act_f.term, PApp):
+                pair = act_f.term.arg.items if isinstance(act_f.term.arg, PTuple) else (act_f.term.arg,)
+                if len(pair) == 2 and terms_alpha_equiv(
+                    normalize_term(pair[0], ctx), normalize_term(s1_term, ctx), ctx
+                ) and terms_alpha_equiv(normalize_term(pair[1], ctx), normalize_term(s2_term, ctx), ctx):
+                    next_t = act_f.term.fn
+            if next_t is None and isinstance(s1_term, PVar) and isinstance(s2_term, PVar):
+                next_t = PLam((s1_term.name, s2_term.name), act_f)
+            if next_t is None:
+                return None
+            # Extract vars from `v(s2) =% v(s1)` or `v(s1) =% v(s2)` or `s2 =% s1`
+            ns1 = normalize_term(s1_term, ctx)
+            ns2 = normalize_term(s2_term, ctx)
+            el = eq_f.lhs
+            er = eq_f.rhs
+            if isinstance(el, PApp) and isinstance(er, PApp):
+                nel_arg = normalize_term(el.arg, ctx)
+                ner_arg = normalize_term(er.arg, ctx)
+                if terms_alpha_equiv(normalize_term(el.fn, ctx), normalize_term(er.fn, ctx), ctx) and (
+                    (terms_alpha_equiv(nel_arg, ns2, ctx) and terms_alpha_equiv(ner_arg, ns1, ctx))
+                    or (terms_alpha_equiv(nel_arg, ns1, ctx) and terms_alpha_equiv(ner_arg, ns2, ctx))
+                ):
+                    return next_t, el.fn
+            if (terms_alpha_equiv(normalize_term(el, ctx), ns2, ctx) and terms_alpha_equiv(normalize_term(er, ctx), ns1, ctx)) or (
+                terms_alpha_equiv(normalize_term(el, ctx), ns1, ctx) and terms_alpha_equiv(normalize_term(er, ctx), ns2, ctx)
+            ):
+                return next_t, PLam(("s$id",), PVar("s$id"))
+        return None
+
+    def _infer_tla_proof(self, op: str, node: A.AstCall, ctx: ProofContext) -> PFormula:
+        args = _flatten_tuple_ast(node.param())
+
+        # --- Lamport Inductive Invariance Rule INV1 ---
+        if op == "tlaInv1":
+            if len(args) != 2:
+                raise ProofError("tlaInv1 requires 2 arguments (base, step)", node)
+            base_raw = self.infer_proof(args[0], ctx)
+            step_raw = self.infer_proof(args[1], ctx)
+            if not isinstance(base_raw, PForall):
+                base_raw = normalize_formula(base_raw, ctx)
+            if not isinstance(step_raw, PForall):
+                step_raw = normalize_formula(step_raw, ctx)
+            if not isinstance(base_raw, PForall) or len(base_raw.binders) != 1 or not isinstance(base_raw.body, PImplies):
+                raise ProofError(
+                    f"tlaInv1 base premise must have shape ∀s:S, Init(s) Implies% Inv(s); got {base_raw.display()}",
+                    node,
+                )
+            if (
+                not isinstance(step_raw, PForall)
+                or len(step_raw.binders) != 2
+                or not isinstance(step_raw.body, PImplies)
+                or not isinstance(step_raw.body.ant, PAnd)
+            ):
+                raise ProofError(
+                    f"tlaInv1 step premise must have shape ∀(s, s'):S*S, (Inv(s) And% [Next]_v(s, s')) Implies% Inv(s'); got {step_raw.display()}",
+                    node,
+                )
+            s_name, s_type = base_raw.binders[0]
+            s1_name, s1_type = step_raw.binders[0]
+            s2_name, s2_type = step_raw.binders[1]
+            ns_type = normalize_term(s_type, ctx)
+            if not (
+                terms_alpha_equiv(normalize_term(s1_type, ctx), ns_type, ctx)
+                and terms_alpha_equiv(normalize_term(s2_type, ctx), ns_type, ctx)
+            ):
+                raise ProofError(
+                    f"tlaInv1 state type mismatch: base uses {s_type.display()}, step uses {s1_type.display()} * {s2_type.display()}",
+                    node,
+                )
+            init_pred = self._extract_state_pred(base_raw.body.ant, s_name)
+            inv_pred = self._extract_state_pred(base_raw.body.cons, s_name)
+
+            # Verify step pre-state Inv(s1) and post-state Inv(s2) match base's Inv!
+            step_ctx = ctx.child()
+            step_ctx.var_types[s1_name] = s1_type
+            step_ctx.var_types[s2_name] = s2_type
+            step_ctx.term_defs[s1_name] = PVar(s1_name)
+            step_ctx.term_defs[s2_name] = PVar(s2_name)
+
+            expected_inv_pre = apply_pred_beta(inv_pred, PVar(s1_name))
+            expected_inv_post = apply_pred_beta(inv_pred, PVar(s2_name))
+            actual_inv_pre = step_raw.body.ant.left
+            actual_inv_post = step_raw.body.cons
+            if not formulas_alpha_equiv(actual_inv_pre, expected_inv_pre, step_ctx):
+                raise ProofError(
+                    f"tlaInv1 pre-state invariant mismatch:\n"
+                    f"  from base: {expected_inv_pre.display()}\n"
+                    f"  in step:   {actual_inv_pre.display()}",
+                    node,
+                )
+            if not formulas_alpha_equiv(actual_inv_post, expected_inv_post, step_ctx):
+                raise ProofError(
+                    f"tlaInv1 post-state invariant mismatch:\n"
+                    f"  expected: {expected_inv_post.display()}\n"
+                    f"  in step:  {actual_inv_post.display()}",
+                    node,
+                )
+            # Verify step includes stuttering `[Next]_v`!
+            stut = self._extract_stutter_step(step_raw.body.ant.right, PVar(s1_name), PVar(s2_name), step_ctx)
+            if stut is None:
+                raise ProofError(
+                    f"tlaInv1 step premise must guard with a stuttering step [Next]_v(s, s') "
+                    f"(or Next(s, s') Or% (v(s') =% v(s))); got {step_raw.body.ant.right.display()}",
+                    node,
+                )
+            next_pred, vars_term = stut
+            spec_f = PAnd(PAtomProp(init_pred), PAlways(PStepStutter(next_pred, vars_term)))
+            return PImplies(spec_f, PAlways(PAtomProp(inv_pred)))
+
+        # --- Stuttering-Invariant Refinement Mapping ---
+        if op == "tlaStutterRefine":
+            if len(args) != 3:
+                raise ProofError("tlaStutterRefine requires 3 arguments (refMap, initRef, stepRef)", node)
+            ref_t = self.ast_to_term(args[0], ctx)
+            init_r = self.infer_proof(args[1], ctx)
+            step_r = self.infer_proof(args[2], ctx)
+            if not isinstance(init_r, PForall):
+                init_r = normalize_formula(init_r, ctx)
+            if not isinstance(step_r, PForall):
+                step_r = normalize_formula(step_r, ctx)
+            if not isinstance(init_r, PForall) or len(init_r.binders) != 1 or not isinstance(init_r.body, PImplies):
+                raise ProofError(
+                    f"tlaStutterRefine initRef must have shape ∀s:ImplS, ImplInit(s) Implies% AbsInit(ref(s)); got {init_r.display()}",
+                    node,
+                )
+            if not isinstance(step_r, PForall) or len(step_r.binders) != 2 or not isinstance(step_r.body, PImplies):
+                raise ProofError(
+                    f"tlaStutterRefine stepRef must have shape ∀(s, s'):ImplS*ImplS, [ImplNext]_vi(s, s') Implies% [AbsNext]_va(ref(s), ref(s')); got {step_r.display()}",
+                    node,
+                )
+            s_name, s_type = init_r.binders[0]
+            s1_name, s1_type = step_r.binders[0]
+            s2_name, s2_type = step_r.binders[1]
+            sub_ctx = ctx.child()
+            sub_ctx.term_defs[s_name] = PVar(s_name)
+            sub_ctx.term_defs[s1_name] = PVar(s1_name)
+            sub_ctx.term_defs[s2_name] = PVar(s2_name)
+
+            impl_init = self._extract_state_pred(init_r.body.ant, s_name)
+            # Check init_r.body.cons is `AbsInit(ref(s))`
+            ref_s = normalize_term(apply_term_beta(normalize_term(ref_t, sub_ctx), PVar(s_name)), sub_ctx)
+            cons_f = init_r.body.cons
+            if not (
+                isinstance(cons_f, PAtomProp)
+                and isinstance(cons_f.term, PApp)
+                and terms_alpha_equiv(normalize_term(cons_f.term.arg, sub_ctx), ref_s, sub_ctx)
+            ):
+                raise ProofError(
+                    f"tlaStutterRefine initRef conclusion must apply AbsInit to {ref_s.display()}; got {cons_f.display()}",
+                    node,
+                )
+            abs_init = cons_f.term.fn
+
+            impl_stut = self._extract_stutter_step(step_r.body.ant, PVar(s1_name), PVar(s2_name), sub_ctx)
+            if impl_stut is None:
+                raise ProofError(
+                    f"tlaStutterRefine stepRef antecedent must be [ImplNext]_vi(s, s'); got {step_r.body.ant.display()}",
+                    node,
+                )
+            ref_s1 = apply_term_beta(normalize_term(ref_t, sub_ctx), PVar(s1_name))
+            ref_s2 = apply_term_beta(normalize_term(ref_t, sub_ctx), PVar(s2_name))
+            abs_stut = self._extract_stutter_step(step_r.body.cons, ref_s1, ref_s2, sub_ctx)
+            if abs_stut is None:
+                raise ProofError(
+                    f"tlaStutterRefine stepRef conclusion must be [AbsNext]_va(ref(s), ref(s')); got {step_r.body.cons.display()}",
+                    node,
+                )
+            impl_spec = PAnd(PAtomProp(impl_init), PAlways(PStepStutter(impl_stut[0], impl_stut[1])))
+            abs_spec = PAnd(PAtomProp(abs_init), PAlways(PStepStutter(abs_stut[0], abs_stut[1])))
+            return PImplies(impl_spec, abs_spec)
+
+        # --- Modal S4 / LTL rules ---
+        if op == "tlaAlwaysElim":
+            if len(args) != 1:
+                raise ProofError("tlaAlwaysElim requires 1 argument", node)
+            p = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            if not isinstance(p, PAlways):
+                raise ProofError(f"tlaAlwaysElim requires □% P, got {p.display()}", node)
+            return p.inner
+
+        if op == "tlaAlwaysIdemp":
+            if len(args) != 1:
+                raise ProofError("tlaAlwaysIdemp requires 1 argument", node)
+            p = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            if not isinstance(p, PAlways):
+                raise ProofError(f"tlaAlwaysIdemp requires □% P, got {p.display()}", node)
+            return PAlways(p)
+
+        if op == "tlaAlwaysAnd":
+            if len(args) != 2:
+                raise ProofError("tlaAlwaysAnd requires 2 arguments (□% P, □% Q)", node)
+            p1 = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            p2 = normalize_formula(self.infer_proof(args[1], ctx), ctx)
+            if not isinstance(p1, PAlways) or not isinstance(p2, PAlways):
+                raise ProofError(f"tlaAlwaysAnd requires two □% formulas, got {p1.display()} and {p2.display()}", node)
+            return PAlways(PAnd(p1.inner, p2.inner))
+
+        if op == "tlaAlwaysMono":
+            if len(args) != 2:
+                raise ProofError("tlaAlwaysMono requires 2 arguments (imp, □% P)", node)
+            imp_raw = self.infer_proof(args[0], ctx)
+            box_p = normalize_formula(self.infer_proof(args[1], ctx), ctx)
+            if not isinstance(box_p, PAlways):
+                raise ProofError(f"tlaAlwaysMono second argument must be □% P, got {box_p.display()}", node)
+            # Form 1: `□%(P Implies% Q)`
+            imp_norm = normalize_formula(imp_raw, ctx)
+            if isinstance(imp_norm, PAlways) and isinstance(imp_norm.inner, PImplies):
+                if not formulas_alpha_equiv(imp_norm.inner.ant, box_p.inner, ctx):
+                    raise ProofError(
+                        f"tlaAlwaysMono premise mismatch: {imp_norm.inner.ant.display()} vs {box_p.inner.display()}",
+                        node,
+                    )
+                return PAlways(imp_norm.inner.cons)
+            # Form 2: State-level `∀s:S, P(s) Implies% Q(s)`
+            if isinstance(imp_raw, PForall) and len(imp_raw.binders) == 1 and isinstance(imp_raw.body, PImplies):
+                sn = imp_raw.binders[0][0]
+                p_pred = self._extract_state_pred(imp_raw.body.ant, sn)
+                q_pred = self._extract_state_pred(imp_raw.body.cons, sn)
+                if not formulas_alpha_equiv(PAtomProp(p_pred), box_p.inner, ctx):
+                    raise ProofError(
+                        f"tlaAlwaysMono state premise mismatch: {p_pred.display()} vs {box_p.inner.display()}",
+                        node,
+                    )
+                return PAlways(PAtomProp(q_pred))
+            raise ProofError(
+                f"tlaAlwaysMono first argument must be □%(P Implies% Q) or ∀s, P(s) Implies% Q(s); got {imp_norm.display()}",
+                node,
+            )
+
+        if op == "tlaEventuallyIntro":
+            if len(args) != 1:
+                raise ProofError("tlaEventuallyIntro requires 1 argument", node)
+            return PEventually(self.infer_proof(args[0], ctx))
+
+        if op == "tlaAlwaysToEventually":
+            if len(args) != 1:
+                raise ProofError("tlaAlwaysToEventually requires 1 argument", node)
+            p = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            if not isinstance(p, PAlways):
+                raise ProofError(f"tlaAlwaysToEventually requires □% P, got {p.display()}", node)
+            return PEventually(p.inner)
+
+        if op == "tlaAlwaysToEventuallyAlways":
+            if len(args) != 1:
+                raise ProofError("tlaAlwaysToEventuallyAlways requires 1 argument", node)
+            p = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            if not isinstance(p, PAlways):
+                raise ProofError(f"tlaAlwaysToEventuallyAlways requires □% P, got {p.display()}", node)
+            return PEventuallyAlways(p.inner)
+
+        if op == "tlaEventuallyAlwaysToAlwaysEventually":
+            if len(args) != 1:
+                raise ProofError("tlaEventuallyAlwaysToAlwaysEventually requires 1 argument", node)
+            p = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            if not isinstance(p, PEventuallyAlways):
+                raise ProofError(f"tlaEventuallyAlwaysToAlwaysEventually requires ◇□% P, got {p.display()}", node)
+            return PAlwaysEventually(p.inner)
+
+        if op == "tlaAlwaysEventuallyToEventually":
+            if len(args) != 1:
+                raise ProofError("tlaAlwaysEventuallyToEventually requires 1 argument", node)
+            p = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            if not isinstance(p, PAlwaysEventually):
+                raise ProofError(f"tlaAlwaysEventuallyToEventually requires □◇% P, got {p.display()}", node)
+            return PEventually(p.inner)
+
+        # --- Progress / LeadsTo (↝%) rules ---
+        if op == "tlaLeadsToFromImplies":
+            if len(args) != 1:
+                raise ProofError("tlaLeadsToFromImplies requires 1 argument", node)
+            raw_p = self.infer_proof(args[0], ctx)
+            norm_p = normalize_formula(raw_p, ctx)
+            if isinstance(norm_p, PAlways) and isinstance(norm_p.inner, PImplies):
+                return PLeadsTo(norm_p.inner.ant, norm_p.inner.cons)
+            if isinstance(raw_p, PForall) and len(raw_p.binders) == 1 and isinstance(raw_p.body, PImplies):
+                sn = raw_p.binders[0][0]
+                return PLeadsTo(
+                    PAtomProp(self._extract_state_pred(raw_p.body.ant, sn)),
+                    PAtomProp(self._extract_state_pred(raw_p.body.cons, sn)),
+                )
+            raise ProofError(
+                f"tlaLeadsToFromImplies requires □%(P Implies% Q) or ∀s, P(s) Implies% Q(s); got {norm_p.display()}",
+                node,
+            )
+
+        if op == "tlaLeadsToTrans":
+            if len(args) != 2:
+                raise ProofError("tlaLeadsToTrans requires 2 arguments (P ↝% Q, Q ↝% R)", node)
+            pq = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            qr = normalize_formula(self.infer_proof(args[1], ctx), ctx)
+            if not isinstance(pq, PLeadsTo) or not isinstance(qr, PLeadsTo):
+                raise ProofError(f"tlaLeadsToTrans requires two ↝% formulas, got {pq.display()} and {qr.display()}", node)
+            if not formulas_alpha_equiv(pq.right, qr.left, ctx):
+                raise ProofError(
+                    f"tlaLeadsToTrans middle formula mismatch: {pq.right.display()} vs {qr.left.display()}",
+                    node,
+                )
+            return PLeadsTo(pq.left, qr.right)
+
+        if op == "tlaLeadsToDisj":
+            if len(args) != 2:
+                raise ProofError("tlaLeadsToDisj requires 2 arguments (P ↝% R, Q ↝% R)", node)
+            pr = normalize_formula(self.infer_proof(args[0], ctx), ctx)
+            qr = normalize_formula(self.infer_proof(args[1], ctx), ctx)
+            if not isinstance(pr, PLeadsTo) or not isinstance(qr, PLeadsTo):
+                raise ProofError(f"tlaLeadsToDisj requires two ↝% formulas, got {pr.display()} and {qr.display()}", node)
+            if not formulas_alpha_equiv(pr.right, qr.right, ctx):
+                raise ProofError(
+                    f"tlaLeadsToDisj target mismatch: {pr.right.display()} vs {qr.right.display()}",
+                    node,
+                )
+            return PLeadsTo(POr(pr.left, qr.left), pr.right)
+
+        raise ProofError(f"Unknown TLA+ proof combinator: {op}", node)
 
     def _check_struct_extensional_eq(self, lhs: PTerm, rhs: PTerm, ctx: ProofContext) -> bool:
         """Verify `@(s1 =% s2)` for two values of the same Structure type when all

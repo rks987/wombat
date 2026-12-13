@@ -1,0 +1,57 @@
+%/include ../wombat.wh
+# wlib/spec/temporal.wh -- TLA+ Temporal Logic Specification & Proof Library
+#
+# Embeds Leslie Lamport's Temporal Logic of Actions (TLA+) directly inside
+# Wombat4's small topos E (Type & Prop = Ω) over TimeOrder:
+#   - Behaviors:     Behavior(S)  = TimeOrder =>> S
+#   - State preds:   StateProp(S) = S =>> Prop
+#   - Step preds:    StepProp(S)  = (S * S) =>> Prop
+#   - Temporal prop: TempProp(S)  = Behavior(S) =>> Prop
+#
+# All temporal operators (□%, ◇%, ◇□%, □◇%, ↝%, Until%, WeakUntil%, [A]_v,
+# ⟨A⟩_v, Enabled%, WF%, SF%) stay strictly in small Prop (size 0).
+
+%^package wombat.spec.temporal
+
+# --- Structured TLA+ System Specification ---
+`TlaSpec(``S:Type, ``V:Type) = < :
+  `Init : StateProp(S);
+  `Next : StepProp(S);
+  `vars : S =>> V;
+>;
+
+# --- Canonical TLA+ Proof Combinators (verified strictly in src/wproof.py) ---
+# Safety / Inductive Invariance (Lamport's Rule INV1):
+#   Given:
+#     base : ∀%{ S`s =>> Prop : Init(s) Implies% Inv(s) }
+#     step : ∀%{ S`s * S`s' =>> Prop : (Inv(s) And% [Next]_v(s, s')) Implies% Inv(s') }
+#   Proves:
+#     (Init And% □%[Next]_v) Implies% □% Inv
+`tlaInv1 = $builtin.tlaInv1;
+
+# Modal S4 / LTL rules for □% (Always%) and ◇% (Eventually%):
+`tlaAlwaysElim = $builtin.tlaAlwaysElim;                             # □% P  ⊢  P
+`tlaAlwaysIdemp = $builtin.tlaAlwaysIdemp;                           # □% P  ⊢  □%(□% P)
+`tlaAlwaysMono = $builtin.tlaAlwaysMono;                             # □%(P Implies% Q), □% P  ⊢  □% Q
+`tlaAlwaysAnd = $builtin.tlaAlwaysAnd;                               # □% P, □% Q  ⊢  □%(P And% Q)
+`tlaEventuallyIntro = $builtin.tlaEventuallyIntro;                   # P     ⊢  ◇% P
+`tlaAlwaysToEventually = $builtin.tlaAlwaysToEventually;             # □% P  ⊢  ◇% P
+`tlaAlwaysToEventuallyAlways = $builtin.tlaAlwaysToEventuallyAlways; # □% P  ⊢  ◇□% P
+`tlaEventuallyAlwaysToAlwaysEventually = $builtin.tlaEventuallyAlwaysToAlwaysEventually; # ◇□% P ⊢ □◇% P
+`tlaAlwaysEventuallyToEventually = $builtin.tlaAlwaysEventuallyToEventually;             # □◇% P ⊢ ◇% P
+
+# Progress / Leads-To (↝%) rules:
+`tlaLeadsToFromImplies = $builtin.tlaLeadsToFromImplies;             # □%(P Implies% Q)  ⊢  P ↝% Q
+`tlaLeadsToTrans = $builtin.tlaLeadsToTrans;                         # P ↝% Q, Q ↝% R    ⊢  P ↝% R
+`tlaLeadsToDisj = $builtin.tlaLeadsToDisj;                           # P ↝% R, Q ↝% R    ⊢  (P Or% Q) ↝% R
+
+# Stuttering-Invariant Refinement Mapping (stateful counterpart of rigid NewType):
+#   Given ref : ImplS =>> AbsS,
+#     initRef : ∀%{ ImplS`s =>> Prop : ImplInit(s) Implies% AbsInit(ref s) }
+#     stepRef : ∀%{ ImplS`s * ImplS`s' =>> Prop :
+#                 [ImplNext]_vi(s, s') Implies% [AbsNext]_va(ref s, ref s') }
+#   Proves:
+#     (ImplInit And% □%[ImplNext]_vi) Implies% (AbsInit And% □%[AbsNext]_va)
+`tlaStutterRefine = $builtin.tlaStutterRefine;
+
+%^export all

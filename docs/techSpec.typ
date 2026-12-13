@@ -364,15 +364,17 @@ A canonical TLA+ specification takes the form `Spec = Init And% □%[Next]_v And
     ((s.n =% 10) And% (s'.n =% s.n) And% (s'.done =% Bool.true))
   };
 
+`CounterVars = { CounterState`s =>> Nat * Bool : (s.n, s.done) };
+
 `CounterSpec : TempProp(CounterState) =
-  CounterInit And% □%[CounterStep]_(n, done) And% WF%((n, done), CounterStep);
+  CounterInit And% □%[CounterStep]_CounterVars And% WF%(CounterVars, CounterStep);
 
 # Safety (always n <= 10) and Liveness (eventually always done = true):
 `CounterSafe% = CounterSpec Implies% □%{ CounterState`s =>> Prop : s.n <=% 10 };
 `CounterLive% = CounterSpec Implies% ◇□%{ CounterState`s =>> Prop : s.done =% Bool.true };
 
 # Imperative realization using Assignable(Nat) and implicit dereferencing:
-`runCounter = { :
+`runCounter = { Unit ~>> Nat :
   `c = new Nat 0;
   c +:= 1;          # atomic read-modify-write action
   c                 # Assignable(Nat) convertsTo Nat (reads current value)
