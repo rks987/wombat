@@ -77,6 +77,12 @@ def doMCTcmd(cmd: str, tok: L.Token) -> A.AstNode:
             op.doOperatorCmd(ast_name, mo.group(2))
         else:
             U.die("invalid operator decl: " + cmd, *tok.location)
+    elif cmd.startswith('overrideOperator '):
+        raw_tokens = re.findall(r'"(?:[^\\"]|\\.)*"', cmd[17:])
+        if not raw_tokens:
+            U.die("invalid overrideOperator decl (expected quoted suboperator tokens): " + cmd, *tok.location)
+        toks_to_clear = [U.unquote(t) for t in raw_tokens]
+        op.removeOperatorsByTokens(toks_to_clear)
     elif cmd.startswith('import '):
         # Module interface (.wi) resolution is deferred to the separate-compilation milestone.
         pass
@@ -283,7 +289,10 @@ def getExpr(
         if tok.tT.tType == 'Literal':
             ast: A.AstNode = A.AstLiteral(const=tok.tT.text)
         elif tok.tT.tType in ('NewOperator', 'ValueOperator'):
-            internal_id = f"{{{tok.tT.text}}}"
+            base_id = f"{{{tok.tT.text}}}"
+            count = op.declared_op_ids.get(base_id, 0)
+            op.declared_op_ids[base_id] = count + 1
+            internal_id = base_id if count == 0 else f"{base_id}#ov{count}"
             ast = A.AstNewIdentifier(identifier=internal_id)
             op.doOperatorCmd(astFun=A.AstIdentifier(identifier=internal_id), sopSpecText=tok.tT.text)
         elif tok.tT.tType == 'Identifier':

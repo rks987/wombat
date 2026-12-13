@@ -1,0 +1,36 @@
+%/include wombat.wh
+# wlib/sciw.wh -- Scientific Wombat (`sciw`): Julia/Fortran-style numerical environment
+#
+# Built strictly on top of Wombat4's user-defined operator system (`wlib/wombat.wh`):
+#   - Core `wombat.wh` remains 100% mathematically strict (`Float64` has no exact `+`/`×`).
+#   - Including `wlib/sciw.wh` overrides `+`/`-`, `*`/`/`, and `^` with scientific
+#     single-rounding repeating choice chains, Julia-style Int+Float64 promotion,
+#     prefix unary `-`, and standard elementary math functions — while preserving
+#     `Type * Type` so all Wombat type signatures continue working verbatim!
+#
+# See docs/sciw.typ (and docs/sciw.pdf) for the full design covering Matrices,
+# Tensors, Geometric Algebra Cl(p,q,r), Torsors, and Dimensional Units.
+
+%^package wombat.sciw
+
+# --- Scoped arithmetic operator overrides ---
+%^overrideOperator "+" "-" "*" "/" "^"
+
+`{(75)["+"|"-" repeating1 prepend](75)} = $builtin.sciwAddSub;
+`{(80)["*"|"/" repeating1 prepend](80)} = $builtin.sciwMulDiv;
+`{(85)["^"](84)} = $builtin.sciwPow;
+`{["-"](82)} = $builtin.sciwNeg;
+
+# --- Elementary mathematical constants & functions ---
+`pi = $builtin.mathPi;
+`e  = $builtin.mathE;
+`sqrt  = $builtin.mathSqrt;
+`sin   = $builtin.mathSin;
+`cos   = $builtin.mathCos;
+`tan   = $builtin.mathTan;
+`exp   = $builtin.mathExp;
+`log   = $builtin.mathLog;
+`abs   = $builtin.mathAbs;
+`atan2 = $builtin.mathAtan2;
+
+%^export all

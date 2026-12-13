@@ -46,7 +46,7 @@
       "patterns": [
         {
           "name": "keyword.control.directive.wombat",
-          "match": "%[\\^/](?:package|import|export|operator|include|token)\\b"
+          "match": "%[\\^/](?:package|import|export|operator|overrideOperator|include|token)\\b"
         }
       ]
     },

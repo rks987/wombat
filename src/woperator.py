@@ -39,13 +39,47 @@ class OpInfo:
 noLeft: Dict[Any, Any] = {}
 withLeft: Dict[Any, Any] = {}
 declared_operator_symbols: set[str] = set()
+declared_op_ids: Dict[str, int] = {}
 
 
 def reset_operators() -> None:
     noLeft.clear()
     withLeft.clear()
     declared_operator_symbols.clear()
+    declared_op_ids.clear()
     lexer.update_operator_only_pattern(declared_operator_symbols)
+
+
+def removeOperatorsByTokens(tokens: List[str], include_no_left: bool = False) -> None:
+    """Remove existing operator registrations whose entry tokens intersect `tokens`.
+
+    Used by `%^overrideOperator` in custom syntax environments (such as `wlib/sciw.wh`)
+    so domain headers can cleanly rebind operators like `+`, `-`, `*`, `/` without
+    mutating already-parsed core ASTs or breaking `wlib/wombat.wh`.
+    """
+    tok_set = set(tokens)
+    dicts = [withLeft, noLeft] if include_no_left else [withLeft]
+    for d in dicts:
+        keys_to_remove: set[Any] = set()
+        for t in tok_set:
+            entries = d.get(t)
+            if isinstance(entries, list):
+                for k in entries:
+                    keys_to_remove.add(k)
+        # Drop removed opKeys from all index lists and remove their own dict entries
+        for k in list(keys_to_remove):
+            d.pop(k, None)
+        for k in list(d.keys()):
+            v = d[k]
+            if isinstance(v, list):
+                new_v = [item for item in v if isinstance(item, OpInfo) or item not in keys_to_remove]
+                if new_v:
+                    d[k] = new_v
+                else:
+                    del d[k]
+        for t in tok_set:
+            if t in d and not d[t]:
+                del d[t]
 
 
 def getKeyTuple(subops: List[SSsubop]) -> Tuple[Any, ...]:

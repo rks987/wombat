@@ -1482,6 +1482,413 @@ def _wire_approx_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.
     eng.spawn(_ApproxMulDivProp(eng.next_prop_id(), scope, "ApproxMulDiv(×'/')"), [ops_c, vals_c, res_c])
 
 
+# ---------------------------------------------------------------------------
+# Scientific Wombat (`wlib/sciw.wh`) Arithmetic & Elementary Math Ops
+# ---------------------------------------------------------------------------
+
+def _wants_sciw_float_mode(items: Tuple[T.WType, ...]) -> bool:
+    for m in items:
+        if m in (T.FLOAT64, T.FINITE_FLOAT64):
+            return True
+        if isinstance(m, T.SingletonType) and m.base in (T.FLOAT64, T.FINITE_FLOAT64):
+            return True
+        if isinstance(m, T.ConstantType) and "." in m.raw and not m.raw.startswith('"') and not m.raw.startswith("."):
+            return True
+    return False
+
+
+def _extract_sciw_f64(t: T.WType) -> Optional[Any]:
+    """Convert any numeric WType (Float64, FiniteFloat64, Nat, Int, Rational, Real, numeric Constant) to float/sentinel."""
+    fv = _extract_f64(t)
+    if fv is not None:
+        return fv
+    fr = _to_exact_frac(t)
+    if fr is not None:
+        try:
+            return float(fr)
+        except OverflowError:
+            return "posInf" if fr > 0 else "negInf"
+    return None
+
+
+def _eval_f64_add_sub_chain(op_strs: List[str], fvals: List[Any]) -> T.WType:
+    signed: List[Any] = [fvals[0]]
+    for op_s, v in zip(op_strs, fvals[1:]):
+        if op_s in ("-", "-'"):
+            if v == "posInf":
+                signed.append("negInf")
+            elif v == "negInf":
+                signed.append("posInf")
+            elif v == "nan":
+                signed.append("nan")
+            else:
+                signed.append(-float(v))
+        else:
+            signed.append(v)
+    if any(v == "nan" for v in signed):
+        return T.make_float64_singleton("nan")
+    if any(v == "posInf" for v in signed) and any(v == "negInf" for v in signed):
+        return T.make_float64_singleton("nan")
+    if any(v == "posInf" for v in signed):
+        return T.make_float64_singleton("posInf")
+    if any(v == "negInf" for v in signed):
+        return T.make_float64_singleton("negInf")
+    return T.make_float64_singleton(math.fsum(float(v) for v in signed))
+
+
+def _eval_f64_mul_div_chain(op_strs: List[str], fvals: List[Any]) -> T.WType:
+    py_fs = [_f64_to_pyfloat(v) for v in fvals]
+    has_zero_div = any(op_s in ("/", "/'") and x == 0.0 for op_s, x in zip(op_strs, py_fs[1:]))
+    if any(math.isnan(x) for x in py_fs):
+        return T.make_float64_singleton("nan")
+    if any(math.isinf(x) for x in py_fs) or has_zero_div:
+        acc = py_fs[0]
+        for op_s, x in zip(op_strs, py_fs[1:]):
+            if op_s in ("*", "×'"):
+                acc = acc * x
+            else:
+                if x == 0.0:
+                    if acc == 0.0 or math.isnan(acc):
+                        acc = math.nan
+                    else:
+                        acc = math.inf if acc > 0 else -math.inf
+                else:
+                    acc = acc / x
+        return T.make_float64_singleton(acc)
+    exact = Fraction(py_fs[0])
+    for op_s, x in zip(op_strs, py_fs[1:]):
+        if op_s in ("*", "×'"):
+            exact *= Fraction(x)
+        else:
+            exact /= Fraction(x)
+    try:
+        out_f = float(exact)
+    except OverflowError:
+        out_f = math.inf if exact > 0 else -math.inf
+    return T.make_float64_singleton(out_f)
+
+
+def _wire_sciw_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Scientific Wombat `+`/`-` choice chain (`a + b - c`):
+    - Proc/Structure combine (2-arg `+`)
+    - String concatenation (`+`)
+    - Outward-rounded Interval chains
+    - Float64 (and Julia-style Int+Float64 promotion) via Shewchuk single-rounding `math.fsum`
+    - Exact Nat/Int/Rational fallback (preserving `2 + 3 == 5 : Nat`)
+    - Bare Dist still rejected honestly.
+    """
+    ops_c, vals_c = _split_pair(eng, scope, arg_c, "sciwAddOps", "sciwAddVals")
+
+    class _SciwAddSubProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ot = e.read(ops_c, self.scope)
+            vt = e.read(vals_c, self.scope)
+            if ot is T.ANY or vt is T.ANY:
+                return
+            op_strs = _extract_choice_op_strs(ot)
+            if op_strs is None:
+                return
+            items = vt.members if isinstance(vt, T.TupleType) else (vt,)
+            if len(items) != len(op_strs) + 1 or any(m is T.ANY for m in items):
+                return
+            deref_items = tuple(_deref_val(e, self.scope, m) for m in items)
+            if self.scope.is_failed():
+                self.done = True
+                return
+            # 1. Reject bare Dist
+            if any(isinstance(m, (T.DistType, T.DistValueType)) for m in deref_items):
+                e.fail_scope(
+                    self.scope,
+                    "Dist does not support '+' / '-' (marginals omit correlation); use Dist.pushforward on RV or Dist.convolveAdd",
+                )
+                self.done = True
+                return
+            # 2. Procedure / Structure combine (2-operand `+`)
+            if op_strs == ["+"] and len(deref_items) == 2:
+                tl, tr = deref_items
+                if _is_callable_type(tl) and _is_callable_type(tr):
+                    dom = T.join(
+                        tl.arrow.domain if isinstance(tl, T.ProcValueType) else tl.domain,
+                        tr.arrow.domain if isinstance(tr, T.ProcValueType) else tr.domain,
+                    )
+                    cod = T.join(
+                        tl.arrow.codomain if isinstance(tl, T.ProcValueType) else tl.codomain,
+                        tr.arrow.codomain if isinstance(tr, T.ProcValueType) else tr.codomain,
+                    )
+                    e.narrow(
+                        res_c,
+                        T.ProcValueType(T.ArrowType(dom, cod, "=>"), E.CombinedProcImpl(tl, tr, "+"), "combine(+)"),
+                        self.scope,
+                        "sciw-proc+",
+                    )
+                    self.done = True
+                    return
+                if isinstance(tl, T.StructureValueType) and isinstance(tr, T.StructureValueType):
+                    comb_s = E.combine_structure_values(tl, tr)
+                    if comb_s is None:
+                        e.fail_scope(self.scope, f"cannot combine incompatible structures {tl.display()} and {tr.display()}")
+                    else:
+                        e.narrow(res_c, comb_s, self.scope, "sciw-struct+")
+                    self.done = True
+                    return
+            # 3. String concatenation (all `+`)
+            if all(s == "+" for s in op_strs):
+                sco = [_coerce_string(m) for m in deref_items]
+                if all(isinstance(s, T.SingletonType) and s.base is T.STRING for s in sco):
+                    e.narrow(res_c, T.SingletonType(T.STRING, "".join(s.value for s in sco)), self.scope, "sciw-str+")
+                    self.done = True
+                    return
+            # 4. Outward-rounded Interval chain
+            if all(isinstance(m, T.IntervalValueType) for m in deref_items):
+                first = deref_items[0]
+                assert isinstance(first, T.IntervalValueType)
+                acc_lo, acc_hi = Fraction(first.lo), Fraction(first.hi)
+                for op_s, iv in zip(op_strs, deref_items[1:]):
+                    assert isinstance(iv, T.IntervalValueType)
+                    if op_s == "+":
+                        acc_lo += Fraction(iv.lo)
+                        acc_hi += Fraction(iv.hi)
+                    else:
+                        acc_lo -= Fraction(iv.hi)
+                        acc_hi -= Fraction(iv.lo)
+                e.narrow(res_c, T.IntervalValueType(_round_down_f64(acc_lo), _round_up_f64(acc_hi)), self.scope, "sciw-iv+-")
+                self.done = True
+                return
+            # 5. Float64 / promoted numeric chain (Shewchuk single rounding!)
+            if _wants_sciw_float_mode(deref_items):
+                fvals = [_extract_sciw_f64(m) for m in deref_items]
+                if all(v is not None for v in fvals):
+                    e.narrow(res_c, _eval_f64_add_sub_chain(op_strs, fvals), self.scope, "sciw-f64+-")
+                    self.done = True
+                    return
+                e.narrow(res_c, T.FLOAT64, self.scope, "sciw-f64+-type")
+                return
+            # 6. Exact integer/rational numeric chain (`2 + 3 == 5 : Nat`)
+            fracs = [_to_exact_frac(m) for m in deref_items]
+            if all(v is not None for v in fracs):
+                acc_f = fracs[0]
+                assert acc_f is not None
+                for op_s, v in zip(op_strs, fracs[1:]):
+                    assert v is not None
+                    acc_f = (acc_f + v) if op_s == "+" else (acc_f - v)
+                e.narrow(res_c, T.make_number_singleton(acc_f), self.scope, "sciw-exact+-")
+                self.done = True
+                return
+
+    eng.spawn(_SciwAddSubProp(eng.next_prop_id(), scope, "SciwAddSub(+/-)"), [ops_c, vals_c, res_c])
+
+
+def _wire_sciw_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Scientific Wombat `*`/`/` choice chain (`a * b / c`):
+    - `Type * Type * ...` -> `TupleType` (preserves Wombat type signatures!)
+    - Outward-rounded Interval chains
+    - Float64 / promoted numeric chain with single final rounding
+    - Exact Nat/Int/Rational fallback
+    - Bare Dist still rejected honestly.
+    """
+    ops_c, vals_c = _split_pair(eng, scope, arg_c, "sciwMulOps", "sciwMulVals")
+
+    class _SciwMulDivProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ot = e.read(ops_c, self.scope)
+            vt = e.read(vals_c, self.scope)
+            if ot is T.ANY or vt is T.ANY:
+                return
+            op_strs = _extract_choice_op_strs(ot)
+            if op_strs is None:
+                return
+            items = vt.members if isinstance(vt, T.TupleType) else (vt,)
+            if len(items) != len(op_strs) + 1 or any(m is T.ANY for m in items):
+                return
+            deref_items = tuple(_deref_val(e, self.scope, m) for m in items)
+            if self.scope.is_failed():
+                self.done = True
+                return
+            # 1. Preserve Wombat tuple type product: `T1 * T2 * ...` -> `TypeValueType(TupleType(...))`
+            if all(s == "*" for s in op_strs) and all(isinstance(m, T.TypeValueType) for m in deref_items):
+                targets = tuple(m.target for m in deref_items)  # type: ignore[union-attr]
+                e.narrow(res_c, T.TypeValueType(T.TupleType(targets)), self.scope, "sciw-type*")
+                self.done = True
+                return
+            # 2. Reject bare Dist
+            if any(isinstance(m, (T.DistType, T.DistValueType)) for m in deref_items):
+                e.fail_scope(self.scope, "Dist does not support '*' / '/' (marginals omit correlation); use Dist.pushforward on RV")
+                self.done = True
+                return
+            # 3. Outward-rounded Interval chain
+            if all(isinstance(m, T.IntervalValueType) for m in deref_items):
+                first = deref_items[0]
+                assert isinstance(first, T.IntervalValueType)
+                acc_lo, acc_hi = Fraction(first.lo), Fraction(first.hi)
+                for op_s, iv in zip(op_strs, deref_items[1:]):
+                    assert isinstance(iv, T.IntervalValueType)
+                    lo2, hi2 = Fraction(iv.lo), Fraction(iv.hi)
+                    if op_s == "*":
+                        corners = (acc_lo * lo2, acc_lo * hi2, acc_hi * lo2, acc_hi * hi2)
+                    else:
+                        if lo2 <= 0 <= hi2:
+                            e.fail_scope(self.scope, f"Interval division by interval containing 0: {iv.display()}")
+                            self.done = True
+                            return
+                        corners = (acc_lo / lo2, acc_lo / hi2, acc_hi / lo2, acc_hi / hi2)
+                    acc_lo, acc_hi = min(corners), max(corners)
+                e.narrow(res_c, T.IntervalValueType(_round_down_f64(acc_lo), _round_up_f64(acc_hi)), self.scope, "sciw-iv*/")
+                self.done = True
+                return
+            # 4. Float64 / promoted numeric chain (single final rounding!)
+            if _wants_sciw_float_mode(deref_items):
+                fvals = [_extract_sciw_f64(m) for m in deref_items]
+                if all(v is not None for v in fvals):
+                    e.narrow(res_c, _eval_f64_mul_div_chain(op_strs, fvals), self.scope, "sciw-f64*/")
+                    self.done = True
+                    return
+                e.narrow(res_c, T.FLOAT64, self.scope, "sciw-f64*/-type")
+                return
+            # 5. Exact integer/rational chain
+            fracs = [_to_exact_frac(m) for m in deref_items]
+            if all(v is not None for v in fracs):
+                acc_f = fracs[0]
+                assert acc_f is not None
+                for op_s, v in zip(op_strs, fracs[1:]):
+                    assert v is not None
+                    if op_s == "*":
+                        acc_f *= v
+                    else:
+                        if v == 0:
+                            e.fail_scope(self.scope, "division by zero")
+                            self.done = True
+                            return
+                        acc_f /= v
+                e.narrow(res_c, T.make_number_singleton(acc_f), self.scope, "sciw-exact*/")
+                self.done = True
+                return
+
+    eng.spawn(_SciwMulDivProp(eng.next_prop_id(), scope, "SciwMulDiv(*//)"), [ops_c, vals_c, res_c])
+
+
+def _wire_sciw_neg(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Prefix unary `-x` in Scientific Wombat."""
+    class _SciwNegProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.IntervalValueType):
+                e.narrow(res_c, T.IntervalValueType(-t.hi, -t.lo), self.scope, "sciw-neg-iv")
+                self.done = True
+                return
+            if _wants_sciw_float_mode((t,)):
+                fv = _extract_sciw_f64(t)
+                if fv is not None:
+                    if fv == "posInf":
+                        e.narrow(res_c, T.make_float64_singleton("negInf"), self.scope, "sciw-neg-inf")
+                    elif fv == "negInf":
+                        e.narrow(res_c, T.make_float64_singleton("posInf"), self.scope, "sciw-neg-ninf")
+                    elif fv == "nan":
+                        e.narrow(res_c, T.make_float64_singleton("nan"), self.scope, "sciw-neg-nan")
+                    else:
+                        e.narrow(res_c, T.make_float64_singleton(-float(fv)), self.scope, "sciw-neg-f64")
+                    self.done = True
+                return
+            fr = _to_exact_frac(t)
+            if fr is not None:
+                e.narrow(res_c, T.make_number_singleton(-fr), self.scope, "sciw-neg-exact")
+                self.done = True
+
+    eng.spawn(_SciwNegProp(eng.next_prop_id(), scope, "SciwNeg(-)"), [arg_c, res_c])
+
+
+def _wire_sciw_pow(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Scientific Wombat `a ^ b`: supports exact integer powers AND Float64 powers."""
+    lc, rc = _split_pair(eng, scope, arg_c, "spowL", "spowR")
+
+    class _SciwPowProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tl = _deref_val(e, self.scope, e.read(lc, self.scope))
+            tr = _deref_val(e, self.scope, e.read(rc, self.scope))
+            if self.scope.is_failed() or tl is T.ANY or tr is T.ANY:
+                return
+            if _wants_sciw_float_mode((tl, tr)):
+                fl, fr = _extract_sciw_f64(tl), _extract_sciw_f64(tr)
+                if fl is not None and fr is not None:
+                    a, b = _f64_to_pyfloat(fl), _f64_to_pyfloat(fr)
+                    try:
+                        res_v = a ** b
+                        out_f = math.nan if isinstance(res_v, complex) else float(res_v)
+                    except ZeroDivisionError:
+                        out_f = math.inf
+                    except OverflowError:
+                        out_f = math.inf
+                    except ValueError:
+                        out_f = math.nan
+                    e.narrow(res_c, T.make_float64_singleton(out_f), self.scope, "sciw-pow-f64")
+                    self.done = True
+                return
+            nl, nr = _coerce_numeric(tl), _coerce_numeric(tr)
+            vl, vr = _num_val(nl), _num_val(nr)
+            if vl is not None and vr is not None:
+                if isinstance(vr, int):
+                    if vr < 0 and vl == 0:
+                        e.fail_scope(self.scope, "0 to negative power")
+                        self.done = True
+                        return
+                    val = Fraction(vl) ** vr if vr < 0 else vl ** vr
+                    e.narrow(res_c, T.make_number_singleton(val), self.scope, "sciw-pow-exact")
+                else:
+                    out_f = float(vl) ** float(vr)
+                    e.narrow(res_c, T.make_float64_singleton(math.nan if isinstance(out_f, complex) else float(out_f)), self.scope, "sciw-pow-frac")
+                self.done = True
+
+    eng.spawn(_SciwPowProp(eng.next_prop_id(), scope, "SciwPow(^)"), [lc, rc, res_c])
+
+
+def _make_unary_math_wire(name: str, fn: Any, preserve_exact_abs: bool = False):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _MathUnaryProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+                if self.scope.is_failed() or t is T.ANY:
+                    return
+                if preserve_exact_abs and not _wants_sciw_float_mode((t,)):
+                    fr = _to_exact_frac(t)
+                    if fr is not None:
+                        e.narrow(res_c, T.make_number_singleton(abs(fr)), self.scope, "math-abs-exact")
+                        self.done = True
+                        return
+                fv = _extract_sciw_f64(t)
+                if fv is not None:
+                    x = _f64_to_pyfloat(fv)
+                    try:
+                        out = fn(x)
+                    except ValueError:
+                        out = math.nan if (name != "log" or x < 0.0) else -math.inf
+                    except OverflowError:
+                        out = math.inf
+                    e.narrow(res_c, T.make_float64_singleton(out), self.scope, f"math-{name}")
+                    self.done = True
+
+        eng.spawn(_MathUnaryProp(eng.next_prop_id(), scope, f"Math.{name}"), [arg_c, res_c])
+
+    return _wire
+
+
+def _wire_math_atan2(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    yc, xc = _split_pair(eng, scope, arg_c, "atan2Y", "atan2X")
+
+    class _Atan2Prop(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ty = _deref_val(e, self.scope, e.read(yc, self.scope))
+            tx = _deref_val(e, self.scope, e.read(xc, self.scope))
+            if self.scope.is_failed() or ty is T.ANY or tx is T.ANY:
+                return
+            fy, fx = _extract_sciw_f64(ty), _extract_sciw_f64(tx)
+            if fy is not None and fx is not None:
+                e.narrow(res_c, T.make_float64_singleton(math.atan2(_f64_to_pyfloat(fy), _f64_to_pyfloat(fx))), self.scope, "math-atan2")
+                self.done = True
+
+    eng.spawn(_Atan2Prop(eng.next_prop_id(), scope, "Math.atan2"), [yc, xc, res_c])
+
+
 def _normalize_dist_entries(raw_pairs: Sequence[Tuple[Any, Fraction]], elem_type: T.WType) -> T.DistValueType:
     """Aggregate duplicate support values, drop 0-weight outcomes, and sort canonically."""
     agg: Dict[Any, Fraction] = {}
@@ -2049,6 +2456,21 @@ def build_builtin_namespace() -> T.NamespaceType:
         "exponent": _proc("^", _wire_exponent),
         "approxAddSub": _proc("+'/-'", _wire_approx_add_sub),
         "approxMulDiv": _proc("×'/'", _wire_approx_mul_div),
+        # Scientific Wombat (`wlib/sciw.wh`) operators & elementary math
+        "sciwAddSub": _proc("sciw+/-", _wire_sciw_add_sub),
+        "sciwMulDiv": _proc("sciw*/", _wire_sciw_mul_div),
+        "sciwNeg": _proc("sciwNeg", _wire_sciw_neg),
+        "sciwPow": _proc("sciw^", _wire_sciw_pow),
+        "mathPi": T.make_float64_singleton(math.pi),
+        "mathE": T.make_float64_singleton(math.e),
+        "mathSqrt": _proc("sqrt", _make_unary_math_wire("sqrt", math.sqrt)),
+        "mathSin": _proc("sin", _make_unary_math_wire("sin", math.sin)),
+        "mathCos": _proc("cos", _make_unary_math_wire("cos", math.cos)),
+        "mathTan": _proc("tan", _make_unary_math_wire("tan", math.tan)),
+        "mathExp": _proc("exp", _make_unary_math_wire("exp", math.exp)),
+        "mathLog": _proc("log", _make_unary_math_wire("log", math.log)),
+        "mathAbs": _proc("abs", _make_unary_math_wire("abs", abs, preserve_exact_abs=True)),
+        "mathAtan2": _proc("atan2", _wire_math_atan2),
         "SubsetType": _proc("//", _wire_subset_type),
         "unionInfix": _proc("∪", _wire_union_infix),
         "intersectionInfix": _proc("∩", _wire_inter_infix),

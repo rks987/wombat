@@ -1491,6 +1491,7 @@ def _is_op_call(node: A.AstNode, op_id: str) -> bool:
 
 
 OP_PRODUCT = '{(80)["*" repeating1 prepend](80)}'
+OP_SCIW_MULDIV = '{(80)["*"|"/" repeating1 prepend](80)}'
 OP_SPECIFY_TYPE = '{(48)[":," repeating0 prepend]() [":"] (47)}'
 OP_ADD = '{(75)["+"](75)}'
 OP_SUB = '{(75)["-"](76)}'
@@ -1537,15 +1538,33 @@ ARROW_OPS: Dict[str, str] = {
 }
 
 
+def _extract_product_members(node: Optional[A.AstNode]) -> Optional[Tuple[A.AstNode, ...]]:
+    """Extract tuple-product members from `A * B * ...` under either `wombat.wh` or `sciw.wh`."""
+    if node is None:
+        return None
+    if _is_op_call(node, OP_PRODUCT):
+        param = node.param()
+        if isinstance(param, A.AstTuple):
+            return param.members
+    if _is_op_call(node, OP_SCIW_MULDIV):
+        param = node.param()
+        if isinstance(param, A.AstTuple) and len(param.members) == 2:
+            ops_n, vals_n = param.members
+            ops_m = ops_n.members if isinstance(ops_n, A.AstTuple) else (ops_n,)
+            if all(isinstance(o, A.AstLiteral) and o.const.strip('"') == "*" for o in ops_m):
+                if isinstance(vals_n, A.AstTuple):
+                    return vals_n.members
+    return None
+
+
 def _extract_header_type(node: Optional[A.AstNode], env: Dict[str, Cell], eng: Engine, scope: Scope) -> T.WType:
     """Compute the static outer WType of a closure domain or codomain AST (ignoring binder names)."""
     if node is None:
         return T.ANY
     # Product `A * B * ...`
-    if _is_op_call(node, OP_PRODUCT):
-        param = node.param()
-        if isinstance(param, A.AstTuple):
-            return T.make_tuple_type(_extract_header_type(m, env, eng, scope) for m in param.members)
+    prod_members = _extract_product_members(node)
+    if prod_members is not None:
+        return T.make_tuple_type(_extract_header_type(m, env, eng, scope) for m in prod_members)
     # Decorated `T`x`, `Nat 0`, `Nat(`m+1)` -> CALL(type_expr, pattern_expr)
     if isinstance(node, A.AstCall) and _looks_like_type_pattern(node):
         return _extract_header_type(node.funct(), env, eng, scope)
@@ -1615,14 +1634,13 @@ def _bind_header_pattern(
         return
 
     # Tuple product pattern `P1 * P2 * ...`
-    if _is_op_call(node, OP_PRODUCT):
-        param = node.param()
-        if isinstance(param, A.AstTuple):
-            m_cells = [eng.new_cell(f"tup_{i}") for i in range(len(param.members))]
-            eng.spawn(TupleProp(eng.next_prop_id(), scope, m_cells, target_cell), [*m_cells, target_cell])
-            for m_node, m_cell in zip(param.members, m_cells):
-                _bind_header_pattern(m_node, m_cell, local_env, eng, scope)
-            return
+    prod_members = _extract_product_members(node)
+    if prod_members is not None:
+        m_cells = [eng.new_cell(f"tup_{i}") for i in range(len(prod_members))]
+        eng.spawn(TupleProp(eng.next_prop_id(), scope, m_cells, target_cell), [*m_cells, target_cell])
+        for m_node, m_cell in zip(prod_members, m_cells):
+            _bind_header_pattern(m_node, m_cell, local_env, eng, scope)
+        return
 
     # Decorated `TypeExpr Pattern` (e.g. `Nat`n`, `Complex`z`, `Nat 0`, `Nat(`m+1)`, `(``X => ``Y)`f`, `T _`)
     if isinstance(node, A.AstCall) and _looks_like_type_pattern(node):

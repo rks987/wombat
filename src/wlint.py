@@ -70,6 +70,9 @@ OP_DIV = '{(80)["/"](81)}'
 OP_POW = '{(85)["^"](84)}'
 OP_APPROX_ADDSUB = '{(75)["+\'"|"-\'" repeating1 prepend](75)}'
 OP_APPROX_MULDIV = '{(80)["×\'"|"/\'" repeating1 prepend](80)}'
+OP_SCIW_ADDSUB = '{(75)["+"|"-" repeating1 prepend](75)}'
+OP_SCIW_MULDIV = '{(80)["*"|"/" repeating1 prepend](80)}'
+OP_SCIW_NEG = '{["-"](82)}'
 OP_PIPE = '{(30)["|"](29)}'
 OP_FALLBACK = '{(74)["~" ](74)}'
 OP_FALLBACK_ALT = '{(74)["~"](74)}'
@@ -141,6 +144,7 @@ PREFIX_DISPLAY: Dict[str, str] = {
     '{["∃%"](95)}': "∃%",
     '{["∃!%"](95)}': "∃!%",
     '{["new"](95)}': "new ",
+    OP_SCIW_NEG: "-",
 }
 
 BINARY_WS_OPS: Set[str] = {
@@ -163,7 +167,8 @@ ASSIGN_OPS: Set[str] = {OP_ASSIGN, OP_ADD_ASSIGN, OP_SUB_ASSIGN, OP_MUL_ASSIGN}
 
 def _op_id(node: A.AstNode) -> Optional[str]:
     if isinstance(node, A.AstCall) and isinstance(node.funct(), A.AstIdentifier):
-        return node.funct().identifier
+        ident = node.funct().identifier
+        return ident.split("#ov", 1)[0] if "#ov" in ident else ident
     return None
 
 
@@ -256,7 +261,7 @@ def format_parenthesized(node: A.AstNode, max_depth: int = 8) -> str:
                 if op == OP_STEP_STUTTER:
                     return f"([{a_s}]_{v_s})"
                 return f"(⟨{a_s}⟩_{v_s})"
-        if op in (OP_CMP_FAIL, OP_CMP_BOOL, OP_CMP_PROP, OP_APPROX_ADDSUB, OP_APPROX_MULDIV):
+        if op in (OP_CMP_FAIL, OP_CMP_BOOL, OP_CMP_PROP, OP_APPROX_ADDSUB, OP_APPROX_MULDIV, OP_SCIW_ADDSUB, OP_SCIW_MULDIV):
             p = node.param()
             if isinstance(p, A.AstTuple) and len(p.members) == 2:
                 ops_m = p.members[0].members if isinstance(p.members[0], A.AstTuple) else (p.members[0],)
