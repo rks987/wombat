@@ -362,10 +362,8 @@ def _extract_symbols(root: A.AstClosure, target_path: str) -> Tuple[List[SymbolI
 
 def _operator_prec_info(node: A.AstNode) -> Optional[str]:
     if isinstance(node, A.AstCall):
-        if node.call_kind == "tight":
-            return "tight procedure call (left=200, right=201)"
-        if node.call_kind == "space":
-            return "space procedure call (left=100, right=101)"
+        if node.call_kind == "call":
+            return "procedure call (left=100, right=101)"
     oi = node.op_info
     if oi is None:
         return None

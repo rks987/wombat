@@ -151,6 +151,19 @@ def _wire_add_or_combine(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.
                 self.done = True
                 return
 
+            # 1b. Structural combine (`s1 + s2`, e.g. `Nat.addMonoid + String.addMonoid`)
+            if isinstance(tl, T.StructureValueType) and isinstance(tr, T.StructureValueType):
+                comb_s = E.combine_structure_values(tl, tr)
+                if comb_s is None:
+                    e.fail_scope(
+                        self.scope,
+                        f"cannot combine incompatible structures {tl.display()} and {tr.display()}",
+                    )
+                else:
+                    e.narrow(res_c, comb_s, self.scope, "struct+")
+                self.done = True
+                return
+
             # 2. String concatenation
             sl = _coerce_string(tl)
             sr = _coerce_string(tr)
@@ -1260,17 +1273,40 @@ def _f64_to_pyfloat(v: Any) -> float:
     return float(v)
 
 
-def _wire_approx_add(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
-    """Repeating non-associative `+'`: receives ALL operands `(a, b, c, ...)` at once!
-    Uses Shewchuk exact summation (`math.fsum`) for Float64 and exact outward rounding for Interval.
+def _extract_choice_op_strs(ot: T.WType) -> Optional[List[str]]:
+    """Decode the operator-choice tuple `(ConstantType('"+\'"'), ...)` from a choice-chain call."""
+    op_items = ot.members if isinstance(ot, T.TupleType) else (ot,)
+    out: List[str] = []
+    for op_t in op_items:
+        if isinstance(op_t, T.ConstantType):
+            out.append(op_t.raw.strip('"'))
+        elif isinstance(op_t, T.SingletonType) and op_t.base is T.STRING:
+            out.append(str(op_t.value))
+        else:
+            return None
+    return out
+
+
+def _wire_approx_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Repeating non-associative choice chain `a +' b -' c +' d`:
+    receives `(ops_tuple, vals_tuple)` at once!
+    - Float64: exact sign flip on `-'` + Shewchuk exact summation (`math.fsum`) with ONE final rounding.
+    - Interval: exact rational lower/upper accumulation across the full chain + ONE outward rounding.
+    - Dist: rejected (marginals omit correlation).
     """
-    class _ApproxAddProp(E.Propagator):
+    ops_c, vals_c = _split_pair(eng, scope, arg_c, "aaddOps", "aaddVals")
+
+    class _ApproxAddSubProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
-            at = e.read(arg_c, self.scope)
-            if at is T.ANY:
+            ot = e.read(ops_c, self.scope)
+            vt = e.read(vals_c, self.scope)
+            if ot is T.ANY or vt is T.ANY:
                 return
-            items = at.members if isinstance(at, T.TupleType) else (at,)
-            if any(m is T.ANY for m in items):
+            op_strs = _extract_choice_op_strs(ot)
+            if op_strs is None:
+                return
+            items = vt.members if isinstance(vt, T.TupleType) else (vt,)
+            if len(items) != len(op_strs) + 1 or any(m is T.ANY for m in items):
                 return
             deref_items = tuple(_deref_val(e, self.scope, m) for m in items)
             if self.scope.is_failed():
@@ -1280,170 +1316,170 @@ def _wire_approx_add(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell
             if any(isinstance(m, (T.DistType, T.DistValueType)) for m in deref_items):
                 e.fail_scope(
                     self.scope,
-                    "Dist does not support \"+'\" (marginals omit correlation); use Dist.pushforward on RV or Dist.convolveAdd",
+                    "Dist does not support \"+'\" / \"-'\" (marginals omit correlation); use Dist.pushforward on RV or Dist.convolveAdd",
                 )
                 self.done = True
                 return
-            # Outward-rounded Interval sum over entire list at once!
+            # Outward-rounded Interval chain in a single rounding step!
             if all(isinstance(m, T.IntervalValueType) for m in deref_items):
-                sum_lo = sum((Fraction(m.lo) for m in deref_items), Fraction(0))  # type: ignore[union-attr]
-                sum_hi = sum((Fraction(m.hi) for m in deref_items), Fraction(0))  # type: ignore[union-attr]
+                first = deref_items[0]
+                assert isinstance(first, T.IntervalValueType)
+                acc_lo = Fraction(first.lo)
+                acc_hi = Fraction(first.hi)
+                for op_s, iv in zip(op_strs, deref_items[1:]):
+                    assert isinstance(iv, T.IntervalValueType)
+                    if op_s == "+'":
+                        acc_lo += Fraction(iv.lo)
+                        acc_hi += Fraction(iv.hi)
+                    else:  # "-'"
+                        acc_lo -= Fraction(iv.hi)
+                        acc_hi -= Fraction(iv.lo)
                 e.narrow(
                     res_c,
-                    T.IntervalValueType(_round_down_f64(sum_lo), _round_up_f64(sum_hi)),
+                    T.IntervalValueType(_round_down_f64(acc_lo), _round_up_f64(acc_hi)),
                     self.scope,
-                    "interval+'",
+                    "interval+'/-'",
                 )
                 self.done = True
                 return
-            # Float64 Shewchuk exact sum (`math.fsum`) over all operands with single rounding!
+            # Float64 Shewchuk exact sum (`math.fsum`) across mixed +' / -' with ONE rounding!
             fvals = [_extract_f64(m) for m in deref_items]
             if all(v is not None for v in fvals):
-                if any(v == "nan" for v in fvals):
-                    e.narrow(res_c, T.make_float64_singleton("nan"), self.scope, "f64+'-nan")
-                    self.done = True
-                    return
-                has_pos = any(v == "posInf" for v in fvals)
-                has_neg = any(v == "negInf" for v in fvals)
-                if has_pos and has_neg:
-                    e.narrow(res_c, T.make_float64_singleton("nan"), self.scope, "f64+'-inf-nan")
-                elif has_pos:
-                    e.narrow(res_c, T.make_float64_singleton("posInf"), self.scope, "f64+'-posInf")
-                elif has_neg:
-                    e.narrow(res_c, T.make_float64_singleton("negInf"), self.scope, "f64+'-negInf")
+                signed: List[Any] = [fvals[0]]
+                for op_s, v in zip(op_strs, fvals[1:]):
+                    if op_s == "-'":
+                        if v == "posInf":
+                            signed.append("negInf")
+                        elif v == "negInf":
+                            signed.append("posInf")
+                        elif v == "nan":
+                            signed.append("nan")
+                        else:
+                            signed.append(-float(v))
+                    else:
+                        signed.append(v)
+                if any(v == "nan" for v in signed):
+                    e.narrow(res_c, T.make_float64_singleton("nan"), self.scope, "f64+'/-'-nan")
+                elif any(v == "posInf" for v in signed) and any(v == "negInf" for v in signed):
+                    e.narrow(res_c, T.make_float64_singleton("nan"), self.scope, "f64+'/-'-inf-nan")
+                elif any(v == "posInf" for v in signed):
+                    e.narrow(res_c, T.make_float64_singleton("posInf"), self.scope, "f64+'/-'-posInf")
+                elif any(v == "negInf" for v in signed):
+                    e.narrow(res_c, T.make_float64_singleton("negInf"), self.scope, "f64+'/-'-negInf")
                 else:
-                    total = math.fsum(float(v) for v in fvals)
-                    e.narrow(res_c, T.make_float64_singleton(total), self.scope, "f64+'-fsum")
+                    total = math.fsum(float(v) for v in signed)
+                    e.narrow(res_c, T.make_float64_singleton(total), self.scope, "f64+'/-'-fsum")
                 self.done = True
                 return
             # Abstract type narrowing
             if all(m in (T.FLOAT64, T.FINITE_FLOAT64) or (isinstance(m, T.SingletonType) and m.base in (T.FLOAT64, T.FINITE_FLOAT64)) for m in deref_items):
-                e.narrow(res_c, T.FLOAT64, self.scope, "f64+'-type")
+                e.narrow(res_c, T.FLOAT64, self.scope, "f64+'/-'-type")
             elif all(m is T.INTERVAL or isinstance(m, T.IntervalValueType) for m in deref_items):
-                e.narrow(res_c, T.INTERVAL, self.scope, "interval+'-type")
+                e.narrow(res_c, T.INTERVAL, self.scope, "interval+'/-'-type")
 
-    eng.spawn(_ApproxAddProp(eng.next_prop_id(), scope, "ApproxAdd(+')"), [arg_c, res_c])
+    eng.spawn(_ApproxAddSubProp(eng.next_prop_id(), scope, "ApproxAddSub(+'/-')"), [ops_c, vals_c, res_c])
 
 
-def _wire_approx_mul(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
-    """Repeating non-associative `×'`: single-rounding Float64 product or outward-rounded Interval product."""
-    class _ApproxMulProp(E.Propagator):
+def _wire_approx_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Repeating non-associative choice chain `a ×' b /' c`:
+    receives `(ops_tuple, vals_tuple)` at once!
+    - Float64: exact rational product/quotient across the full chain + ONE final rounding.
+    - Interval: exact rational corner tracking across the full chain + ONE outward rounding.
+    - Dist: rejected.
+    """
+    ops_c, vals_c = _split_pair(eng, scope, arg_c, "amulOps", "amulVals")
+
+    class _ApproxMulDivProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
-            at = e.read(arg_c, self.scope)
-            if at is T.ANY:
+            ot = e.read(ops_c, self.scope)
+            vt = e.read(vals_c, self.scope)
+            if ot is T.ANY or vt is T.ANY:
                 return
-            items = at.members if isinstance(at, T.TupleType) else (at,)
-            if any(m is T.ANY for m in items):
+            op_strs = _extract_choice_op_strs(ot)
+            if op_strs is None:
+                return
+            items = vt.members if isinstance(vt, T.TupleType) else (vt,)
+            if len(items) != len(op_strs) + 1 or any(m is T.ANY for m in items):
                 return
             deref_items = tuple(_deref_val(e, self.scope, m) for m in items)
             if self.scope.is_failed():
                 self.done = True
                 return
-            # Outward-rounded Interval product
+            if any(isinstance(m, (T.DistType, T.DistValueType)) for m in deref_items):
+                e.fail_scope(
+                    self.scope,
+                    "Dist does not support \"×'\" / \"/'\" (marginals omit correlation); use Dist.pushforward on RV",
+                )
+                self.done = True
+                return
+            # Outward-rounded Interval product/quotient chain in a single rounding step!
             if all(isinstance(m, T.IntervalValueType) for m in deref_items):
-                acc_lo = Fraction(deref_items[0].lo)  # type: ignore[union-attr]
-                acc_hi = Fraction(deref_items[0].hi)  # type: ignore[union-attr]
-                for iv in deref_items[1:]:
+                first = deref_items[0]
+                assert isinstance(first, T.IntervalValueType)
+                acc_lo = Fraction(first.lo)
+                acc_hi = Fraction(first.hi)
+                for op_s, iv in zip(op_strs, deref_items[1:]):
                     assert isinstance(iv, T.IntervalValueType)
                     lo2, hi2 = Fraction(iv.lo), Fraction(iv.hi)
-                    corners = (acc_lo * lo2, acc_lo * hi2, acc_hi * lo2, acc_hi * hi2)
+                    if op_s == "×'":
+                        corners = (acc_lo * lo2, acc_lo * hi2, acc_hi * lo2, acc_hi * hi2)
+                    else:  # "/'"
+                        if lo2 <= 0 <= hi2:
+                            e.fail_scope(self.scope, f"Interval division by interval containing 0: {iv.display()}")
+                            self.done = True
+                            return
+                        corners = (acc_lo / lo2, acc_lo / hi2, acc_hi / lo2, acc_hi / hi2)
                     acc_lo, acc_hi = min(corners), max(corners)
                 e.narrow(
                     res_c,
                     T.IntervalValueType(_round_down_f64(acc_lo), _round_up_f64(acc_hi)),
                     self.scope,
-                    "interval×'",
+                    "interval×'/'",
                 )
                 self.done = True
                 return
-            # Float64 exact-rational product with single final rounding
+            # Float64 exact-rational product/quotient with ONE final rounding!
             fvals = [_extract_f64(m) for m in deref_items]
             if all(v is not None for v in fvals):
                 py_fs = [_f64_to_pyfloat(v) for v in fvals]
+                has_zero_div = any(op_s == "/'" and x == 0.0 for op_s, x in zip(op_strs, py_fs[1:]))
                 if any(math.isnan(x) for x in py_fs):
-                    e.narrow(res_c, T.make_float64_singleton("nan"), self.scope, "f64×'-nan")
-                elif any(math.isinf(x) for x in py_fs):
-                    prod = 1.0
-                    for x in py_fs:
-                        prod *= x
-                    e.narrow(res_c, T.make_float64_singleton(prod), self.scope, "f64×'-inf")
+                    e.narrow(res_c, T.make_float64_singleton("nan"), self.scope, "f64×'/'-nan")
+                elif any(math.isinf(x) for x in py_fs) or has_zero_div:
+                    acc = py_fs[0]
+                    for op_s, x in zip(op_strs, py_fs[1:]):
+                        if op_s == "×'":
+                            acc = acc * x
+                        else:
+                            if x == 0.0:
+                                if acc == 0.0 or math.isnan(acc):
+                                    acc = math.nan
+                                else:
+                                    acc = math.inf if acc > 0 else -math.inf
+                            else:
+                                acc = acc / x
+                    e.narrow(res_c, T.make_float64_singleton(acc), self.scope, "f64×'/'-ieee")
                 else:
-                    exact = Fraction(1)
-                    for x in py_fs:
-                        exact *= Fraction(x)
+                    exact = Fraction(py_fs[0])
+                    for op_s, x in zip(op_strs, py_fs[1:]):
+                        if op_s == "×'":
+                            exact *= Fraction(x)
+                        else:
+                            exact /= Fraction(x)
                     try:
                         out_f = float(exact)
                     except OverflowError:
                         out_f = math.inf if exact > 0 else -math.inf
-                    e.narrow(res_c, T.make_float64_singleton(out_f), self.scope, "f64×'-exact")
+                    e.narrow(res_c, T.make_float64_singleton(out_f), self.scope, "f64×'/'-exact")
                 self.done = True
                 return
+            # Abstract type narrowing
+            if all(m in (T.FLOAT64, T.FINITE_FLOAT64) or (isinstance(m, T.SingletonType) and m.base in (T.FLOAT64, T.FINITE_FLOAT64)) for m in deref_items):
+                e.narrow(res_c, T.FLOAT64, self.scope, "f64×'/'-type")
+            elif all(m is T.INTERVAL or isinstance(m, T.IntervalValueType) for m in deref_items):
+                e.narrow(res_c, T.INTERVAL, self.scope, "interval×'/'-type")
 
-    eng.spawn(_ApproxMulProp(eng.next_prop_id(), scope, "ApproxMul(×')"), [arg_c, res_c])
-
-
-def _wire_approx_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
-    lc, rc = _split_pair(eng, scope, arg_c, "asubL", "asubR")
-
-    class _ApproxSubProp(E.Propagator):
-        def step(self, e: E.Engine) -> None:
-            tl = _deref_val(e, self.scope, e.read(lc, self.scope))
-            tr = _deref_val(e, self.scope, e.read(rc, self.scope))
-            if self.scope.is_failed() or tl is T.ANY or tr is T.ANY:
-                return
-            if isinstance(tl, T.IntervalValueType) and isinstance(tr, T.IntervalValueType):
-                lo = _round_down_f64(Fraction(tl.lo) - Fraction(tr.hi))
-                hi = _round_up_f64(Fraction(tl.hi) - Fraction(tr.lo))
-                e.narrow(res_c, T.IntervalValueType(lo, hi), self.scope, "interval-'")
-                self.done = True
-                return
-            fl, fr = _extract_f64(tl), _extract_f64(tr)
-            if fl is not None and fr is not None:
-                e.narrow(res_c, T.make_float64_singleton(_f64_to_pyfloat(fl) - _f64_to_pyfloat(fr)), self.scope, "f64-'")
-                self.done = True
-
-    eng.spawn(_ApproxSubProp(eng.next_prop_id(), scope, "ApproxSub(-')"), [lc, rc, res_c])
-
-
-def _wire_approx_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
-    lc, rc = _split_pair(eng, scope, arg_c, "adivL", "adivR")
-
-    class _ApproxDivProp(E.Propagator):
-        def step(self, e: E.Engine) -> None:
-            tl = _deref_val(e, self.scope, e.read(lc, self.scope))
-            tr = _deref_val(e, self.scope, e.read(rc, self.scope))
-            if self.scope.is_failed() or tl is T.ANY or tr is T.ANY:
-                return
-            if isinstance(tl, T.IntervalValueType) and isinstance(tr, T.IntervalValueType):
-                if tr.lo <= 0.0 <= tr.hi:
-                    e.fail_scope(self.scope, f"Interval division by interval containing 0: {tr.display()}")
-                    self.done = True
-                    return
-                lo1, hi1 = Fraction(tl.lo), Fraction(tl.hi)
-                lo2, hi2 = Fraction(tr.lo), Fraction(tr.hi)
-                corners = (lo1 / lo2, lo1 / hi2, hi1 / lo2, hi1 / hi2)
-                e.narrow(
-                    res_c,
-                    T.IntervalValueType(_round_down_f64(min(corners)), _round_up_f64(max(corners))),
-                    self.scope,
-                    "interval/'",
-                )
-                self.done = True
-                return
-            fl, fr = _extract_f64(tl), _extract_f64(tr)
-            if fl is not None and fr is not None:
-                a, b = _f64_to_pyfloat(fl), _f64_to_pyfloat(fr)
-                if b == 0.0:
-                    if a == 0.0 or math.isnan(a):
-                        out_f = math.nan
-                    else:
-                        out_f = math.inf if a > 0 else -math.inf
-                else:
-                    out_f = a / b
-                e.narrow(res_c, T.make_float64_singleton(out_f), self.scope, "f64/'")
-                self.done = True
-
-    eng.spawn(_ApproxDivProp(eng.next_prop_id(), scope, "ApproxDiv(/')"), [lc, rc, res_c])
+    eng.spawn(_ApproxMulDivProp(eng.next_prop_id(), scope, "ApproxMulDiv(×'/')"), [ops_c, vals_c, res_c])
 
 
 def _normalize_dist_entries(raw_pairs: Sequence[Tuple[Any, Fraction]], elem_type: T.WType) -> T.DistValueType:
@@ -1816,6 +1852,127 @@ def _register_all_type_properties() -> None:
         T.ProcValueType(T.ArrowType(T.NAT, T.NAT, "<=>>"), E.BuiltinProcImpl("Nat.succ", _wire_nat_succ), "Nat.succ"),
     )
 
+    # --- Builtin Algebraic Structure Properties (`.addMonoid`, `.mulMonoid`) ---
+    # Exact types expose `.addMonoid` / `.mulMonoid` as concrete `StructureValueType`s;
+    # approximate types (`Float64`, `Interval`, `Dist`) deliberately do NOT.
+    # Combining them (`Nat.addMonoid + String.addMonoid` or `Empty.addMonoid`) merges
+    # `.T` by Union, `.op` by commutative `+`, `.unit` by lattice Union, and Props by And%.
+    _monoid_lineage = ("Magma", "Semigroup", "Monoid")
+    _cmonoid_lineage = ("Magma", "Semigroup", "Monoid", "CommutativeMonoid")
+
+    def _make_num_monoid_op(carrier: T.WType, is_add: bool) -> T.ProcValueType:
+        op_sym = "+" if is_add else "×"
+        pname = f"{carrier.display()}.{'add' if is_add else 'mul'}"
+
+        def _wire_op(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+            lc, rc = _split_pair(eng, scope, arg_c, f"{pname}L", f"{pname}R")
+
+            class _NumMonoidOpProp(E.Propagator):
+                def step(self, e: E.Engine) -> None:
+                    tl = _deref_val(e, self.scope, e.read(lc, self.scope))
+                    tr = _deref_val(e, self.scope, e.read(rc, self.scope))
+                    if self.scope.is_failed() or _check_not_approx_in_exact_op(e, self.scope, op_sym, tl, tr):
+                        self.done = True
+                        return
+                    e.narrow(lc, carrier, self.scope, f"{pname}-domL")
+                    e.narrow(rc, carrier, self.scope, f"{pname}-domR")
+                    if self.scope.is_failed():
+                        self.done = True
+                        return
+                    e.narrow(res_c, carrier, self.scope, f"{pname}-cod")
+                    tl2 = _deref_val(e, self.scope, e.read(lc, self.scope))
+                    tr2 = _deref_val(e, self.scope, e.read(rc, self.scope))
+                    nl, nr = _coerce_numeric(tl2), _coerce_numeric(tr2)
+                    vl, vr = _num_val(nl), _num_val(nr)
+                    if vl is not None and vr is not None:
+                        ans = (vl + vr) if is_add else (vl * vr)
+                        e.narrow(res_c, T.make_number_singleton(ans), self.scope, f"{pname}-fwd")
+                        self.done = True
+
+            eng.spawn(_NumMonoidOpProp(eng.next_prop_id(), scope, pname), [lc, rc, res_c])
+
+        return T.ProcValueType(
+            T.ArrowType(T.TupleType((carrier, carrier)), carrier, "=>>"),
+            E.BuiltinProcImpl(pname, _wire_op),
+            pname,
+        )
+
+    def _make_str_concat_op() -> T.ProcValueType:
+        def _wire_concat(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+            lc, rc = _split_pair(eng, scope, arg_c, "strCatL", "strCatR")
+
+            class _StrCatProp(E.Propagator):
+                def step(self, e: E.Engine) -> None:
+                    e.narrow(lc, T.STRING, self.scope, "strCat-domL")
+                    e.narrow(rc, T.STRING, self.scope, "strCat-domR")
+                    if self.scope.is_failed():
+                        self.done = True
+                        return
+                    e.narrow(res_c, T.STRING, self.scope, "strCat-cod")
+                    tl = _deref_val(e, self.scope, e.read(lc, self.scope))
+                    tr = _deref_val(e, self.scope, e.read(rc, self.scope))
+                    sl, sr = _coerce_string(tl), _coerce_string(tr)
+                    if isinstance(sl, T.SingletonType) and isinstance(sr, T.SingletonType):
+                        e.narrow(res_c, T.SingletonType(T.STRING, sl.value + sr.value), self.scope, "strCat-fwd")
+                        self.done = True
+
+            eng.spawn(_StrCatProp(eng.next_prop_id(), scope, "String.concat"), [lc, rc, res_c])
+
+        return T.ProcValueType(
+            T.ArrowType(T.TupleType((T.STRING, T.STRING)), T.STRING, "=>>"),
+            E.BuiltinProcImpl("String.concat", _wire_concat),
+            "String.concat",
+        )
+
+    def _make_monoid_struct(
+        carrier: T.WType,
+        op_proc: T.ProcValueType,
+        unit_val: T.WType,
+        commutative: bool,
+    ) -> T.StructureValueType:
+        op_arrow = T.ArrowType(T.TupleType((carrier, carrier)), carrier, "=>>")
+        fields: List[Tuple[str, T.WType]] = [
+            ("T", T.TYPE),
+            ("op", op_arrow),
+            ("unit", carrier),
+            ("assoc", T.PROP),
+            ("twoSidedUnit", T.PROP),
+        ]
+        vals: List[Tuple[str, T.WType]] = [
+            ("T", T.TypeValueType(carrier)),
+            ("op", op_proc),
+            ("unit", unit_val),
+            ("assoc", T.TOP_PROP),
+            ("twoSidedUnit", T.TOP_PROP),
+        ]
+        if commutative:
+            fields.append(("comm", T.PROP))
+            vals.append(("comm", T.TOP_PROP))
+        st = T.StructureType(
+            name="CommutativeMonoid" if commutative else "Monoid",
+            lineage=_cmonoid_lineage if commutative else _monoid_lineage,
+            fields=tuple(fields),
+            base_field="T",
+        )
+        return T.StructureValueType(struct_type=st, values=tuple(vals))
+
+    for num_t in (T.NAT, T.INT, T.RATIONAL, T.REAL):
+        E.register_type_property(
+            num_t,
+            ".addMonoid",
+            _make_monoid_struct(num_t, _make_num_monoid_op(num_t, True), T.SingletonType(T.NAT, 0), commutative=True),
+        )
+        E.register_type_property(
+            num_t,
+            ".mulMonoid",
+            _make_monoid_struct(num_t, _make_num_monoid_op(num_t, False), T.SingletonType(T.NAT, 1), commutative=True),
+        )
+    E.register_type_property(
+        T.STRING,
+        ".addMonoid",
+        _make_monoid_struct(T.STRING, _make_str_concat_op(), T.SingletonType(T.STRING, ""), commutative=False),
+    )
+
 
 _register_all_type_properties()
 
@@ -1890,10 +2047,8 @@ def build_builtin_namespace() -> T.NamespaceType:
         "multiply": _proc("×", _wire_multiply),
         "divide": _proc("/", _wire_divide),
         "exponent": _proc("^", _wire_exponent),
-        "approxAdd": _proc("+'", _wire_approx_add),
-        "approxMul": _proc("×'", _wire_approx_mul),
-        "approxSub": _proc("-'", _wire_approx_sub),
-        "approxDiv": _proc("/'", _wire_approx_div),
+        "approxAddSub": _proc("+'/-'", _wire_approx_add_sub),
+        "approxMulDiv": _proc("×'/'", _wire_approx_mul_div),
         "SubsetType": _proc("//", _wire_subset_type),
         "unionInfix": _proc("∪", _wire_union_infix),
         "intersectionInfix": _proc("∩", _wire_inter_infix),

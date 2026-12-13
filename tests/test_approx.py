@@ -133,11 +133,71 @@ class TestApproximateNumbers(unittest.TestCase):
         self.assertFalse(r.failed, r.scope.fail_reason)
         self.assertEqual(r.get("flatSum"), T.make_float64_singleton(10000000000000002.0))
         self.assertEqual(r.get("nestedSum"), T.make_float64_singleton(10000000000000000.0))
+        self.assertEqual(r.get("mixedAddSub"), T.make_float64_singleton(2.0))
+        self.assertEqual(r.get("mixedMulDiv"), T.make_float64_singleton(10.0))
         self.assertEqual(r.get("halfExact"), T.make_number_singleton(Fraction(1, 2)))
         self.assertEqual(r.get("enclosesOne"), T.SingletonType(T.BOOL, True))
         self.assertEqual(r.get("corrZeroVar"), T.make_number_singleton(0))
         self.assertEqual(r.get("corrDoubleVar"), T.make_number_singleton(1))
         self.assertEqual(r.get("indepSumVar"), T.make_number_singleton(Fraction(1, 2)))
+
+    def test_mixed_approx_addsub_and_muldiv_choice_chains(self) -> None:
+        code = """
+        `big : Float64 = 10000000000000000.0;
+        `one : Float64 = 1.0;
+        `flatCancel   = big +' one -' big +' one;
+        `nestedCancel = (big +' one) -' big +' one;
+        `mulDivExact  = (10.0 : Float64) /' (3.0 : Float64) ×' (3.0 : Float64);
+        `ivA = Interval.of(1, 2);
+        `ivB = Interval.of(3, 5);
+        `ivChain = ivA +' ivB -' ivA;
+        `ivMD = Interval.of(10, 10) /' Interval.of(3, 3) ×' Interval.of(3, 3);
+        `ivMDHasTen = Interval.contains(ivMD, 10);
+        """
+        r = O.compile_and_run_source(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+        self.assertEqual(r.get("flatCancel"), T.make_float64_singleton(2.0))
+        self.assertEqual(r.get("nestedCancel"), T.make_float64_singleton(1.0))
+        self.assertEqual(r.get("mulDivExact"), T.make_float64_singleton(10.0))
+        # [1,2] +' [3,5] -' [1,2] = [1+3-2, 2+5-1] = [2, 6]
+        self.assertEqual(r.get("ivChain"), T.IntervalValueType(2.0, 6.0))
+        self.assertEqual(r.get("ivMDHasTen"), T.SingletonType(T.BOOL, True))
+
+    def test_empty_properties_and_structural_monoid_combine(self) -> None:
+        code = """
+        `comb = Nat.addMonoid + String.addMonoid;
+        `combT = comb.T;
+        `cNat = comb.op(2, 3);
+        `cStr = comb.op("hi ", "wombat");
+
+        `eT = Empty.addMonoid.T;
+        `eNat = Empty.addMonoid.op(10, 32);
+        `eInt = Empty.addMonoid.op(0 - 5, 12);
+        `eStr = Empty.addMonoid.op("cat", "egory");
+        `eUnitNat : Nat = Empty.addMonoid.unit;
+        `eUnitStr : String = Empty.addMonoid.unit;
+
+        `uM = (Nat ∪ String).addMonoid;
+        `uNat = uM.op(7, 8);
+        `uStr = uM.op("a", "b");
+        """
+        r = O.compile_and_run_source(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+        self.assertEqual(r.get("combT"), T.TypeValueType(T.join(T.NAT, T.STRING)))
+        self.assertEqual(r.get("cNat"), T.make_number_singleton(5))
+        self.assertEqual(r.get("cStr"), T.SingletonType(T.STRING, "hi wombat"))
+        self.assertEqual(r.get("eT"), T.TypeValueType(T.join(T.REAL, T.STRING)))
+        self.assertEqual(r.get("eNat"), T.make_number_singleton(42))
+        self.assertEqual(r.get("eInt"), T.make_number_singleton(7))
+        self.assertEqual(r.get("eStr"), T.SingletonType(T.STRING, "category"))
+        self.assertEqual(r.get("eUnitNat"), T.make_number_singleton(0))
+        self.assertEqual(r.get("eUnitStr"), T.SingletonType(T.STRING, ""))
+        self.assertEqual(r.get("uNat"), T.make_number_singleton(15))
+        self.assertEqual(r.get("uStr"), T.SingletonType(T.STRING, "ab"))
+
+        # Float64 has no .addMonoid; Union(Nat, Float64) therefore also has no .addMonoid!
+        self.assertTrue(O.compile_and_run_source("`x = Float64.addMonoid;").failed)
+        self.assertTrue(O.compile_and_run_source("`x = (Nat ∪ Float64).addMonoid;").failed)
 
 
 if __name__ == "__main__":

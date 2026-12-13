@@ -16,13 +16,15 @@
 
 %^import wombat.spec.approx
 
-# --- 1. Repeating Float64 `+'` (Shewchuk single rounding) vs explicit nesting ---
+# --- 1. Repeating Float64 `+'`/`-'` & `×'`/`/'` choice chains vs explicit nesting ---
 `big : Float64 = 10000000000000000.0;
 `one : Float64 = 1.0;
-`flatSum   = big +' one +' one;      # 10000000000000002.0 (exact single final rounding!)
-`permSum   = one +' big +' one;      # 10000000000000002.0 (permutation-invariant!)
-`nestedSum = (big +' one) +' one;    # 10000000000000000.0 (explicit inner rounding)
-`halfExact = toExactRational(roundToFloat64(1 / 2));  # exact Rational 1/2
+`flatSum     = big +' one +' one;         # 10000000000000002.0 (exact single final rounding!)
+`permSum     = one +' big +' one;         # 10000000000000002.0 (permutation-invariant!)
+`nestedSum   = (big +' one) +' one;       # 10000000000000000.0 (explicit inner rounding)
+`mixedAddSub = big +' one -' big +' one;  # 2.0 (mixed +'/-' single Shewchuk rounding!)
+`mixedMulDiv = (10.0 : Float64) /' (3.0 : Float64) ×' (3.0 : Float64);  # 10.0 (exact rational cancel!)
+`halfExact   = toExactRational(roundToFloat64(1 / 2));  # exact Rational 1/2
 
 # --- 2. Outward-rounded validated Interval arithmetic ---
 `third = interval(1 / 3, 1 / 3);

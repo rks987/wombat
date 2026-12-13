@@ -23,7 +23,7 @@ class AstNode:
     end_col: Optional[int]
     level_annot: Optional[Any]
     explicit_parens: bool
-    call_kind: Optional[str]  # 'tight' (200), 'space' (100), or None (explicit operator)
+    call_kind: Optional[str]  # 'call' (100/101) or None (explicit operator)
     op_token: Optional[Any]
     op_info: Optional[Any]
 

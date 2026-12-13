@@ -216,7 +216,7 @@ def needLeft(tok: L.Token, toks: Iterator[L.Token]) -> Tuple[L.Token, Iterator[L
     if tok.tT.tType not in ('Identifier', 'OperatorOnly') or text not in op.withLeft:
         return (
             L.Token(
-                tT=L.TokTT(text=(" " if tok.whiteB4 else ""), tType='OperatorOnly'),
+                tT=L.TokTT(text=" ", tType='OperatorOnly'),
                 indent=-1,
                 whiteB4=False,
                 location=tok.location,
@@ -314,9 +314,7 @@ def getExpr(
             ast.op_token = tok
             ast.op_info = opInfo
             if tok.tT.text == " ":
-                ast.call_kind = "space"
-            elif tok.tT.text == "":
-                ast.call_kind = "tight"
+                ast.call_kind = "call"
 
     if start_pos is not None:
         ast.start_line = start_pos[0]

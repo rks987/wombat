@@ -392,6 +392,43 @@ class Engine:
     def lookup_type_property(self, wtype: T.WType, atom_name: str) -> Optional[T.WType]:
         if (wtype, atom_name) in self.type_properties:
             return self.type_properties[(wtype, atom_name)]
+        # Empty (initial object 0) has all compatible properties by combining all
+        # matching providers registered across types (both engine-local and global).
+        if wtype is T.EMPTY:
+            providers: Dict[T.WType, T.WType] = {}
+            for (t, a), val in _TYPE_PROPERTIES.items():
+                if a == atom_name and t is not T.EMPTY:
+                    providers[t] = val
+            for (t, a), val in self.type_properties.items():
+                if a == atom_name and t is not T.EMPTY:
+                    providers[t] = val
+            if not providers:
+                return None
+            acc: Optional[T.WType] = None
+            for val in providers.values():
+                if acc is None:
+                    acc = val
+                else:
+                    merged = combine_property_values(acc, val)
+                    if merged is None:
+                        return None
+                    acc = merged
+            return acc
+        # Union(A, B) exposes a property iff every member exposes it, combining them structurally.
+        if isinstance(wtype, T.UnionType):
+            acc_u: Optional[T.WType] = None
+            for m in sorted(wtype.members, key=lambda x: x.display()):
+                mv = self.lookup_type_property(m, atom_name)
+                if mv is None:
+                    return None
+                if acc_u is None:
+                    acc_u = mv
+                else:
+                    merged_u = combine_property_values(acc_u, mv)
+                    if merged_u is None:
+                        return None
+                    acc_u = merged_u
+            return acc_u
         return lookup_type_property(wtype, atom_name)
 
     def new_cell(self, name: str = "", init: T.WType = T.ANY, scope: Optional[Scope] = None) -> Cell:
@@ -2323,6 +2360,85 @@ _TYPE_PROPERTIES: Dict[Tuple[T.WType, str], T.WType] = {}
 
 def register_type_property(wtype: T.WType, atom_name: str, value: T.WType) -> None:
     _TYPE_PROPERTIES[(wtype, atom_name)] = value
+
+
+def combine_structure_values(
+    s1: T.StructureValueType,
+    s2: T.StructureValueType,
+) -> Optional[T.StructureValueType]:
+    """Structurally combine two StructureValueTypes field-by-field (`s1 + s2`).
+
+    Used both for explicit structure combining (`Nat.addMonoid + String.addMonoid`)
+    and for `Empty.<prop>` / `Union(A, B).<prop>` property lookup:
+      - Type fields (`TypeValueType`, e.g. `.T`): combined by `Union` (`T.join`).
+      - Procedure fields (`ProcValueType`, e.g. `.op`): commutative `+` (`CombinedProcImpl`).
+      - Nested `StructureValueType` fields: combined recursively.
+      - `Prop` fields (`⊤`, `⊥`, `Prop`): meet (`And%`).
+      - Scalar/value fields (e.g. `.unit`): identical values stay identical; distinct
+        values form `T.join(v1, v2)` so typed narrowing (`u : Nat = ...`) selects uniquely.
+    """
+    d1 = dict(s1.values)
+    d2 = dict(s2.values)
+    common_names = [k for k, _ in s1.values if k in d2]
+    if not common_names:
+        return None
+    combined_vals: List[Tuple[str, T.WType]] = []
+    combined_field_types: List[Tuple[str, T.WType]] = []
+    f1_types = s1.struct_type.field_dict()
+    f2_types = s2.struct_type.field_dict()
+    for k in common_names:
+        cv = combine_property_values(d1[k], d2[k])
+        if cv is None:
+            return None
+        combined_vals.append((k, cv))
+        combined_field_types.append((k, T.join(f1_types.get(k, T.ANY), f2_types.get(k, T.ANY))))
+    common_lineage: List[str] = []
+    for a, b in zip(s1.struct_type.lineage, s2.struct_type.lineage):
+        if a == b:
+            common_lineage.append(a)
+        else:
+            break
+    if s1.struct_type == s2.struct_type and len(common_names) == len(s1.values):
+        out_st = s1.struct_type
+    else:
+        name = (
+            common_lineage[-1]
+            if common_lineage
+            else f"Combined({s1.struct_type.name},{s2.struct_type.name})"
+        )
+        base_f = (
+            s1.struct_type.base_field
+            if s1.struct_type.base_field == s2.struct_type.base_field and s1.struct_type.base_field in d2
+            else None
+        )
+        out_st = T.StructureType(
+            name=name,
+            lineage=tuple(common_lineage) if common_lineage else (name,),
+            fields=tuple(combined_field_types),
+            base_field=base_f,
+        )
+    return T.StructureValueType(struct_type=out_st, values=tuple(combined_vals))
+
+
+def combine_property_values(v1: T.WType, v2: T.WType) -> Optional[T.WType]:
+    """Combine two compatible property values (procedures, structures, types, props, scalars)."""
+    if v1 == v2:
+        return v1
+    if isinstance(v1, T.TypeValueType) and isinstance(v2, T.TypeValueType):
+        return T.TypeValueType(T.join(v1.target, v2.target))
+    if isinstance(v1, T.ProcValueType) and isinstance(v2, T.ProcValueType):
+        dom = T.join(v1.arrow.domain, v2.arrow.domain)
+        cod = T.join(v1.arrow.codomain, v2.arrow.codomain)
+        return T.ProcValueType(
+            T.ArrowType(dom, cod, "=>"),
+            CombinedProcImpl(v1, v2, "+"),
+            f"({v1.name}+{v2.name})",
+        )
+    if isinstance(v1, T.StructureValueType) and isinstance(v2, T.StructureValueType):
+        return combine_structure_values(v1, v2)
+    if v1 in (T.TOP_PROP, T.BOTTOM_PROP, T.PROP) and v2 in (T.TOP_PROP, T.BOTTOM_PROP, T.PROP):
+        return T.meet(v1, v2)
+    return T.join(v1, v2)
 
 
 def lookup_type_property(wtype: T.WType, atom_name: str) -> Optional[T.WType]:

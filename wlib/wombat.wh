@@ -29,8 +29,9 @@
 %^package wombat.core
 
 # --- Core AST-level operators ---
-# Procedure calls: tight juxtaposition (f(x), T.prop, Nat`n) binds tighter than space (f x)
-%^operator ProcedureCall (200) [""] (201)
+# Procedure call: single implicit space/juxtaposition suboperator `[" "]`,
+# inserted whenever an operand expecting nothing after it is followed by one
+# expecting nothing before it (no difference between `f(x)` and `f x`, or `2+3` and `2 + 3`).
 %^operator ProcedureCall (100) [" "] (101)
 
 # ( expr ) -- syntactic grouping only

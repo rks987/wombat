@@ -6,12 +6,13 @@
 # quantities masquerade as exact Monoids under `+` or `×`:
 #   1. Machine Floats (`Float64`, `FiniteFloat64`):
 #        - `FiniteFloat64 isa Rational` (exact dyadic embedding) and `isa Float64`.
-#        - Uses repeating non-associative `+'` and `×'` (`List(T) =>> T`) so flat
-#          sums/products pass all operands at once (Shewchuk single-rounding `fsum`),
-#          and binary `-'` / `/'`.
+#        - Uses repeating non-associative choice chains `a +' b -' c` and `a ×' b /' c`
+#          (just like comparison chains `a < b <= c`), passing all operators and operands
+#          at once for single-rounding Shewchuk summation / exact rational product-quotient.
 #   2. Validated Outward-Rounded Enclosures (`Interval`):
 #        - Closed intervals `[lo, hi]` with directed rounding (`lo` toward -∞, `hi`
-#          toward +∞) so exact sums/products are provably enclosed.
+#          toward +∞) across entire `+'`/`-'` and `×'`/`/'` chains so exact values
+#          are provably enclosed with minimal rounding widening.
 #   3. Probabilistic Approximate Numbers (`Dist`, `RV`):
 #        - Bare marginal `Dist(T)` rejects naive `+` (marginals omit correlation!),
 #          exposing `Dist.dirac`, `Dist.uniform`, `Dist.categorical`, `Dist.expectation`,
@@ -30,10 +31,8 @@
 
 `ApproxArith = < :
   $base = `T : Type;
-  `approxSum : List(T) =>> T;
-  `approxProd : List(T) =>> T;
-  `approxSub : T * T =>> T;
-  `approxDiv : T * T =>> T;
+  `approxAddSub : (List(String) * List(T)) =>> T;
+  `approxMulDiv : (List(String) * List(T)) =>> T;
 >;
 
 # --- Probability Space `(Ω, μ : Dist(Ω))` (Markov Category context) ---

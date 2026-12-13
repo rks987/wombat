@@ -51,7 +51,7 @@ Wombat4 draws selectively on ideas from landmark languages and category theory:
 
 Nearly all syntax is expressed as operators consisting of *suboperators* (keywords or symbol tokens) interspersed with operand slots. An operator with $n$ mandatory suboperators has $n + 1$ slots (one before the first suboperator and one after each), each either expecting an operand or not. After any mandatory suboperator, there may be optional (0 or 1) or repeating (0 or more) suboperators (for example, `,` for tuples and `*` for tuple types are repeating, non-associative operators; unary prefix `,x` creates a 1-tuple `Tuple[T]`).
 
-- *Procedure call:* Tight juxtaposition (`f(x)`, `T.prop`, #raw("Nat`n")) binds tighter than space-separated application (`f x`). When two operands are adjacent, an implicit space suboperator is inserted for procedure call (consequently, an operator ending without an operand cannot share its final suboperator with one expecting a trailing operand).
+- *Procedure call (`[" "]`):* There is a single implicit space/juxtaposition suboperator, represented by `[" "]`, with no distinction between `f(x)`, `f x`, `T.prop`, and #raw("Nat`n"). It arises strictly whenever an operand expecting nothing after it is followed by an operand expecting nothing before it (so `2+3` and `2 + 3` parse identically). Because `[" "]` is an ordinary suboperator, other operators may also use `[" "]` as a suboperator (parenthesize a procedure call whenever `[" "]` has a different meaning inside an enclosing operator). Consequently, an operator ending without an operand cannot share its final suboperator with one expecting a trailing operand.
 - *Types as procedures:* A type `T` applied to a non-`Atom` value `x` constrains `x : T` and returns `T` (used in decorated closure heads such as #raw("Nat`n")). Applied to an `Atom` `.p`, `T.p` returns property `.p` of `T`.
 - *Grouping:* `( expr )` is purely syntactic grouping. `()` is the 0-tuple `unit : Unit = Tuple[]`.
 - *The 4-way operator family:* Relational operators (`<`, `<=`, `>`, `>=`, `=`, `≠`, `:`, `in`) come in four uniform forms (and comparisons chain, e.g. `a < b <= c`):
@@ -230,7 +230,7 @@ This witnesses `Isa%(Int, Rational)`. Lower types convert upward infallibly and 
   - `UnionType(Y, Z)` is the *pushout* of `Y ← (Y ∩ Z) → Z` along `isa` embeddings: values from `Y` and `Z` are glued precisely along their common intersection `Y ∩ Z` (so if `X isa Y` and `X isa Z`, two values in `UnionType(Y, Z)` are equal iff they come from the same `X` value).
   - `IntersectionType(Y, Z)` is the *pullback* of `Y → (Y ∪ Z) ← Z`, inheriting the properties of both `Y` and `Z`.
 - *Reduction rules:* If `X isa Y`, then `Union(X, Y) = Y` and `Intersection(X, Y) = X` (reducing finite sets to antichains). `Union` and `Intersection` flatten nested occurrences, and `Intersection` distributes over `Union`.
-- *Bottom (`Empty = Union(∅) : Type`):* The initial object `0` of the topos — no values and *all* compatible properties.
+- *Bottom (`Empty = Union(∅) : Type`):* The initial object `0` of the topos — no values and *all* compatible properties. When a property (such as `.addMonoid`) is a `Structure` value present on multiple types (e.g. `Nat.addMonoid` and `String.addMonoid`), combining those structure values (`s1 + s2`, or looking up `Empty.addMonoid`) combines their fields recursively: procedure fields (`.op`) combine via commutative `+`, type parameters (`.T`) combine by `Union`, scalar fields (`.unit`) combine by lattice union (narrowing uniquely in any typed context), and `Prop` fields combine by `And%`. Thus `Empty.addMonoid.op` dispatches cleanly across both `Nat` and `String` while `Empty.addMonoid.T` is the `Union` of their carriers.
 - *Top (`Any = Intersection(∅) : Class`):* All typed values across all `Type`s, with no properties other than attempted downcast. Because there is no small universal set in a topos, `Any` lives at `Class` (for any finite program, finite joins stay small in `Type`).
 - *Infinite chains:* Upward chains yield a colimit `Union` whose values are in any member and properties are in all; downward chains yield a limit `Intersection` whose values are in all members and properties are in any (handled via proofs over their generating procedures).
 
@@ -396,7 +396,7 @@ A canonical TLA+ specification takes the form `Spec = Init And% □%[Next]_v And
 
 Exact numeric types (`Nat isa Int isa Rational isa Real`) satisfy `CommutativeMonoid` and field axioms, justifying exact associative operators `+`, `×`, `-`, `/`. Approximate and uncertain quantities do *not* satisfy those algebraic laws, so Wombat4 refuses to let them hijack `+` or `×`, separating them into three honest layers:
 
-== Machine Floating Point (`Float64`, `FiniteFloat64`) and Repeating `+'` / `×'`
+== Machine Floating Point (`Float64`, `FiniteFloat64`) and Repeating Choice Chains (`+'`/`-'`, `×'`/`/'`)
 
 IEEE-754 floating-point arithmetic violates associativity for both addition (`(1e16 + 1) + 1 ≠ 1e16 + (1 + 1)`) and multiplication (double rounding and overflow/underflow), and `NaN` violates reflexive `Eq%`. Accordingly:
 
@@ -404,13 +404,14 @@ IEEE-754 floating-point arithmetic violates associativity for both addition (`(1
   `FiniteFloat64 isa Rational` and `FiniteFloat64 isa Float64` (i.e. `Intersection(Float64, Real) = FiniteFloat64`).
   Converting the other way (`Real` -> `Float64`) is always an explicit rounding operation, never a silent `isa`.
 - *No fake `Monoid`:* `Float64` does *not* expose `.addMonoid` or `.mulMonoid`; using exact `+` or `×` on `Float64` is a type error.
-- *Repeating non-associative operators (`+'`, `×'`) and binary (`-'`, `/'`):* Rather than pretending approximate addition is associative, `+'` and `×'` are *repeating, non-associative* operators (just like `,` and `*`) that pass the entire operand list `List(T) =>> T` at once (an `ApproxListOp`, with no associativity axiom):
-  - `a +' b +' c` passes `[a, b, c]` in a single call, allowing an exact-accumulation backend (Shewchuk / Kulisch superaccumulator) with a *single* final rounding — making flat sums permutation-invariant and dramatically more accurate than naive left-to-right binary rounding.
-  - Explicitly nested `(a +' b) +' c` visibly marks an intermediate rounding boundary.
+- *Repeating non-associative choice chains (`+'`/`-'` and `×'`/`/'`):* Just as comparison chains (`a < b <= c`) choose a suboperator in each repeating slot, approximate additive chains `["+'"|"-'" repeating1 prepend]` and multiplicative chains `["×'"|"/'" repeating1 prepend]` pass the entire sequence of chosen operators and operands at once (no associativity axiom):
+  - `a +' b -' c +' d` passes `(("+'", "-'", "+'"), (a, b, c, d))` in a single call, allowing an exact-accumulation backend (Shewchuk / Kulisch superaccumulator with exact IEEE-754 sign flips) with a *single* final rounding — dramatically more accurate than naive left-to-right binary rounding.
+  - `a ×' b /' c` likewise passes all factors and divisors at once for exact-rational cancellation followed by a *single* final rounding (so `10.0 /' 3.0 ×' 3.0` evaluates to `10.0`).
+  - Explicitly nested `(a +' b) -' c` visibly marks an intermediate rounding boundary.
 
 == Validated Enclosures (`Interval`)
 
-An outward-rounded `Interval(lo, hi)` (with `lo <=% hi`) carries a provable soundness guarantee in `Prop`: whenever $x in [l_1, u_1]$ and $y in [l_2, u_2]$, the exact sum $x + y$ is guaranteed to lie inside `I1 +' I2` (computed by rounding exact lower bounds toward $-infinity$ and upper bounds toward $+infinity$). Exact-rational intervals form a genuine `CommutativeMonoid` (Minkowski sum), while float-backed intervals use repeating `+'` and `×'`. Like all bare set enclosures, independent intervals exhibit the *dependency problem* (`I -' I` widens rather than cancelling to `0`), which leads directly to the probabilistic layer.
+An outward-rounded `Interval(lo, hi)` (with `lo <=% hi`) carries a provable soundness guarantee in `Prop`: whenever $x in [l_1, u_1]$ and $y in [l_2, u_2]$, the exact sum $x + y$ is guaranteed to lie inside `I1 +' I2` (computed by rounding exact lower bounds toward $-infinity$ and upper bounds toward $+infinity$ once across an entire `+'`/`-'` or `×'`/`/'` chain). Exact-rational intervals form a genuine `CommutativeMonoid` (Minkowski sum), while float-backed intervals use the repeating `+'`/`-'` and `×'`/`/'` chains. Like all bare set enclosures, independent intervals exhibit the *dependency problem* (`I -' I` widens rather than cancelling to `0`), which leads directly to the probabilistic layer.
 
 == Probability Distributions (`Dist`) and Correlated Random Variables (`RV`)
 
@@ -421,11 +422,13 @@ Following *Markov Categories* (Fritz, Perrone, Patterson — a core pillar of mo
 - *Correlated uncertain values = Random Variables `RV(Ω, T) = (Ω =>> T)`:* Over a shared probability space `(Ω, μ : Dist(Ω))`, random variables *do* form an honest pointwise `Ring` / `CommutativeMonoid` (`(X + Y)(ω) = X(ω) + Y(ω)`). Correlations cancel automatically (`X - X = 0`), and `Dist.pushforward(μ, rv)` recovers the resulting marginal distribution:
 
 ```
-# Repeating `+'` sums all operands with single Shewchuk rounding:
+# Repeating `+'`/`-'` & `×'`/`/'` choice chains use single final rounding:
 `big : Float64 = 10000000000000000.0;
 `one : Float64 = 1.0;
 `flatSum   = big +' one +' one;      # 10000000000000002.0 (exact single rounding!)
 `nestedSum = (big +' one) +' one;    # 10000000000000000.0 (explicit inner rounding)
+`cancelSum = big +' one -' big +' one;  # 2.0 (exact Shewchuk sum across +' and -')
+`cancelMul = (10.0 : Float64) /' (3.0 : Float64) ×' (3.0 : Float64);  # 10.0
 
 # Correlated RV vs independent Dist convolution:
 `coin = Dist.uniform([0, 1]);

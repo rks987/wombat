@@ -166,6 +166,8 @@ class TestTechSpecSnippets(unittest.TestCase):
         self.assertEqual(flat_s.value, 1e16 + 2.0)
         self.assertIsInstance(nest_s, T.SingletonType)
         self.assertEqual(nest_s.value, 1e16)
+        self.assertEqual(r.get("cancelSum"), T.make_float64_singleton(2.0))
+        self.assertEqual(r.get("cancelMul"), T.make_float64_singleton(10.0))
         corr_zero = r.get("corrZero")
         self.assertIsInstance(corr_zero, T.DistValueType)
         self.assertEqual(corr_zero.entries, ((0, Fraction(1)),))

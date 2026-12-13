@@ -68,10 +68,8 @@ OP_SUB = '{(75)["-"](76)}'
 OP_MUL = '{(80)["×"](80)}'
 OP_DIV = '{(80)["/"](81)}'
 OP_POW = '{(85)["^"](84)}'
-OP_APPROX_ADD = '{(75)["+\'" repeating1 prepend](75)}'
-OP_APPROX_MUL = '{(80)["×\'" repeating1 prepend](80)}'
-OP_APPROX_SUB = '{(75)["-\'"](76)}'
-OP_APPROX_DIV = '{(80)["/\'"](81)}'
+OP_APPROX_ADDSUB = '{(75)["+\'"|"-\'" repeating1 prepend](75)}'
+OP_APPROX_MULDIV = '{(80)["×\'"|"/\'" repeating1 prepend](80)}'
 OP_PIPE = '{(30)["|"](29)}'
 OP_FALLBACK = '{(74)["~" ](74)}'
 OP_FALLBACK_ALT = '{(74)["~"](74)}'
@@ -106,8 +104,6 @@ INFIX_DISPLAY: Dict[str, str] = {
     OP_MUL: "×",
     OP_DIV: "/",
     OP_POW: "^",
-    OP_APPROX_SUB: "-'",
-    OP_APPROX_DIV: "/'",
     OP_PIPE: "|",
     OP_FALLBACK: "~",
     OP_FALLBACK_ALT: "~",
@@ -260,7 +256,7 @@ def format_parenthesized(node: A.AstNode, max_depth: int = 8) -> str:
                 if op == OP_STEP_STUTTER:
                     return f"([{a_s}]_{v_s})"
                 return f"(⟨{a_s}⟩_{v_s})"
-        if op in (OP_CMP_FAIL, OP_CMP_BOOL, OP_CMP_PROP):
+        if op in (OP_CMP_FAIL, OP_CMP_BOOL, OP_CMP_PROP, OP_APPROX_ADDSUB, OP_APPROX_MULDIV):
             p = node.param()
             if isinstance(p, A.AstTuple) and len(p.members) == 2:
                 ops_m = p.members[0].members if isinstance(p.members[0], A.AstTuple) else (p.members[0],)
@@ -279,11 +275,6 @@ def format_parenthesized(node: A.AstNode, max_depth: int = 8) -> str:
             p = node.param()
             ms = p.members if isinstance(p, A.AstTuple) else (p,)
             return "(" + " * ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
-        if op in (OP_APPROX_ADD, OP_APPROX_MUL):
-            p = node.param()
-            ms = p.members if isinstance(p, A.AstTuple) else (p,)
-            sym = "+'" if op == OP_APPROX_ADD else "×'"
-            return "(" + f" {sym} ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
         if op == OP_SPECIFY_TYPE:
             p = node.param()
             if isinstance(p, A.AstTuple) and len(p.members) == 2:
@@ -293,10 +284,10 @@ def format_parenthesized(node: A.AstNode, max_depth: int = 8) -> str:
         # Field access `obj.field`
         if isinstance(node.param(), A.AstLiteral) and node.param().const.startswith("."):
             return f"{format_parenthesized(node.funct(), max_depth - 1)}{node.param().const}"
-        # Procedure call (`tight` or `space`)
+        # Unified procedure call (`[" "]`)
         fn_s = format_parenthesized(node.funct(), max_depth - 1)
         arg_s = format_parenthesized(node.param(), max_depth - 1)
-        if node.call_kind == "tight" and arg_s.startswith("(") and arg_s.endswith(")"):
+        if node.call_kind == "call" and node.param().explicit_parens and arg_s.startswith("(") and arg_s.endswith(")"):
             return f"{fn_s}{arg_s}"
         return f"({fn_s} {arg_s})"
     return str(node)
@@ -453,10 +444,10 @@ def lint_ast(
             return
 
         if _in_target(node):
-            # --- W001: Missing semicolon / newline implicit space-call fusion ---
+            # --- W001: Missing semicolon / newline implicit call fusion ---
             if (
                 isinstance(node, A.AstCall)
-                and node.call_kind == "space"
+                and node.call_kind == "call"
                 and _has_span(node.funct())
                 and _has_span(node.param())
             ):
@@ -538,7 +529,7 @@ def lint_ast(
                                     fixes=(fix_parsed, fix_visual),
                                 )
 
-            # --- W003: Tight call attached to mixfix/prefix trailing slot (`[Next]_vars(s, s')`) ---
+            # --- W003: Procedure call attached to mixfix/prefix trailing slot (`[Next]_vars(s, s')`) ---
             op = _op_id(node)
             if op in (OP_STEP_STUTTER, OP_STEP_STRICT) and isinstance(node, A.AstCall):
                 p = node.param()
@@ -546,7 +537,7 @@ def lint_ast(
                     vars_node = p.members[1]
                     if (
                         isinstance(vars_node, A.AstCall)
-                        and vars_node.call_kind == "tight"
+                        and vars_node.call_kind == "call"
                         and not vars_node.explicit_parens
                         and not (isinstance(vars_node.param(), A.AstLiteral) and vars_node.param().const.startswith("."))
                     ):
@@ -605,7 +596,8 @@ def lint_ast(
                     )
                     is_space_not = (
                         isinstance(lhs, A.AstCall)
-                        and lhs.call_kind == "space"
+                        and lhs.call_kind == "call"
+                        and not lhs.param().explicit_parens
                         and isinstance(lhs.funct(), A.AstIdentifier)
                         and lhs.funct().identifier == "Not%"
                     )

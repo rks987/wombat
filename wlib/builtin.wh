@@ -98,12 +98,10 @@
 `{(80)["/"](81)} = $builtin.divide;
 `{(85)["^"](84)} = $builtin.exponent;
 
-# --- Approximate arithmetic (non-associative; repeating `+'` & `×'` take all operands at once!) ---
+# --- Approximate arithmetic (non-associative choice chains: `a +' b -' c`, `a ×' b /' c`) ---
 `RV(``Omega:Type, ``T:Type) = Omega =>> T;
-`{(75)["+'" repeating1 prepend](75)} = $builtin.approxAdd;
-`{(80)["×'" repeating1 prepend](80)} = $builtin.approxMul;
-`{(75)["-'"](76)} = $builtin.approxSub;
-`{(80)["/'"](81)} = $builtin.approxDiv;
+`{(75)["+'"|"-'" repeating1 prepend](75)} = $builtin.approxAddSub;
+`{(80)["×'"|"/'" repeating1 prepend](80)} = $builtin.approxMulDiv;
 
 # --- Adhesive Type Lattice, Subsets & Conversions ---
 # Note: Isa% and ConvertsTo% return truth values in Prop (=>> Prop, not <=>> Prop),

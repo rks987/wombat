@@ -156,6 +156,35 @@ class TestWombatParserAndBuiltins(unittest.TestCase):
         finally:
             os.unlink(tmp_path)
 
+    def test_unified_space_juxtaposition_and_custom_space_subop(self) -> None:
+        wombat_wh = os.path.abspath(os.path.join(ROOT, "wlib", "wombat.wh"))
+        # 1. `2+3` and `2 + 3` produce identical ASTs (no space subop inserted around infix `+`)
+        a1 = compiler.parse_text(f"%/include {wombat_wh}\n`x = 2+3;\n", "t_no_ws.w")
+        a2 = compiler.parse_text(f"%/include {wombat_wh}\n`x = 2 + 3;\n", "t_ws.w")
+        self.assertEqual(str(a1.expr.stmts[-2]), str(a2.expr.stmts[-2]))
+
+        # 2. `f(x)` and `f x` use the single unified `[" "]` procedure call operator
+        f1 = compiler.parse_text(f"%/include {wombat_wh}\n`y = f(x);\n", "f_tight.w")
+        f2 = compiler.parse_text(f"%/include {wombat_wh}\n`y = f x;\n", "f_space.w")
+        self.assertEqual(str(f1.expr.stmts[-2]), str(f2.expr.stmts[-2]))
+        c1 = f1.expr.stmts[-2].rhs
+        c2 = f2.expr.stmts[-2].rhs
+        self.assertIsInstance(c1, A.AstCall)
+        self.assertIsInstance(c2, A.AstCall)
+        self.assertEqual(c1.call_kind, "call")
+        self.assertEqual(c2.call_kind, "call")
+
+        # 3. `[" "]` is usable as a suboperator in user-defined operators (parenthesizing calls inside)
+        custom = compiler.parse_text(
+            f'%/include {wombat_wh}\n'
+            '`{["pair"] () [" "] () ["end"]} = $builtin.nTuple;\n'
+            '`p1 = pair 1 2 end;\n'
+            '`p2 = pair (f x) (g y) end;\n',
+            "custom_space_subop.w",
+        )
+        self.assertIn('CALL({["pair"] () [" "] () ["end"]}, (1, 2))', str(custom.expr.stmts[-3]))
+        self.assertIn('CALL({["pair"] () [" "] () ["end"]}, (CALL(f, x), CALL(g, y)))', str(custom.expr.stmts[-2]))
+
 
 if __name__ == "__main__":
     unittest.main()
