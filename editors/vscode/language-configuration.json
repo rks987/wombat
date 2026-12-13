@@ -1,0 +1,31 @@
+{
+  "comments": {
+    "lineComment": "#"
+  },
+  "brackets": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["<", ">"],
+    ["⟨", "⟩"],
+    ["{%", "%}"]
+  ],
+  "autoClosingPairs": [
+    { "open": "{%", "close": "%}" },
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "<", "close": ">" },
+    { "open": "⟨", "close": "⟩" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["<", ">"],
+    ["⟨", "⟩"],
+    ["\"", "\""]
+  ],
+  "wordPattern": "(`{0,2}[\\$a-zA-Z\\u0370-\\u03ff\\u1f00-\\u1ffe][_a-zA-Z0-9\\u0370-\\u03ff\\u1f00-\\u1ffe]*[%?]?'*)"
+}

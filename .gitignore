@@ -22,3 +22,5 @@ docs/*.pdf
 .idea/
 .DS_Store
 tempCodeRunnerFile.py
+editors/vscode/node_modules/
+*.vsix

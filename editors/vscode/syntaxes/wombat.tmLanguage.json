@@ -1,0 +1,153 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Wombat4",
+  "scopeName": "source.wombat",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#pragmas" },
+    { "include": "#directives" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#special-dollar" },
+    { "include": "#evil-arrows" },
+    { "include": "#tla-and-logic-ops" },
+    { "include": "#arrows-and-assign" },
+    { "include": "#keywords" },
+    { "include": "#builtin-types" },
+    { "include": "#new-identifiers" },
+    { "include": "#atoms" },
+    { "include": "#size-suffix" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.wombat",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "pragmas": {
+      "patterns": [
+        {
+          "name": "meta.preprocessor.pragma.wombat",
+          "begin": "\\{%",
+          "end": "%\\}",
+          "patterns": [
+            {
+              "name": "keyword.control.pragma.wombat",
+              "match": "\\b(apply|useImpl|implPolicy|pinRep)\\b"
+            }
+          ]
+        }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "name": "keyword.control.directive.wombat",
+          "match": "%[\\^/](?:package|import|export|operator|include|token)\\b"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.wombat",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.wombat",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.wombat",
+          "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+        }
+      ]
+    },
+    "special-dollar": {
+      "patterns": [
+        {
+          "name": "variable.language.wombat",
+          "match": "\\$(?:in|out|self|base|spec|TypeOf|Top|Bottom|TBS|builtin)\\b|\\$(?![a-zA-Z0-9_])"
+        }
+      ]
+    },
+    "evil-arrows": {
+      "patterns": [
+        {
+          "name": "invalid.illegal.evil-arrow.wombat",
+          "match": "🕱(?:=>>|=>|~>>|~>)"
+        }
+      ]
+    },
+    "tla-and-logic-ops": {
+      "patterns": [
+        {
+          "name": "keyword.operator.temporal.wombat",
+          "match": "(?:◇□%|□◇%|□%|◇%|↝%|∀%|∃!%|∃%|⊤|⊥|\\b(?:Always%|Eventually%|EventuallyAlways%|AlwaysEventually%|LeadsTo%|Until%|WeakUntil%|StepStutter|StepStrict|Enabled%|WF%|SF%|And%|and%|Or%|Not%|Implies%|Iff%|Eq%|Neq%|Isa%|ConvertsTo%|Unique%|toOr|toImplies%|toForAll%|toExists%|contradict|tlaInv1|tlaStutterRefine|tlaAlwaysElim|tlaAlwaysIdemp|tlaAlwaysMono|tlaAlwaysAnd|tlaEventuallyIntro|tlaAlwaysToEventually|tlaAlwaysToEventuallyAlways|tlaEventuallyAlwaysToAlwaysEventually|tlaAlwaysEventuallyToEventually|tlaLeadsToFromImplies|tlaLeadsToTrans|tlaLeadsToDisj)\\b)"
+        }
+      ]
+    },
+    "arrows-and-assign": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.wombat",
+          "match": "(?:<<=>>|<=>>|=>>|=>|~>>|~>|->|\\+:=|-:=|×:=|:=|//|⁻¹|@<=%|@>=%|@<%|@>%|@=%|@≠%|<=%|>=%|<%|>%|=%|≠%|<=\\?|>=\\?|<\\?|>\\?|=\\?|==|≠\\?|<=|>=|≠|×|∪|∩|⋃|⋂|∅)"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.wombat",
+          "match": "\\b(?:foreach|do|od|isa|by|convertsTo|isEqual|implementedBy|fastOverride|fastConvert|new|NewType|in|in\\?|in%|@in%)\\b"
+        }
+      ]
+    },
+    "builtin-types": {
+      "patterns": [
+        {
+          "name": "entity.name.type.wombat",
+          "match": "\\b(?:Class|Type|Prop|Any|Empty|Unit|Atom|Bool|String|Nat|Int|Rational|Real|TimeOrder|Assignable|List|Set|MultiSet|Tuple|Vector|DisjointUnion|StructureType|QuotientType|Total|Totalise|Behavior|StateProp|StepProp|TempProp|TlaSpec|Magma|Semigroup|Monoid|CommutativeMonoid|Group|AbelianGroup|TotalOrder|Relation|Equivalence|Decidable|Distinguishable|SmallCategory|Category|NewTypeData)\\b"
+        }
+      ]
+    },
+    "new-identifiers": {
+      "patterns": [
+        {
+          "name": "variable.parameter.free.wombat",
+          "match": "``[a-zA-Z\\u0370-\\u03ff\\u1f00-\\u1ffe][_a-zA-Z0-9\\u0370-\\u03ff\\u1f00-\\u1ffe]*[%?]?'*"
+        },
+        {
+          "name": "entity.name.variable.new.wombat",
+          "match": "`[a-zA-Z\\u0370-\\u03ff\\u1f00-\\u1ffe][_a-zA-Z0-9\\u0370-\\u03ff\\u1f00-\\u1ffe]*[%?]?'*"
+        }
+      ]
+    },
+    "atoms": {
+      "patterns": [
+        {
+          "name": "constant.other.atom.wombat",
+          "match": "\\.\\$?[a-zA-Z\\u0370-\\u03ff\\u1f00-\\u1ffe][_a-zA-Z0-9\\u0370-\\u03ff\\u1f00-\\u1ffe]*[%?]?'*"
+        }
+      ]
+    },
+    "size-suffix": {
+      "patterns": [
+        {
+          "name": "storage.modifier.size.wombat",
+          "match": "(?:↑|\\^\\^)(?:\\([0-9,+\\-`a-zA-Z\\s]+\\)|[+\\-]?[0-9]+|`?[a-zA-Z][a-zA-Z0-9_]*)|[⁰¹²³⁴⁵⁶⁷⁸⁹]+"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "name": "wombat4",
+  "displayName": "Wombat4 Language Support",
+  "description": "Syntax highlighting, precedence/bracketing diagnostics, Topos size & proof checking, TLA+ model checking, hover parse previews, ghost-parens inlay hints, and Unicode math snippets for Wombat4 (.w, .wh).",
+  "version": "0.1.0",
+  "publisher": "wombatlang",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "activationEvents": [
+    "onLanguage:wombat"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "wombat",
+        "aliases": [
+          "Wombat4",
+          "Wombat",
+          "wombat"
+        ],
+        "extensions": [
+          ".w",
+          ".wh"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "wombat",
+        "scopeName": "source.wombat",
+        "path": "./syntaxes/wombat.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Wombat4",
+      "properties": {
+        "wombat.pythonPath": {
+          "type": "string",
+          "default": "python3",
+          "description": "Path to the Python 3 interpreter used to run src/wlsp.py."
+        },
+        "wombat.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional explicit path to src/wlsp.py. Leave empty to auto-detect from the workspace or extension directory."
+        },
+        "wombat.inlayHints.ghostParens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show subtle dimmed ghost parentheses around unparenthesized mixed-precedence expressions."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

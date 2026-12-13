@@ -334,6 +334,25 @@ class TestWombatLspDiagnosticsAndFeatures(unittest.TestCase):
                 if pipe is not None and not pipe.closed:
                     pipe.close()
 
+    def test_vscode_extension_manifests_and_grammar_valid_json(self) -> None:
+        import json
+
+        vs_dir = os.path.join(ROOT, "editors", "vscode")
+        with open(os.path.join(vs_dir, "package.json"), "r", encoding="utf-8") as f:
+            pkg = json.load(f)
+        self.assertEqual(pkg["name"], "wombat4")
+        self.assertEqual(pkg["contributes"]["languages"][0]["extensions"], [".w", ".wh"])
+
+        with open(os.path.join(vs_dir, "language-configuration.json"), "r", encoding="utf-8") as f:
+            lc = json.load(f)
+        self.assertEqual(lc["comments"]["lineComment"], "#")
+
+        with open(os.path.join(vs_dir, "syntaxes", "wombat.tmLanguage.json"), "r", encoding="utf-8") as f:
+            tm = json.load(f)
+        self.assertEqual(tm["scopeName"], "source.wombat")
+        self.assertIn("evil-arrows", tm["repository"])
+        self.assertIn("tla-and-logic-ops", tm["repository"])
+
 
 if __name__ == "__main__":
     unittest.main()

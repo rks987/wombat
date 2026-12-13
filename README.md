@@ -34,9 +34,13 @@ src/
   wproof.py               Mitchell-Bénabou `Prop` & TLA+ formal proof checker
   wimpl.py                Multi-implementation registry, fastOverride/fastConvert & adaptive migration
   wtla.py                 Executable TLA+ trace monitor & Mini-TLC finite-state model checker
-  wombat.py               CLI (`--check-sizes`, `--check-proofs`, `--check-tla`, `--call`, `--rev`)
+  wlint.py                Precedence, bracketing & layout linter (W001..W006 + Quick Fixes)
+  wlsp.py                 Zero-dependency pure-Python JSON-RPC LSP server (stdio)
+  wombat.py               CLI (`--lint`, `--check-sizes`, `--check-proofs`, `--check-tla`, `--call`, `--rev`)
   wbuiltin.py             Bootstrap builtins & minimal evaluator
   utility.py              Error reporting & helpers
+editors/
+  vscode/                 VS Code extension (TextMate grammar, auto-closing brackets, LSP client)
 wlib/
   wombat.wh               Core lexical rules & AST operators (wombat.core)
   builtin.wh              Topos builtins (`Type`, `Prop`, `⊤`, `⊥`, `Class`, `Assignable`, TLA+ ops)
@@ -67,12 +71,38 @@ tests/
 # Run the full test suite
 python3 -m unittest discover -s tests -v
 
-# Run TLA+ model checking on Bounded Counter & Peterson's Mutex
-python3 src/wombat.py --check-sizes --check-tla examples/tla_counter_and_mutex.w
+# Run TLA+ model checking & precedence linter on Bounded Counter & Peterson's Mutex
+python3 src/wombat.py --lint --check-sizes --check-tla examples/tla_counter_and_mutex.w
 
 # Build the specification PDF (requires Typst)
 typst compile docs/techSpec.typ docs/techSpec.pdf
 ```
+
+## Editor / LSP Setup
+
+`src/wlsp.py` is a zero-dependency pure-Python LSP server (stdio JSON-RPC 2.0) providing live syntax/lint/size/proof/TLA+ diagnostics, hover parse previews (`Parsed as: (...)`), ghost-parens inlay hints, go-to-definition, quick fixes, and `\box`/`\evil` Unicode snippets:
+
+- **VS Code:** See [editors/vscode/README.md](editors/vscode/README.md) (`cd editors/vscode && npm install`).
+- **Neovim (`nvim-lspconfig` / native `vim.lsp.start`):**
+  ```lua
+  vim.api.nvim_create_autocmd("FileType", {
+    pattern = "wombat",
+    callback = function()
+      vim.lsp.start({ name = "wombat4", cmd = { "python3", "src/wlsp.py" } })
+    end,
+  })
+  ```
+- **Helix (`~/.config/helix/languages.toml`):**
+  ```toml
+  [[language]]
+  name = "wombat"
+  file-types = ["w", "wh"]
+  language-servers = ["wombat4-lsp"]
+
+  [language-server.wombat4-lsp]
+  command = "python3"
+  args = ["src/wlsp.py"]
+  ```
 
 ## License
 
