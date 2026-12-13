@@ -392,6 +392,12 @@ class Engine:
     def lookup_type_property(self, wtype: T.WType, atom_name: str) -> Optional[T.WType]:
         if (wtype, atom_name) in self.type_properties:
             return self.type_properties[(wtype, atom_name)]
+        # Synthesize canonical `.combinable` structure for Distinguishable, Arrow,
+        # Structure, Tuple, Type, Prop, Union, and Empty (respecting overrides above).
+        if atom_name == ".combinable":
+            if (wtype, atom_name) in _TYPE_PROPERTIES:
+                return _TYPE_PROPERTIES[(wtype, atom_name)]
+            return synthesize_combinable_struct(wtype, self)
         # Empty (initial object 0) has all compatible properties by combining all
         # matching providers registered across types (both engine-local and global).
         if wtype is T.EMPTY:
@@ -414,7 +420,7 @@ class Engine:
                         return None
                     acc = merged
             return acc
-        # Union(A, B) exposes a property iff every member exposes it, combining them structurally.
+        # Union(A, B) exposes a property iff every member exposes it, combining them via Combinable.
         if isinstance(wtype, T.UnionType):
             acc_u: Optional[T.WType] = None
             for m in sorted(wtype.members, key=lambda x: x.display()):
@@ -2362,20 +2368,80 @@ def register_type_property(wtype: T.WType, atom_name: str, value: T.WType) -> No
     _TYPE_PROPERTIES[(wtype, atom_name)] = value
 
 
+_DISTINGUISHABLE_PRIMS: frozenset[T.WType] = frozenset({
+    T.NAT,
+    T.INT,
+    T.RATIONAL,
+    T.REAL,
+    T.FINITE_FLOAT64,
+    T.BOOL,
+    T.STRING,
+    T.ATOM,
+    T.UNIT,
+    T.TIME_ORDER,
+})
+
+
+def _carrier_base(v: T.WType) -> T.WType:
+    if isinstance(v, T.SingletonType):
+        return v.base
+    if isinstance(v, T.VariantSingletonType):
+        return v.du_type
+    if isinstance(v, T.StructureValueType):
+        return v.struct_type
+    if isinstance(v, T.TypeValueType):
+        return T.TYPE
+    if isinstance(v, T.ProcValueType):
+        return v.arrow
+    if v in (T.TOP_PROP, T.BOTTOM_PROP, T.PROP):
+        return T.PROP
+    return v
+
+
+def _combine_scalars_distinguishable(v1: T.WType, v2: T.WType) -> Optional[T.WType]:
+    """Combine scalar/Distinguishable values (or disjoint unions thereof):
+    - Overlapping carrier types (e.g. `Nat` vs `Nat` or `Nat` vs `Int`): MUST agree
+      (`T.meet(y, x) != Empty`), otherwise conflict (`None`).
+    - Disjoint carrier types (e.g. `Nat//[0]` vs `String//[""]` in `Union(Nat, String)`):
+      kept as disjoint branches in `Union(...)`, narrowing uniquely in any typed context.
+    Commutative, associative, and idempotent regardless of fold order.
+    """
+    m1s = list(v1.members) if isinstance(v1, T.UnionType) else [v1]
+    m2s = list(v2.members) if isinstance(v2, T.UnionType) else [v2]
+    acc: List[T.WType] = list(m1s)
+    for x in m2s:
+        bx = _carrier_base(x)
+        overlapped = False
+        new_acc: List[T.WType] = []
+        for y in acc:
+            by = _carrier_base(y)
+            if T.meet(bx, by) is not T.EMPTY:
+                overlapped = True
+                agreed = T.meet(y, x)
+                if agreed is T.EMPTY:
+                    return None
+                new_acc.append(agreed)
+            else:
+                new_acc.append(y)
+        if not overlapped:
+            new_acc.append(x)
+        acc = new_acc
+    return T.join_all(acc)
+
+
 def combine_structure_values(
     s1: T.StructureValueType,
     s2: T.StructureValueType,
 ) -> Optional[T.StructureValueType]:
-    """Structurally combine two StructureValueTypes field-by-field (`s1 + s2`).
+    """Structurally combine two StructureValueTypes field-by-field (`s1 + s2` / `Combinable`).
 
-    Used both for explicit structure combining (`Nat.addMonoid + String.addMonoid`)
-    and for `Empty.<prop>` / `Union(A, B).<prop>` property lookup:
-      - Type fields (`TypeValueType`, e.g. `.T`): combined by `Union` (`T.join`).
-      - Procedure fields (`ProcValueType`, e.g. `.op`): commutative `+` (`CombinedProcImpl`).
-      - Nested `StructureValueType` fields: combined recursively.
-      - `Prop` fields (`⊤`, `⊥`, `Prop`): meet (`And%`).
-      - Scalar/value fields (e.g. `.unit`): identical values stay identical; distinct
-        values form `T.join(v1, v2)` so typed narrowing (`u : Nat = ...`) selects uniquely.
+    - Type fields (`TypeValueType`, e.g. `.T`): combined by `Union` (`T.join`).
+    - Procedure fields (`ProcValueType`, e.g. `.op`): commutative `+` (`CombinedProcImpl`).
+    - Nested `StructureValueType` / `TupleType` fields: combined recursively.
+    - `Prop` fields (`⊤`, `⊥`, `Prop`): meet (`And%`).
+    - Distinguishable scalar fields (e.g. `.unit`, `.re`, `.im`): overlapping carrier
+      types MUST agree (conflict -> `None`); disjoint carriers (e.g. `Nat//[0]` vs
+      `String//[""]`) form `Union(Nat//[0], String//[""])`.
     """
     d1 = dict(s1.values)
     d2 = dict(s2.values)
@@ -2420,10 +2486,38 @@ def combine_structure_values(
     return T.StructureValueType(struct_type=out_st, values=tuple(combined_vals))
 
 
+def _as_prop_kind(v: T.WType) -> Optional[T.WType]:
+    """Unwrap a Prop value (`$Top`, `$Bottom`, `Prop`, `Type//[$Top]`, `Bool.true/false`) to TOP_PROP/BOTTOM_PROP/PROP."""
+    if v in (T.TOP_PROP, T.BOTTOM_PROP, T.PROP):
+        return v
+    if isinstance(v, T.TypeValueType) and v.target in (T.TOP_PROP, T.BOTTOM_PROP, T.PROP):
+        return v.target
+    if isinstance(v, T.SingletonType) and v.base is T.BOOL:
+        return T.TOP_PROP if v.value else T.BOTTOM_PROP
+    return None
+
+
 def combine_property_values(v1: T.WType, v2: T.WType) -> Optional[T.WType]:
-    """Combine two compatible property values (procedures, structures, types, props, scalars)."""
+    """Canonical `Combinable` rule across all Wombat value kinds:
+      - `Prop` values (`⊤`, `⊥`, `Prop`) -> `And%` (meet)
+      - `Type` values -> `Union`
+      - Procedures -> commutative `+` (`CombinedProcImpl`)
+      - `Structure` / `Tuple` values -> field-by-field / element-by-element recursion
+      - `Distinguishable` / scalar values -> equality agreement on overlapping carriers,
+        disjoint `Union` across disjoint carriers.
+    """
     if v1 == v2:
         return v1
+    pk1, pk2 = _as_prop_kind(v1), _as_prop_kind(v2)
+    if pk1 is not None and pk2 is not None and not (
+        isinstance(v1, T.SingletonType) and v1.base is T.BOOL
+        and isinstance(v2, T.SingletonType) and v2.base is T.BOOL
+    ):
+        if pk1 is T.BOTTOM_PROP or pk2 is T.BOTTOM_PROP:
+            return T.BOTTOM_PROP
+        if pk1 is T.TOP_PROP and pk2 is T.TOP_PROP:
+            return T.TOP_PROP
+        return T.PROP
     if isinstance(v1, T.TypeValueType) and isinstance(v2, T.TypeValueType):
         return T.TypeValueType(T.join(v1.target, v2.target))
     if isinstance(v1, T.ProcValueType) and isinstance(v2, T.ProcValueType):
@@ -2436,9 +2530,134 @@ def combine_property_values(v1: T.WType, v2: T.WType) -> Optional[T.WType]:
         )
     if isinstance(v1, T.StructureValueType) and isinstance(v2, T.StructureValueType):
         return combine_structure_values(v1, v2)
-    if v1 in (T.TOP_PROP, T.BOTTOM_PROP, T.PROP) and v2 in (T.TOP_PROP, T.BOTTOM_PROP, T.PROP):
-        return T.meet(v1, v2)
-    return T.join(v1, v2)
+    if isinstance(v1, T.TupleType) and isinstance(v2, T.TupleType):
+        if len(v1.members) != len(v2.members):
+            return None
+        out_m: List[T.WType] = []
+        for a, b in zip(v1.members, v2.members):
+            c = combine_property_values(a, b)
+            if c is None:
+                return None
+            out_m.append(c)
+        return T.TupleType(tuple(out_m))
+    return _combine_scalars_distinguishable(v1, v2)
+
+
+def is_type_combinable(wtype: T.WType, eng: Optional[Engine] = None) -> bool:
+    """Return True iff `wtype` has a canonical `Combinable` instance."""
+    if wtype in _DISTINGUISHABLE_PRIMS or wtype in (T.TYPE, T.PROP, T.EMPTY):
+        return True
+    if isinstance(wtype, (T.ArrowType, T.StructureType)):
+        return True
+    if isinstance(wtype, T.TupleType):
+        return all(is_type_combinable(m, eng) for m in wtype.members)
+    if isinstance(wtype, T.UnionType):
+        return all(is_type_combinable(m, eng) for m in wtype.members)
+    return False
+
+
+def synthesize_combinable_struct(
+    wtype: T.WType,
+    eng: Optional[Engine] = None,
+) -> Optional[T.StructureValueType]:
+    """Synthesize `@<Combinable : T = wtype; combine = ...; idem% = ⊤; comm% = ⊤; assoc% = ⊤;>`."""
+    if not is_type_combinable(wtype, eng):
+        return None
+    pname = f"{wtype.display()}.combinable.combine"
+
+    def _wire_combine(e0: Engine, scope: Scope, arg_c: Cell, res_c: Cell, rev: bool) -> None:
+        lc = e0.new_cell("combL")
+        rc = e0.new_cell("combR")
+        e0.spawn(TupleProp(e0.next_prop_id(), scope, (lc, rc), arg_c), [lc, rc, arg_c])
+
+        class _CombinableProp(Propagator):
+            def step(self, e: Engine) -> None:
+                # Narrow inputs against carrier for Distinguishable / Tuple / Union
+                if wtype in _DISTINGUISHABLE_PRIMS or isinstance(wtype, (T.TupleType, T.UnionType)):
+                    e.narrow(lc, wtype, self.scope, f"{pname}-domL")
+                    e.narrow(rc, wtype, self.scope, f"{pname}-domR")
+                    if self.scope.is_failed():
+                        self.done = True
+                        return
+                tl = e.read(lc, self.scope)
+                tr = e.read(rc, self.scope)
+                if isinstance(tl, T.AssignableRefType):
+                    sv = e.read_store(tl.ref_id, self.scope)
+                    if sv is None:
+                        e.fail_scope(self.scope, "read of uninitialized Assignable")
+                        self.done = True
+                        return
+                    tl = sv if isinstance(sv, T.WType) else getattr(sv, "abstract_type", T.ANY)
+                if isinstance(tr, T.AssignableRefType):
+                    sv = e.read_store(tr.ref_id, self.scope)
+                    if sv is None:
+                        e.fail_scope(self.scope, "read of uninitialized Assignable")
+                        self.done = True
+                        return
+                    tr = sv if isinstance(sv, T.WType) else getattr(sv, "abstract_type", T.ANY)
+                if tl is T.ANY or tr is T.ANY:
+                    return
+                if isinstance(tl, T.TupleType) and any(m is T.ANY for m in tl.members):
+                    return
+                if isinstance(tr, T.TupleType) and any(m is T.ANY for m in tr.members):
+                    return
+                if wtype is T.PROP:
+                    pk1, pk2 = _as_prop_kind(tl), _as_prop_kind(tr)
+                    if pk1 is None or pk2 is None:
+                        e.fail_scope(self.scope, f"Prop.combinable.combine expects Props, got {tl.display()} and {tr.display()}")
+                    elif pk1 is T.BOTTOM_PROP or pk2 is T.BOTTOM_PROP:
+                        e.narrow(res_c, T.BOTTOM_PROP, self.scope, pname)
+                    elif pk1 is T.TOP_PROP and pk2 is T.TOP_PROP:
+                        e.narrow(res_c, T.TOP_PROP, self.scope, pname)
+                    else:
+                        e.narrow(res_c, T.PROP, self.scope, pname)
+                    self.done = True
+                    return
+                if wtype is T.TYPE and not (isinstance(tl, T.TypeValueType) and isinstance(tr, T.TypeValueType)):
+                    e.fail_scope(self.scope, f"Type.combinable.combine expects Types, got {tl.display()} and {tr.display()}")
+                    self.done = True
+                    return
+                if isinstance(wtype, T.ArrowType) and not (isinstance(tl, T.ProcValueType) and isinstance(tr, T.ProcValueType)):
+                    e.fail_scope(self.scope, f"Arrow combinable expects procedures, got {tl.display()} and {tr.display()}")
+                    self.done = True
+                    return
+                if isinstance(wtype, T.StructureType) and not (isinstance(tl, T.StructureValueType) and isinstance(tr, T.StructureValueType)):
+                    e.fail_scope(self.scope, f"{wtype.name}.combinable expects structure values, got {tl.display()} and {tr.display()}")
+                    self.done = True
+                    return
+                comb = combine_property_values(tl, tr)
+                if comb is None:
+                    e.fail_scope(self.scope, f"{pname} disagreement: {tl.display()} vs {tr.display()}")
+                else:
+                    e.narrow(res_c, comb, self.scope, pname)
+                self.done = True
+
+        e0.spawn(_CombinableProp(e0.next_prop_id(), scope, pname), [lc, rc, res_c])
+
+    comb_arrow = T.ArrowType(T.TupleType((wtype, wtype)), wtype, "=>")
+    comb_proc = T.ProcValueType(comb_arrow, BuiltinProcImpl(pname, _wire_combine), pname)
+    st = T.StructureType(
+        name="Combinable",
+        lineage=("Combinable",),
+        fields=(
+            ("T", T.TYPE),
+            ("combine", comb_arrow),
+            ("idem%", T.PROP),
+            ("comm%", T.PROP),
+            ("assoc%", T.PROP),
+        ),
+        base_field="T",
+    )
+    return T.StructureValueType(
+        struct_type=st,
+        values=(
+            ("T", T.TypeValueType(wtype)),
+            ("combine", comb_proc),
+            ("idem%", T.TOP_PROP),
+            ("comm%", T.TOP_PROP),
+            ("assoc%", T.TOP_PROP),
+        ),
+    )
 
 
 def lookup_type_property(wtype: T.WType, atom_name: str) -> Optional[T.WType]:

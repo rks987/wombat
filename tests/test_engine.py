@@ -398,6 +398,60 @@ class TestBidirectionalAndActorNarrowing(unittest.TestCase):
         self.assertEqual(z2.get_field("re"), T.make_number_singleton(7))
         self.assertEqual(z2.get_field("im"), T.make_number_singleton(0))
 
+    def test_combinable_structure_across_all_type_kinds(self) -> None:
+        r = O.compile_and_run_source(
+            '`nOk = Nat.combinable.combine(5, 5);\n'
+            '`sOk = String.combinable.combine("hi", "hi");\n'
+            '`bOk = Bool.combinable.combine(Bool.true, Bool.true);\n'
+            '`ffOk = FiniteFloat64.combinable.combine(1.5 : FiniteFloat64, 1.5 : FiniteFloat64);\n'
+            '`tComb = Type.combinable.combine(Nat, String);\n'
+            '`pTop = Prop.combinable.combine(⊤, ⊤);\n'
+            '`pBot = Prop.combinable.combine(⊤, ⊥);\n'
+            '`tupOk = (Nat * String).combinable.combine((1, "a"), (1, "a"));\n'
+            '`f1 = { Nat//[0] => Nat : 10 };\n'
+            '`f2 = { Nat//[1] => Nat : 20 };\n'
+            '`fComb = (Nat => Nat).combinable.combine(f1, f2);\n'
+            '`fRes0 = fComb(0);\n'
+            '`fRes1 = fComb(1);\n'
+            '`Complex = < : `re : Real; `im : Real; >;\n'
+            '`z1 = @< Complex : re = 1; im = 2; >;\n'
+            '`zOk = Complex.combinable.combine(z1, z1);\n'
+            '`mComb = Monoid.combinable.combine(Nat.addMonoid, String.addMonoid);\n'
+            '`mNat = mComb.op(3, 4);\n'
+            '`mStr = mComb.op("x", "y");\n'
+            '`mT = mComb.T;\n'
+        )
+        self.assertFalse(r.failed, r.scope.fail_reason)
+        self.assertEqual(r.get("nOk"), T.make_number_singleton(5))
+        self.assertEqual(r.get("sOk"), T.SingletonType(T.STRING, "hi"))
+        self.assertEqual(r.get("bOk"), T.SingletonType(T.BOOL, True))
+        self.assertEqual(r.get("ffOk"), T.make_float64_singleton(1.5))
+        self.assertEqual(r.get("tComb"), T.TypeValueType(T.join(T.NAT, T.STRING)))
+        self.assertEqual(r.get("pTop"), T.TOP_PROP)
+        self.assertEqual(r.get("pBot"), T.BOTTOM_PROP)
+        self.assertEqual(r.get("tupOk"), T.TupleType((T.make_number_singleton(1), T.SingletonType(T.STRING, "a"))))
+        self.assertEqual(r.get("fRes0"), T.make_number_singleton(10))
+        self.assertEqual(r.get("fRes1"), T.make_number_singleton(20))
+        self.assertEqual(r.get("zOk"), r.get("z1"))
+        self.assertEqual(r.get("mNat"), T.make_number_singleton(7))
+        self.assertEqual(r.get("mStr"), T.SingletonType(T.STRING, "xy"))
+        self.assertEqual(r.get("mT"), T.TypeValueType(T.join(T.NAT, T.STRING)))
+
+        # Disagreements on Distinguishable / Tuple / Structure / Monoid must fail cleanly!
+        for bad_src in (
+            '`x = Nat.combinable.combine(5, 6);',
+            '`x = String.combinable.combine("a", "b");',
+            '`x = Bool.combinable.combine(Bool.true, Bool.false);',
+            '`x = (Nat * String).combinable.combine((1, "a"), (1, "b"));',
+            '`C = < : `re : Real; `im : Real; >; `z1 = @<C:re=1;im=2;>; `z2 = @<C:re=1;im=3;>; `x = C.combinable.combine(z1, z2);',
+            '`C = < : `re : Real; `im : Real; >; `z1 = @<C:re=1;im=2;>; `z2 = @<C:re=1;im=3;>; `x = z1 + z2;',
+            '`x = Nat.addMonoid + Nat.mulMonoid;',
+            '`x = Monoid.combinable.combine(Nat.addMonoid, Nat.mulMonoid);',
+            '`x = Float64.combinable;',
+        ):
+            with self.subTest(bad_src=bad_src):
+                self.assertTrue(O.compile_and_run_source(bad_src).failed)
+
 
 if __name__ == "__main__":
     unittest.main()

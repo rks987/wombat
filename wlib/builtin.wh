@@ -265,4 +265,14 @@ Neq%(T)(``x:T, ``y:T) = Not%(Eq%(T)(x, y));
   `decidable : Decidable(T * T, le%);
 >;
 
+# Partial commutative, associative, idempotent combine (unifies `+`, structural
+# field-by-field combine, Distinguishable equality agreement, and `Empty.<prop>`).
+`Combinable = < :
+  $base = `T : Type;
+  `combine : T * T => T;
+  `idem% : ∀%{ T`x =>> Prop : combine(x, x) =% x };
+  `comm% : ∀%{ T`x * T`y =>> Prop : combine(x, y) =% combine(y, x) };
+  `assoc% : ∀%{ T`x * T`y * T`z =>> Prop : combine(x, combine(y, z)) =% combine(combine(x, y), z) };
+>;
+
 %^export all
