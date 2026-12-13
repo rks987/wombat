@@ -98,6 +98,8 @@ REAL = PrimType("Real")
 FINITE_FLOAT64 = PrimType("FiniteFloat64")
 FLOAT64 = PrimType("Float64")
 INTERVAL = PrimType("Interval")
+TENSOR = PrimType("Tensor")
+MATRIX = PrimType("Matrix")
 TIME_ORDER = PrimType("TimeOrder")
 
 # Direct `isa` parent edges among ground/kind types (transitive closure computed below)
@@ -108,6 +110,8 @@ _PRIM_SUPERS: Dict[WType, Tuple[WType, ...]] = {
     FINITE_FLOAT64: (RATIONAL, FLOAT64),
     FLOAT64: (TYPE,),
     INTERVAL: (TYPE,),
+    MATRIX: (TENSOR,),
+    TENSOR: (TYPE,),
     BOOL: (PROP,),
     TOP_PROP: (PROP,),
     BOTTOM_PROP: (PROP,),
@@ -139,6 +143,8 @@ _DISJOINT_FAMILIES: Dict[WType, str] = {
     FINITE_FLOAT64: "number",
     FLOAT64: "number",
     INTERVAL: "interval",
+    MATRIX: "tensor",
+    TENSOR: "tensor",
     TIME_ORDER: "time",
 }
 
@@ -275,6 +281,52 @@ class DistValueType(WType):
     def display(self) -> str:
         inner = ", ".join(f"{v}: {p}" for v, p in self.entries)
         return f"Dist({self.elem.display()})//{{{inner}}}"
+
+
+@dataclass(frozen=True)
+class TensorValueType(WType):
+    """Concrete dense rank-(p, q) tensor (unifying Vec, Matrix, and general Tensors).
+
+    - `shape`: tuple of dimension sizes `(d0, d1, ...)`.
+    - `variance`: tuple of `'up'` (contravariant) / `'down'` (covariant) flags matching `shape`.
+      * `vec([...])` -> `shape=(n,)`, `variance=('up',)`
+      * `covec([...])` -> `shape=(n,)`, `variance=('down',)`
+      * `mat([[...]])` -> `shape=(m, n)`, `variance=('up', 'down')` (linear map `(1,1)`-tensor)
+    - `data`: flat row-major tuple of `float` entries.
+    """
+    shape: Tuple[int, ...]
+    variance: Tuple[str, ...]
+    data: Tuple[float, ...]
+
+    @property
+    def rank(self) -> int:
+        return len(self.shape)
+
+    def flat_index(self, idxs: Tuple[int, ...]) -> int:
+        pos = 0
+        stride = 1
+        for dim, ix in zip(reversed(self.shape), reversed(idxs)):
+            pos += ix * stride
+            stride *= dim
+        return pos
+
+    def get_entry(self, idxs: Tuple[int, ...]) -> float:
+        return self.data[self.flat_index(idxs)]
+
+    def display(self) -> str:
+        if len(self.shape) == 1:
+            tag = "Vec" if self.variance == ("up",) else "Covec"
+            inner = ", ".join(repr(x) for x in self.data)
+            return f"{tag}[{inner}]"
+        if len(self.shape) == 2 and self.variance == ("up", "down"):
+            m, n = self.shape
+            rows = [
+                "[" + ", ".join(repr(self.data[i * n + j]) for j in range(n)) + "]"
+                for i in range(m)
+            ]
+            return "Mat[" + ", ".join(rows) + "]"
+        vstr = ",".join("^" if v == "up" else "_" for v in self.variance)
+        return f"Tensor{self.shape}({vstr})[{', '.join(repr(x) for x in self.data)}]"
 
 
 @dataclass(frozen=True)
@@ -785,6 +837,12 @@ def is_subtype(a: WType, b: WType) -> bool:
         if isinstance(b, DistValueType):
             return a.entries == b.entries and is_subtype(a.elem, b.elem)
         return False
+    if isinstance(a, TensorValueType):
+        if b is TENSOR or b is TYPE:
+            return True
+        if b is MATRIX:
+            return len(a.shape) == 2
+        return a == b
 
     # Arrows: contravariant domain, covariant codomain, arrow kind strengthening
     if isinstance(a, ArrowType) and isinstance(b, ArrowType):
@@ -943,7 +1001,7 @@ def meet(a: WType, b: WType) -> WType:
         new_base = meet(a.base, b)
         if new_base is EMPTY:
             return EMPTY
-        if isinstance(new_base, (SingletonType, FiniteSetType)):
+        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, IntervalValueType, DistValueType, StructureValueType)):
             # Preserve SubsetType wrapper if predicate hasn't been checked yet;
             # the propagator engine evaluates predicates against singletons!
             return IntersectionType(frozenset({new_base, a}))
@@ -1246,7 +1304,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, IntervalValueType, DistValueType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, IntervalValueType, DistValueType, TensorValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True

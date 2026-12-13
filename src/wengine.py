@@ -769,7 +769,11 @@ class SubsetCheckProp(Propagator):
         cur = eng.read(self.cell, self.scope)
         if not isinstance(cur, T.IntersectionType):
             return
-        singletons = [m for m in cur.members if isinstance(m, T.SingletonType)]
+        singletons = [
+            m
+            for m in cur.members
+            if isinstance(m, (T.SingletonType, T.TensorValueType, T.IntervalValueType, T.DistValueType, T.StructureValueType))
+        ]
         subsets = [m for m in cur.members if isinstance(m, T.SubsetType)]
         if not singletons or not subsets:
             return
@@ -979,6 +983,89 @@ class FieldAccessProp(Propagator):
                 return
             if self.atom_name == ".mid":
                 eng.narrow(self.out, T.make_float64_singleton(0.5 * (t.lo + t.hi)), self.scope, "interval.mid")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        # 10. TensorValueType fields (`T.rows`, `T.cols`, `T.rank`, `T.shape`, `T.variance`, `T.at`)
+        if isinstance(t, T.TensorValueType):
+            if self.atom_name == ".rank":
+                eng.narrow(self.out, T.make_number_singleton(t.rank, T.NAT), self.scope, "tensor.rank")
+                self.done = True
+                return
+            if self.atom_name == ".rows":
+                if t.rank < 1:
+                    eng.fail_scope(self.scope, f"rank-0 tensor has no .rows")
+                else:
+                    eng.narrow(self.out, T.make_number_singleton(t.shape[0], T.NAT), self.scope, "tensor.rows")
+                self.done = True
+                return
+            if self.atom_name == ".cols":
+                if t.rank < 1:
+                    eng.fail_scope(self.scope, f"rank-0 tensor has no .cols")
+                else:
+                    cols = t.shape[1] if t.rank >= 2 else 1
+                    eng.narrow(self.out, T.make_number_singleton(cols, T.NAT), self.scope, "tensor.cols")
+                self.done = True
+                return
+            if self.atom_name == ".shape":
+                elems = tuple(T.make_number_singleton(d, T.NAT) for d in t.shape)
+                eng.narrow(self.out, T.SingletonType(T.ListType(T.NAT), elems), self.scope, "tensor.shape")
+                self.done = True
+                return
+            if self.atom_name == ".variance":
+                elems = tuple(T.SingletonType(T.STRING, v) for v in t.variance)
+                eng.narrow(self.out, T.SingletonType(T.ListType(T.STRING), elems), self.scope, "tensor.variance")
+                self.done = True
+                return
+            if self.atom_name == ".at":
+                def _wire_tensor_at(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    class _TensorAtProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            at_v = e3.read(arg2, self.scope)
+                            if at_v is T.ANY:
+                                return
+                            if isinstance(at_v, T.SingletonType) and isinstance(at_v.base, T.ListType):
+                                raw_idxs = at_v.value
+                            elif isinstance(at_v, T.TupleType):
+                                raw_idxs = at_v.members
+                            else:
+                                raw_idxs = (at_v,)
+                            if any(m is T.ANY for m in raw_idxs):
+                                return
+                            idxs: List[int] = []
+                            for m in raw_idxs:
+                                if isinstance(m, T.ConstantType):
+                                    pm = T.parse_constant(T.NAT, m.raw)
+                                    if isinstance(pm, T.SingletonType) and isinstance(pm.value, int):
+                                        idxs.append(pm.value)
+                                        continue
+                                elif isinstance(m, T.SingletonType) and isinstance(m.value, int):
+                                    idxs.append(m.value)
+                                    continue
+                                e3.fail_scope(self.scope, f"tensor index must be Nat, got {m.display()}")
+                                self.done = True
+                                return
+                            if len(idxs) != t.rank:
+                                e3.fail_scope(self.scope, f"expected {t.rank} indices for shape {t.shape}, got {len(idxs)}")
+                                self.done = True
+                                return
+                            for ax, (ix, dim) in enumerate(zip(idxs, t.shape)):
+                                if ix < 0 or ix >= dim:
+                                    e3.fail_scope(self.scope, f"index {ix} out of bounds for axis {ax} (size {dim})")
+                                    self.done = True
+                                    return
+                            e3.narrow(res2, T.make_float64_singleton(t.get_entry(tuple(idxs))), self.scope, "tensor.at")
+                            self.done = True
+                    e2.spawn(_TensorAtProp(e2.next_prop_id(), sc2, "Tensor.at"), [arg2, res2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.FLOAT64, "=>"), BuiltinProcImpl("Tensor.at", _wire_tensor_at), "at"),
+                    self.scope,
+                    "tensor.at-proc",
+                )
                 self.done = True
                 return
             eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")

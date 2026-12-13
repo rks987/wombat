@@ -24,8 +24,12 @@ def unquote(s: Optional[str]) -> Optional[str]: # remove leading/trailing " and 
         return s
     if s == '""':
         return '' # special case doesn't match following sanity check
-    assert s[0] == '"' and s[-1] == '"' and s[1] != '"' and s[-2] != '\\' and re.search(r'[^\\]"', s[1:-1]) is None
-    return re.sub(r'\\(.)', r'\1', s[1:-1])
+    assert len(s) >= 2 and s[0] == '"' and s[-1] == '"'
+    inner = s[1:-1]
+    # Verify closing quote is not escaped (must have an even number of trailing backslashes)
+    trailing_bs = len(inner) - len(inner.rstrip('\\'))
+    assert trailing_bs % 2 == 0, f"unterminated quoted string: {s!r}"
+    return re.sub(r'\\(.)', r'\1', inner)
 
 ###def findDeep(x: Any, it: Any) -> bool:
 ###    if x == it: 

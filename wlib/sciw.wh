@@ -18,8 +18,12 @@
 
 `{(75)["+"|"-" repeating1 prepend](75)} = $builtin.sciwAddSub;
 `{(80)["*"|"/" repeating1 prepend](80)} = $builtin.sciwMulDiv;
+`{(80)["\\"](81)} = $builtin.linearSolve;
+`{(80)["⊗" repeating1 prepend](80)} = $builtin.tensorOuter;
+`{(79)["·"](79)} = $builtin.dot;
 `{(85)["^"](84)} = $builtin.sciwPow;
 `{["-"](82)} = $builtin.sciwNeg;
+`{(95)["ᵀ"]} = $builtin.transpose;
 
 # --- Elementary mathematical constants & functions ---
 `pi = $builtin.mathPi;
@@ -32,5 +36,29 @@
 `log   = $builtin.mathLog;
 `abs   = $builtin.mathAbs;
 `atan2 = $builtin.mathAtan2;
+
+# --- Vectors, Matrices & Variance-Tracked Tensors ---
+`Tensor = $builtin.Tensor : Type;
+`Matrix = $builtin.Matrix : Type;
+`SymTensor = Tensor // { : $builtin.isSymmetric($) };
+`AltTensor = Tensor // { : $builtin.isAntisymmetric($) };
+`vec = $builtin.vec;
+`covec = $builtin.covec;
+`mat = $builtin.mat;
+`eye = $builtin.eye;
+`zeros = $builtin.zeros;
+`tensor = $builtin.tensor;
+`transpose = $builtin.transpose;
+`trace = $builtin.trace;
+`det = $builtin.det;
+`inv = $builtin.inv;
+`dot = $builtin.dot;
+`norm = $builtin.norm;
+`contract = $builtin.contract;
+`raiseIdx = $builtin.raiseIdx;
+`lowerIdx = $builtin.lowerIdx;
+`einsum = $builtin.einsum;
+`isSymmetric = $builtin.isSymmetric;
+`isAntisymmetric = $builtin.isAntisymmetric;
 
 %^export all

@@ -72,7 +72,11 @@ OP_APPROX_ADDSUB = '{(75)["+\'"|"-\'" repeating1 prepend](75)}'
 OP_APPROX_MULDIV = '{(80)["×\'"|"/\'" repeating1 prepend](80)}'
 OP_SCIW_ADDSUB = '{(75)["+"|"-" repeating1 prepend](75)}'
 OP_SCIW_MULDIV = '{(80)["*"|"/" repeating1 prepend](80)}'
+OP_SCIW_SOLVE = '{(80)["\\\\"](81)}'
+OP_SCIW_OUTER = '{(80)["⊗" repeating1 prepend](80)}'
+OP_SCIW_DOT = '{(79)["·"](79)}'
 OP_SCIW_NEG = '{["-"](82)}'
+OP_SCIW_TRANSPOSE = '{(95)["ᵀ"]}'
 OP_PIPE = '{(30)["|"](29)}'
 OP_FALLBACK = '{(74)["~" ](74)}'
 OP_FALLBACK_ALT = '{(74)["~"](74)}'
@@ -107,6 +111,8 @@ INFIX_DISPLAY: Dict[str, str] = {
     OP_MUL: "×",
     OP_DIV: "/",
     OP_POW: "^",
+    OP_SCIW_SOLVE: "\\",
+    OP_SCIW_DOT: "·",
     OP_PIPE: "|",
     OP_FALLBACK: "~",
     OP_FALLBACK_ALT: "~",
@@ -280,6 +286,12 @@ def format_parenthesized(node: A.AstNode, max_depth: int = 8) -> str:
             p = node.param()
             ms = p.members if isinstance(p, A.AstTuple) else (p,)
             return "(" + " * ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
+        if op == OP_SCIW_OUTER:
+            p = node.param()
+            ms = p.members if isinstance(p, A.AstTuple) else (p,)
+            return "(" + " ⊗ ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
+        if op == OP_SCIW_TRANSPOSE:
+            return f"({format_parenthesized(node.param(), max_depth - 1)}ᵀ)"
         if op == OP_SPECIFY_TYPE:
             p = node.param()
             if isinstance(p, A.AstTuple) and len(p.members) == 2:

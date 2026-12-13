@@ -117,7 +117,7 @@
       "patterns": [
         {
           "name": "entity.name.type.wombat",
-          "match": "\\b(?:Class|Type|Prop|Any|Empty|Unit|Atom|Bool|String|Nat|Int|Rational|Real|FiniteFloat64|Float64|Interval|Dist|RV|TimeOrder|Assignable|List|Set|MultiSet|Tuple|Vector|DisjointUnion|StructureType|QuotientType|Total|Totalise|Behavior|StateProp|StepProp|TempProp|TlaSpec|ApproxListOp|ApproxArith|ProbSpace|Magma|Semigroup|Monoid|CommutativeMonoid|Group|AbelianGroup|TotalOrder|Combinable|Relation|Equivalence|Decidable|Distinguishable|SmallCategory|Category|NewTypeData)\\b"
+          "match": "\\b(?:Class|Type|Prop|Any|Empty|Unit|Atom|Bool|String|Nat|Int|Rational|Real|FiniteFloat64|Float64|Interval|Dist|RV|TimeOrder|Assignable|List|Set|MultiSet|Tuple|Vector|Tensor|Matrix|SymTensor|AltTensor|DisjointUnion|StructureType|QuotientType|Total|Totalise|Behavior|StateProp|StepProp|TempProp|TlaSpec|ApproxListOp|ApproxArith|ProbSpace|Magma|Semigroup|Monoid|CommutativeMonoid|Group|AbelianGroup|TotalOrder|Combinable|Relation|Equivalence|Decidable|Distinguishable|SmallCategory|Category|NewTypeData)\\b"
         }
       ]
     },

@@ -1654,6 +1654,20 @@ def _wire_sciw_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 e.narrow(res_c, T.IntervalValueType(_round_down_f64(acc_lo), _round_up_f64(acc_hi)), self.scope, "sciw-iv+-")
                 self.done = True
                 return
+            # 4b. Tensor / Matrix / Vector chain (same shape AND same variance!)
+            if any(isinstance(m, T.TensorValueType) for m in deref_items):
+                if not all(isinstance(m, T.TensorValueType) for m in deref_items):
+                    e.fail_scope(self.scope, "cannot add/subtract Tensor with non-Tensor")
+                    self.done = True
+                    return
+                res_t, err = _tensor_add_sub_chain(op_strs, deref_items)  # type: ignore[arg-type]
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert res_t is not None
+                    e.narrow(res_c, res_t, self.scope, "sciw-tensor+-")
+                self.done = True
+                return
             # 5. Float64 / promoted numeric chain (Shewchuk single rounding!)
             if _wants_sciw_float_mode(deref_items):
                 fvals = [_extract_sciw_f64(m) for m in deref_items]
@@ -1735,6 +1749,16 @@ def _wire_sciw_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 e.narrow(res_c, T.IntervalValueType(_round_down_f64(acc_lo), _round_up_f64(acc_hi)), self.scope, "sciw-iv*/")
                 self.done = True
                 return
+            # 3b. Tensor / Matrix / Vector multiplication & scalar division chain
+            if any(isinstance(m, T.TensorValueType) for m in deref_items):
+                res_t, err = _tensor_mul_div_chain(op_strs, deref_items)
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert res_t is not None
+                    e.narrow(res_c, res_t, self.scope, "sciw-tensor*/")
+                self.done = True
+                return
             # 4. Float64 / promoted numeric chain (single final rounding!)
             if _wants_sciw_float_mode(deref_items):
                 fvals = [_extract_sciw_f64(m) for m in deref_items]
@@ -1777,6 +1801,10 @@ def _wire_sciw_neg(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                 e.narrow(res_c, T.IntervalValueType(-t.hi, -t.lo), self.scope, "sciw-neg-iv")
                 self.done = True
                 return
+            if isinstance(t, T.TensorValueType):
+                e.narrow(res_c, T.TensorValueType(t.shape, t.variance, tuple(-x for x in t.data)), self.scope, "sciw-neg-tensor")
+                self.done = True
+                return
             if _wants_sciw_float_mode((t,)):
                 fv = _extract_sciw_f64(t)
                 if fv is not None:
@@ -1807,6 +1835,18 @@ def _wire_sciw_pow(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
             tl = _deref_val(e, self.scope, e.read(lc, self.scope))
             tr = _deref_val(e, self.scope, e.read(rc, self.scope))
             if self.scope.is_failed() or tl is T.ANY or tr is T.ANY:
+                return
+            if isinstance(tl, T.TensorValueType):
+                nr = _coerce_numeric(tr)
+                vr = _num_val(nr)
+                if vr is not None and isinstance(vr, int):
+                    res_p, err = _mat_pow(tl, vr)
+                    if err is not None:
+                        e.fail_scope(self.scope, err)
+                    else:
+                        assert res_p is not None
+                        e.narrow(res_c, res_p, self.scope, "sciw-mat-pow")
+                    self.done = True
                 return
             if _wants_sciw_float_mode((tl, tr)):
                 fl, fr = _extract_sciw_f64(tl), _extract_sciw_f64(tr)
@@ -1887,6 +1927,780 @@ def _wire_math_atan2(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell
                 self.done = True
 
     eng.spawn(_Atan2Prop(eng.next_prop_id(), scope, "Math.atan2"), [yc, xc, res_c])
+
+
+# ---------------------------------------------------------------------------
+# Vectors, Matrices, and Rank-(p, q) Tensors (`wlib/spec/linalg.wh`, `sciw.wh`)
+# ---------------------------------------------------------------------------
+
+def _extract_int_val(t: T.WType) -> Optional[int]:
+    if isinstance(t, T.ConstantType):
+        p = T.parse_constant(T.INT, t.raw)
+        if isinstance(p, T.SingletonType) and isinstance(p.value, int):
+            return p.value
+        return None
+    if isinstance(t, T.SingletonType) and isinstance(t.value, int) and t.base in (T.NAT, T.INT):
+        return t.value
+    return None
+
+
+def _extract_float_list(t: T.WType) -> Optional[List[float]]:
+    if isinstance(t, T.SingletonType) and isinstance(t.base, T.ListType):
+        out: List[float] = []
+        for el in t.value:
+            fv = _extract_sciw_f64(el) if isinstance(el, T.WType) else None
+            if fv is None:
+                return None
+            out.append(_f64_to_pyfloat(fv))
+        return out
+    return None
+
+
+def _tensor_add_sub_chain(
+    op_strs: List[str],
+    tensors: Tuple[T.TensorValueType, ...],
+) -> Tuple[Optional[T.TensorValueType], Optional[str]]:
+    shape = tensors[0].shape
+    var = tensors[0].variance
+    for t in tensors[1:]:
+        if t.shape != shape:
+            return None, f"Tensor shape mismatch in '+'/'-': {shape} vs {t.shape}"
+        if t.variance != var:
+            return None, f"Tensor variance mismatch in '+'/'-': {var} vs {t.variance}"
+    n = len(tensors[0].data)
+    out: List[float] = []
+    for idx in range(n):
+        terms = [tensors[0].data[idx]]
+        for op_s, t in zip(op_strs, tensors[1:]):
+            terms.append(t.data[idx] if op_s == "+" else -t.data[idx])
+        out.append(math.fsum(terms))
+    return T.TensorValueType(shape, var, tuple(out)), None
+
+
+def _tensor_mul_pair(a: T.WType, b: T.WType) -> Tuple[Optional[T.WType], Optional[str]]:
+    # Scalar * Tensor or Tensor * Scalar
+    if isinstance(a, T.TensorValueType) and not isinstance(b, T.TensorValueType):
+        fb = _extract_sciw_f64(b)
+        if fb is None:
+            return None, f"cannot multiply Tensor by {b.display()}"
+        s = _f64_to_pyfloat(fb)
+        return T.TensorValueType(a.shape, a.variance, tuple(x * s for x in a.data)), None
+    if isinstance(b, T.TensorValueType) and not isinstance(a, T.TensorValueType):
+        fa = _extract_sciw_f64(a)
+        if fa is None:
+            return None, f"cannot multiply {a.display()} by Tensor"
+        s = _f64_to_pyfloat(fa)
+        return T.TensorValueType(b.shape, b.variance, tuple(s * x for x in b.data)), None
+    if not (isinstance(a, T.TensorValueType) and isinstance(b, T.TensorValueType)):
+        # Both became scalars mid-chain (e.g. covec * vec * scalar)
+        fa, fb = _extract_sciw_f64(a), _extract_sciw_f64(b)
+        if fa is not None and fb is not None:
+            return T.make_float64_singleton(_f64_to_pyfloat(fa) * _f64_to_pyfloat(fb)), None
+        return None, f"cannot multiply {a.display()} and {b.display()}"
+
+    # Matrix (m, k) * Matrix (k, p) -> Matrix (m, p)
+    if a.rank == 2 and b.rank == 2:
+        m, k1 = a.shape
+        k2, p = b.shape
+        if k1 != k2:
+            return None, f"Matrix multiplication shape mismatch: {a.shape} * {b.shape}"
+        if a.variance[1] == b.variance[0]:
+            return None, f"Matrix multiplication variance mismatch: {a.variance} * {b.variance}"
+        out = [
+            math.fsum(a.data[i * k1 + r] * b.data[r * p + j] for r in range(k1))
+            for i in range(m)
+            for j in range(p)
+        ]
+        return T.TensorValueType((m, p), (a.variance[0], b.variance[1]), tuple(out)), None
+
+    # Matrix (m, k) * Vec (k,) -> Vec (m,)
+    if a.rank == 2 and b.rank == 1:
+        m, k1 = a.shape
+        k2 = b.shape[0]
+        if k1 != k2:
+            return None, f"Matrix-vector shape mismatch: {a.shape} * {b.shape}"
+        if a.variance[1] == b.variance[0]:
+            return None, f"Matrix-vector variance mismatch: {a.variance} * {b.variance}"
+        out = [math.fsum(a.data[i * k1 + r] * b.data[r] for r in range(k1)) for i in range(m)]
+        return T.TensorValueType((m,), (a.variance[0],), tuple(out)), None
+
+    # Covec (k,) * Matrix (k, n) -> Covec (n,)
+    if a.rank == 1 and b.rank == 2:
+        k1 = a.shape[0]
+        k2, n = b.shape
+        if k1 != k2:
+            return None, f"Covector-matrix shape mismatch: {a.shape} * {b.shape}"
+        if a.variance[0] == b.variance[0]:
+            return None, f"Covector-matrix variance mismatch: {a.variance} * {b.variance}"
+        out = [math.fsum(a.data[r] * b.data[r * n + j] for r in range(k1)) for j in range(n)]
+        return T.TensorValueType((n,), (b.variance[1],), tuple(out)), None
+
+    # Covec (k,) * Vec (k,) -> Scalar (natural dual pairing!)
+    if a.rank == 1 and b.rank == 1:
+        if a.shape != b.shape:
+            return None, f"Vector pairing shape mismatch: {a.shape} * {b.shape}"
+        if a.variance[0] == b.variance[0]:
+            return None, f"Cannot multiply two {a.variance[0]} vectors with '*'; use dot(u, v) / '·' or covec"
+        return T.make_float64_singleton(math.fsum(x * y for x, y in zip(a.data, b.data))), None
+
+    return None, f"Unsupported '*' for tensor ranks {a.rank} and {b.rank}; use '⊗', contract, or einsum"
+
+
+def _tensor_mul_div_chain(
+    op_strs: List[str],
+    items: Tuple[T.WType, ...],
+) -> Tuple[Optional[T.WType], Optional[str]]:
+    acc: T.WType = items[0]
+    for op_s, rhs in zip(op_strs, items[1:]):
+        if op_s == "*":
+            nxt, err = _tensor_mul_pair(acc, rhs)
+            if err is not None:
+                return None, err
+            assert nxt is not None
+            acc = nxt
+        else:  # "/"
+            if isinstance(rhs, T.TensorValueType):
+                return None, "Cannot divide by a Tensor/Matrix with '/'; use A \\ b or A * inv(B)"
+            fr = _extract_sciw_f64(rhs)
+            if fr is None:
+                return None, f"cannot divide Tensor by {rhs.display()}"
+            s = _f64_to_pyfloat(fr)
+            if isinstance(acc, T.TensorValueType):
+                acc = T.TensorValueType(acc.shape, acc.variance, tuple(x / s for x in acc.data))
+            else:
+                fa = _extract_sciw_f64(acc)
+                if fa is None:
+                    return None, f"cannot divide {acc.display()} by {rhs.display()}"
+                acc = T.make_float64_singleton(_f64_to_pyfloat(fa) / s)
+    return acc, None
+
+
+def _mat_eye(n: int) -> T.TensorValueType:
+    data = tuple(1.0 if i == j else 0.0 for i in range(n) for j in range(n))
+    return T.TensorValueType((n, n), ("up", "down"), data)
+
+
+def _mat_solve(A: T.TensorValueType, B: T.TensorValueType) -> Tuple[Optional[T.TensorValueType], Optional[str]]:
+    """Solve `A * X = B` via Gaussian elimination with partial pivoting."""
+    if A.rank != 2 or A.shape[0] != A.shape[1]:
+        return None, f"Linear solve A \\ b requires square Matrix A, got shape {A.shape}"
+    n = A.shape[0]
+    if B.rank == 1:
+        if B.shape[0] != n:
+            return None, f"Linear solve shape mismatch: A is {A.shape}, b is {B.shape}"
+        k = 1
+        rhs_cols = [[B.data[i]] for i in range(n)]
+    elif B.rank == 2:
+        if B.shape[0] != n:
+            return None, f"Linear solve shape mismatch: A is {A.shape}, B is {B.shape}"
+        k = B.shape[1]
+        rhs_cols = [[B.data[i * k + j] for j in range(k)] for i in range(n)]
+    else:
+        return None, f"Linear solve RHS must be rank 1 or 2, got rank {B.rank}"
+
+    M = [[A.data[i * n + j] for j in range(n)] + rhs_cols[i] for i in range(n)]
+    for col in range(n):
+        piv_row = max(range(col, n), key=lambda r: abs(M[r][col]))
+        piv = M[piv_row][col]
+        if abs(piv) < 1e-14:
+            return None, "Singular matrix in linear solve / inv"
+        if piv_row != col:
+            M[col], M[piv_row] = M[piv_row], M[col]
+        for r in range(col + 1, n):
+            factor = M[r][col] / M[col][col]
+            if factor != 0.0:
+                for c in range(col, n + k):
+                    M[r][c] -= factor * M[col][c]
+
+    X = [[0.0] * k for _ in range(n)]
+    for i in range(n - 1, -1, -1):
+        diag = M[i][i]
+        for j in range(k):
+            s = math.fsum(M[i][c] * X[c][j] for c in range(i + 1, n))
+            X[i][j] = (M[i][n + j] - s) / diag
+
+    if B.rank == 1:
+        return T.TensorValueType((n,), ("up",), tuple(X[i][0] for i in range(n))), None
+    return T.TensorValueType((n, k), ("up", "down"), tuple(X[i][j] for i in range(n) for j in range(k))), None
+
+
+def _mat_det(A: T.TensorValueType) -> Tuple[Optional[float], Optional[str]]:
+    if A.rank != 2 or A.shape[0] != A.shape[1]:
+        return None, f"det requires a square Matrix, got shape {A.shape}"
+    n = A.shape[0]
+    if n == 0:
+        return 1.0, None
+    M = [[A.data[i * n + j] for j in range(n)] for i in range(n)]
+    sign = 1.0
+    for col in range(n):
+        piv_row = max(range(col, n), key=lambda r: abs(M[r][col]))
+        piv = M[piv_row][col]
+        if abs(piv) < 1e-15:
+            return 0.0, None
+        if piv_row != col:
+            M[col], M[piv_row] = M[piv_row], M[col]
+            sign = -sign
+        for r in range(col + 1, n):
+            factor = M[r][col] / M[col][col]
+            if factor != 0.0:
+                for c in range(col, n):
+                    M[r][c] -= factor * M[col][c]
+    prod = sign
+    for i in range(n):
+        prod *= M[i][i]
+    return prod, None
+
+
+def _mat_pow(A: T.TensorValueType, k: int) -> Tuple[Optional[T.TensorValueType], Optional[str]]:
+    if A.rank != 2 or A.shape[0] != A.shape[1]:
+        return None, f"Matrix power requires square Matrix, got shape {A.shape}"
+    n = A.shape[0]
+    if k == 0:
+        return _mat_eye(n), None
+    base = A
+    exp_k = k
+    if k < 0:
+        inv_a, err = _mat_solve(A, _mat_eye(n))
+        if err is not None:
+            return None, err
+        assert inv_a is not None
+        base = inv_a
+        exp_k = -k
+    acc = _mat_eye(n)
+    cur = base
+    while exp_k > 0:
+        if exp_k & 1:
+            nxt, err = _tensor_mul_pair(acc, cur)
+            if err is not None:
+                return None, err
+            assert isinstance(nxt, T.TensorValueType)
+            acc = nxt
+        exp_k >>= 1
+        if exp_k > 0:
+            nxt, err = _tensor_mul_pair(cur, cur)
+            if err is not None:
+                return None, err
+            assert isinstance(nxt, T.TensorValueType)
+            cur = nxt
+    return acc, None
+
+
+def _iter_shape_indices(shape: Tuple[int, ...]):
+    if not shape:
+        yield ()
+        return
+    for i in range(shape[0]):
+        for rest in _iter_shape_indices(shape[1:]):
+            yield (i,) + rest
+
+
+def _tensor_contract(
+    ten: T.TensorValueType,
+    ax1: int,
+    ax2: int,
+) -> Tuple[Optional[T.WType], Optional[str]]:
+    if ax1 == ax2 or not (0 <= ax1 < ten.rank and 0 <= ax2 < ten.rank):
+        return None, f"contract axes ({ax1}, {ax2}) out of range for rank {ten.rank}"
+    if ten.shape[ax1] != ten.shape[ax2]:
+        return None, f"contract axis sizes disagree: {ten.shape[ax1]} vs {ten.shape[ax2]}"
+    if ten.variance[ax1] == ten.variance[ax2]:
+        return None, f"contract requires opposite variances (up vs down), got ({ten.variance[ax1]}, {ten.variance[ax2]}); use metric raiseIdx/lowerIdx"
+    lo, hi = (ax1, ax2) if ax1 < ax2 else (ax2, ax1)
+    dim = ten.shape[lo]
+    out_shape = tuple(d for idx, d in enumerate(ten.shape) if idx not in (lo, hi))
+    out_var = tuple(v for idx, v in enumerate(ten.variance) if idx not in (lo, hi))
+    out_data: List[float] = []
+    for rem_idx in _iter_shape_indices(out_shape):
+        terms: List[float] = []
+        for k in range(dim):
+            full: List[int] = []
+            ri = 0
+            for ax in range(ten.rank):
+                if ax == lo or ax == hi:
+                    full.append(k)
+                else:
+                    full.append(rem_idx[ri])
+                    ri += 1
+            terms.append(ten.get_entry(tuple(full)))
+        out_data.append(math.fsum(terms))
+    if not out_shape:
+        return T.make_float64_singleton(out_data[0]), None
+    return T.TensorValueType(out_shape, out_var, tuple(out_data)), None
+
+
+def _tensor_raise_or_lower(
+    metric: T.TensorValueType,
+    ten: T.TensorValueType,
+    axis: int,
+    want_var: str,
+) -> Tuple[Optional[T.TensorValueType], Optional[str]]:
+    expected_m_var = ("up", "up") if want_var == "up" else ("down", "down")
+    expected_src_var = "down" if want_var == "up" else "up"
+    if metric.rank != 2 or metric.shape[0] != metric.shape[1]:
+        return None, f"Metric tensor must be square rank-2, got shape {metric.shape}"
+    if metric.variance != expected_m_var:
+        return None, f"Metric tensor for {'raiseIdx' if want_var == 'up' else 'lowerIdx'} must have variance {expected_m_var}, got {metric.variance}"
+    if not (0 <= axis < ten.rank):
+        return None, f"axis {axis} out of range for tensor of rank {ten.rank}"
+    if ten.variance[axis] != expected_src_var:
+        return None, f"axis {axis} already has variance '{ten.variance[axis]}', expected '{expected_src_var}'"
+    n = metric.shape[0]
+    if ten.shape[axis] != n:
+        return None, f"Metric dimension {n} disagrees with tensor axis {axis} size {ten.shape[axis]}"
+    out_var = tuple(want_var if ax == axis else v for ax, v in enumerate(ten.variance))
+    out_data: List[float] = []
+    for out_idx in _iter_shape_indices(ten.shape):
+        i = out_idx[axis]
+        terms: List[float] = []
+        for j in range(n):
+            src_idx = tuple(j if ax == axis else out_idx[ax] for ax in range(ten.rank))
+            terms.append(metric.data[i * n + j] * ten.get_entry(src_idx))
+        out_data.append(math.fsum(terms))
+    return T.TensorValueType(ten.shape, out_var, tuple(out_data)), None
+
+
+def _tensor_einsum(
+    spec: str,
+    tensors: List[T.TensorValueType],
+) -> Tuple[Optional[T.WType], Optional[str]]:
+    clean = spec.replace(" ", "")
+    if "->" in clean:
+        lhs_s, out_s = clean.split("->", 1)
+    else:
+        lhs_s = clean
+        # Standard implicit einsum output: sorted labels appearing once
+        counts: Dict[str, int] = {}
+        for ch in lhs_s.replace(",", ""):
+            counts[ch] = counts.get(ch, 0) + 1
+        out_s = "".join(sorted(k for k, c in counts.items() if c == 1))
+    in_subs = lhs_s.split(",") if lhs_s else []
+    if len(in_subs) != len(tensors):
+        return None, f"einsum expected {len(in_subs)} tensors for '{spec}', got {len(tensors)}"
+    dim_map: Dict[str, int] = {}
+    var_map: Dict[str, str] = {}
+    for ti, (sub, ten) in enumerate(zip(in_subs, tensors)):
+        if len(sub) != ten.rank:
+            return None, f"einsum input #{ti} subscript '{sub}' does not match rank {ten.rank}"
+        for ax, ch in enumerate(sub):
+            d = ten.shape[ax]
+            if ch in dim_map and dim_map[ch] != d:
+                return None, f"einsum dimension mismatch on index '{ch}': {dim_map[ch]} vs {d}"
+            dim_map[ch] = d
+            if ch not in var_map:
+                var_map[ch] = ten.variance[ax]
+    for ch in out_s:
+        if ch not in dim_map:
+            return None, f"einsum output index '{ch}' does not appear in inputs"
+    contract_labels = [ch for ch in dim_map if ch not in out_s]
+    out_shape = tuple(dim_map[ch] for ch in out_s)
+    out_var = tuple(var_map[ch] for ch in out_s)
+    contract_shape = tuple(dim_map[ch] for ch in contract_labels)
+    out_data: List[float] = []
+    for o_vals in _iter_shape_indices(out_shape):
+        env_idx: Dict[str, int] = dict(zip(out_s, o_vals))
+        terms: List[float] = []
+        for c_vals in _iter_shape_indices(contract_shape):
+            for ch, val in zip(contract_labels, c_vals):
+                env_idx[ch] = val
+            prod = 1.0
+            for sub, ten in zip(in_subs, tensors):
+                prod *= ten.get_entry(tuple(env_idx[ch] for ch in sub))
+            terms.append(prod)
+        out_data.append(math.fsum(terms))
+    if not out_shape:
+        return T.make_float64_singleton(out_data[0]), None
+    return T.TensorValueType(out_shape, out_var, tuple(out_data)), None
+
+
+def _wire_vec_ctor(variance_tag: str):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _VecProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                at = e.read(arg_c, self.scope)
+                if at is T.ANY:
+                    return
+                vals = _extract_float_list(at)
+                if vals is None:
+                    return
+                e.narrow(res_c, T.TensorValueType((len(vals),), (variance_tag,), tuple(vals)), self.scope, variance_tag)
+                self.done = True
+        eng.spawn(_VecProp(eng.next_prop_id(), scope, f"Ctor({variance_tag})"), [arg_c, res_c])
+    return _wire
+
+
+def _wire_mat_ctor(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _MatProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            if isinstance(at, T.SingletonType) and isinstance(at.base, T.ListType):
+                rows_raw = at.value
+                if not rows_raw:
+                    e.fail_scope(self.scope, "mat requires at least one row")
+                    self.done = True
+                    return
+                parsed_rows: List[List[float]] = []
+                for row_w in rows_raw:
+                    if not isinstance(row_w, T.WType):
+                        return
+                    rv = _extract_float_list(row_w)
+                    if rv is None:
+                        return
+                    parsed_rows.append(rv)
+                ncols = len(parsed_rows[0])
+                if any(len(r) != ncols for r in parsed_rows):
+                    e.fail_scope(self.scope, "mat rows must all have equal length")
+                    self.done = True
+                    return
+                flat = tuple(x for r in parsed_rows for x in r)
+                e.narrow(res_c, T.TensorValueType((len(parsed_rows), ncols), ("up", "down"), flat), self.scope, "mat")
+                self.done = True
+    eng.spawn(_MatProp(eng.next_prop_id(), scope, "mat"), [arg_c, res_c])
+
+
+def _wire_eye(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _EyeProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            n = _extract_int_val(t)
+            if n is not None:
+                if n < 0:
+                    e.fail_scope(self.scope, f"eye size must be >= 0, got {n}")
+                else:
+                    e.narrow(res_c, _mat_eye(n), self.scope, "eye")
+                self.done = True
+    eng.spawn(_EyeProp(eng.next_prop_id(), scope, "eye"), [arg_c, res_c])
+
+
+def _wire_zeros(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _ZerosProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            if isinstance(at, T.TupleType) and len(at.members) == 2:
+                m, n = _extract_int_val(at.members[0]), _extract_int_val(at.members[1])
+                if m is not None and n is not None:
+                    e.narrow(res_c, T.TensorValueType((m, n), ("up", "down"), (0.0,) * (m * n)), self.scope, "zeros2")
+                    self.done = True
+                return
+            if isinstance(at, T.SingletonType) and isinstance(at.base, T.ListType):
+                dims = [_extract_int_val(el) for el in at.value]
+                if all(d is not None for d in dims):
+                    sh = tuple(d for d in dims if d is not None)
+                    tot = 1
+                    for d in sh:
+                        tot *= d
+                    var = ("up", "down") if len(sh) == 2 else ("up",) * len(sh)
+                    e.narrow(res_c, T.TensorValueType(sh, var, (0.0,) * tot), self.scope, "zerosN")
+                    self.done = True
+                return
+            n1 = _extract_int_val(at)
+            if n1 is not None:
+                e.narrow(res_c, T.TensorValueType((n1,), ("up",), (0.0,) * n1), self.scope, "zeros1")
+                self.done = True
+    eng.spawn(_ZerosProp(eng.next_prop_id(), scope, "zeros"), [arg_c, res_c])
+
+
+def _wire_tensor_ctor(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`tensor(shapeList, varianceList, flatDataList)` -> `TensorValueType`."""
+    class _TensorCtorProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not (isinstance(at, T.TupleType) and len(at.members) == 3):
+                return
+            sh_w, var_w, data_w = at.members
+            if not (isinstance(sh_w, T.SingletonType) and isinstance(sh_w.base, T.ListType)):
+                return
+            if not (isinstance(var_w, T.SingletonType) and isinstance(var_w.base, T.ListType)):
+                return
+            dims = [_extract_int_val(el) for el in sh_w.value]
+            if any(d is None for d in dims):
+                return
+            sh = tuple(d for d in dims if d is not None)
+            vlist: List[str] = []
+            for el in var_w.value:
+                s = _coerce_string(el) if isinstance(el, T.WType) else None
+                if not (isinstance(s, T.SingletonType) and s.base is T.STRING and s.value in ("up", "down")):
+                    e.fail_scope(self.scope, f"tensor variance entries must be 'up' or 'down', got {el}")
+                    self.done = True
+                    return
+                vlist.append(s.value)
+            fdata = _extract_float_list(data_w)
+            if fdata is None:
+                return
+            if len(sh) != len(vlist):
+                e.fail_scope(self.scope, f"tensor shape length {len(sh)} != variance length {len(vlist)}")
+                self.done = True
+                return
+            expected_n = 1
+            for d in sh:
+                expected_n *= d
+            if len(fdata) != expected_n:
+                e.fail_scope(self.scope, f"tensor data length {len(fdata)} != product of shape {sh} ({expected_n})")
+                self.done = True
+                return
+            e.narrow(res_c, T.TensorValueType(sh, tuple(vlist), tuple(fdata)), self.scope, "tensor")
+            self.done = True
+    eng.spawn(_TensorCtorProp(eng.next_prop_id(), scope, "tensor"), [arg_c, res_c])
+
+
+def _wire_linear_solve(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "solveA", "solveB")
+
+    class _SolveProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ta = _deref_val(e, self.scope, e.read(lc, self.scope))
+            tb = _deref_val(e, self.scope, e.read(rc, self.scope))
+            if self.scope.is_failed() or ta is T.ANY or tb is T.ANY:
+                return
+            if isinstance(ta, T.TensorValueType) and isinstance(tb, T.TensorValueType):
+                sol, err = _mat_solve(ta, tb)
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert sol is not None
+                    e.narrow(res_c, sol, self.scope, "solve")
+                self.done = True
+    eng.spawn(_SolveProp(eng.next_prop_id(), scope, "LinearSolve(\\)"), [lc, rc, res_c])
+
+
+def _wire_transpose(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _TransProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.TensorValueType):
+                if t.rank != 2:
+                    e.fail_scope(self.scope, f"transpose requires rank-2 Matrix, got rank {t.rank}")
+                else:
+                    m, n = t.shape
+                    data = tuple(t.data[i * n + j] for j in range(n) for i in range(m))
+                    e.narrow(res_c, T.TensorValueType((n, m), t.variance, data), self.scope, "transpose")
+                self.done = True
+    eng.spawn(_TransProp(eng.next_prop_id(), scope, "transpose"), [arg_c, res_c])
+
+
+def _wire_trace(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _TraceProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.TensorValueType):
+                if t.rank != 2 or t.shape[0] != t.shape[1]:
+                    e.fail_scope(self.scope, f"trace requires square Matrix, got shape {t.shape}")
+                else:
+                    n = t.shape[0]
+                    e.narrow(res_c, T.make_float64_singleton(math.fsum(t.data[i * n + i] for i in range(n))), self.scope, "trace")
+                self.done = True
+    eng.spawn(_TraceProp(eng.next_prop_id(), scope, "trace"), [arg_c, res_c])
+
+
+def _wire_det(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _DetProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.TensorValueType):
+                d, err = _mat_det(t)
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert d is not None
+                    e.narrow(res_c, T.make_float64_singleton(d), self.scope, "det")
+                self.done = True
+    eng.spawn(_DetProp(eng.next_prop_id(), scope, "det"), [arg_c, res_c])
+
+
+def _wire_inv(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _InvProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.TensorValueType):
+                if t.rank != 2 or t.shape[0] != t.shape[1]:
+                    e.fail_scope(self.scope, f"inv requires square Matrix, got shape {t.shape}")
+                    self.done = True
+                    return
+                sol, err = _mat_solve(t, _mat_eye(t.shape[0]))
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert sol is not None
+                    e.narrow(res_c, sol, self.scope, "inv")
+                self.done = True
+    eng.spawn(_InvProp(eng.next_prop_id(), scope, "inv"), [arg_c, res_c])
+
+
+def _wire_dot(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "dotL", "dotR")
+
+    class _DotProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tl = _deref_val(e, self.scope, e.read(lc, self.scope))
+            tr = _deref_val(e, self.scope, e.read(rc, self.scope))
+            if self.scope.is_failed() or tl is T.ANY or tr is T.ANY:
+                return
+            if isinstance(tl, T.TensorValueType) and isinstance(tr, T.TensorValueType):
+                if tl.shape != tr.shape:
+                    e.fail_scope(self.scope, f"dot shape mismatch: {tl.shape} vs {tr.shape}")
+                else:
+                    e.narrow(res_c, T.make_float64_singleton(math.fsum(x * y for x, y in zip(tl.data, tr.data))), self.scope, "dot")
+                self.done = True
+    eng.spawn(_DotProp(eng.next_prop_id(), scope, "dot(·)"), [lc, rc, res_c])
+
+
+def _wire_norm(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _NormProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.TensorValueType):
+                e.narrow(res_c, T.make_float64_singleton(math.sqrt(math.fsum(x * x for x in t.data))), self.scope, "norm")
+                self.done = True
+    eng.spawn(_NormProp(eng.next_prop_id(), scope, "norm"), [arg_c, res_c])
+
+
+def _wire_tensor_outer(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Repeating tensor product `A ⊗ B ⊗ C`."""
+    class _OuterProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            items = at.members if isinstance(at, T.TupleType) else (at,)
+            if any(m is T.ANY for m in items):
+                return
+            deref = tuple(_deref_val(e, self.scope, m) for m in items)
+            if self.scope.is_failed():
+                self.done = True
+                return
+            if not all(isinstance(m, T.TensorValueType) for m in deref):
+                e.fail_scope(self.scope, "Tensor product '⊗' requires Tensor/Vec/Matrix operands")
+                self.done = True
+                return
+            acc = deref[0]
+            assert isinstance(acc, T.TensorValueType)
+            for rhs in deref[1:]:
+                assert isinstance(rhs, T.TensorValueType)
+                acc = T.TensorValueType(
+                    acc.shape + rhs.shape,
+                    acc.variance + rhs.variance,
+                    tuple(x * y for x in acc.data for y in rhs.data),
+                )
+            e.narrow(res_c, acc, self.scope, "tensor⊗")
+            self.done = True
+    eng.spawn(_OuterProp(eng.next_prop_id(), scope, "TensorOuter(⊗)"), [arg_c, res_c])
+
+
+def _wire_contract(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _ContractProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not (isinstance(at, T.TupleType) and len(at.members) == 3):
+                return
+            t = _deref_val(e, self.scope, at.members[0])
+            ax1 = _extract_int_val(at.members[1])
+            ax2 = _extract_int_val(at.members[2])
+            if isinstance(t, T.TensorValueType) and ax1 is not None and ax2 is not None:
+                res, err = _tensor_contract(t, ax1, ax2)
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert res is not None
+                    e.narrow(res_c, res, self.scope, "contract")
+                self.done = True
+    eng.spawn(_ContractProp(eng.next_prop_id(), scope, "contract"), [arg_c, res_c])
+
+
+def _make_raise_lower_wire(want_var: str):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _RLProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                at = e.read(arg_c, self.scope)
+                if not (isinstance(at, T.TupleType) and len(at.members) == 3):
+                    return
+                g = _deref_val(e, self.scope, at.members[0])
+                t = _deref_val(e, self.scope, at.members[1])
+                ax = _extract_int_val(at.members[2])
+                if isinstance(g, T.TensorValueType) and isinstance(t, T.TensorValueType) and ax is not None:
+                    res, err = _tensor_raise_or_lower(g, t, ax, want_var)
+                    if err is not None:
+                        e.fail_scope(self.scope, err)
+                    else:
+                        assert res is not None
+                        e.narrow(res_c, res, self.scope, f"metric-{want_var}")
+                    self.done = True
+        eng.spawn(_RLProp(eng.next_prop_id(), scope, f"metric-{want_var}"), [arg_c, res_c])
+    return _wire
+
+
+def _wire_einsum(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _EinsumProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not (isinstance(at, T.TupleType) and len(at.members) >= 2):
+                return
+            spec_w = _coerce_string(at.members[0])
+            if not (isinstance(spec_w, T.SingletonType) and spec_w.base is T.STRING):
+                return
+            # Accept either `einsum("ij,jk->ik", A, B)` or `einsum("ij,jk->ik", [A, B])`
+            if len(at.members) == 2 and isinstance(at.members[1], T.SingletonType) and isinstance(at.members[1].base, T.ListType):
+                raw_ts = at.members[1].value
+            else:
+                raw_ts = at.members[1:]
+            if any(m is T.ANY for m in raw_ts):
+                return
+            ts = [_deref_val(e, self.scope, m) for m in raw_ts if isinstance(m, T.WType)]
+            if len(ts) != len(raw_ts) or not all(isinstance(t, T.TensorValueType) for t in ts):
+                return
+            res, err = _tensor_einsum(spec_w.value, ts)  # type: ignore[arg-type]
+            if err is not None:
+                e.fail_scope(self.scope, err)
+            else:
+                assert res is not None
+                e.narrow(res_c, res, self.scope, "einsum")
+            self.done = True
+    eng.spawn(_EinsumProp(eng.next_prop_id(), scope, "einsum"), [arg_c, res_c])
+
+
+def _make_symmetry_wire(antisym: bool):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _SymProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+                if self.scope.is_failed() or t is T.ANY:
+                    return
+                if isinstance(t, T.TensorValueType):
+                    if t.rank < 2 or len(set(t.shape)) != 1:
+                        e.narrow(res_c, T.SingletonType(T.BOOL, False), self.scope, "sym-false")
+                        self.done = True
+                        return
+                    sign = -1.0 if antisym else 1.0
+                    ok = True
+                    for idxs in _iter_shape_indices(t.shape):
+                        v1 = t.get_entry(idxs)
+                        for ax in range(t.rank - 1):
+                            swapped = list(idxs)
+                            swapped[ax], swapped[ax + 1] = swapped[ax + 1], swapped[ax]
+                            v2 = t.get_entry(tuple(swapped))
+                            if abs(v1 - sign * v2) > 1e-12:
+                                ok = False
+                                break
+                        if not ok:
+                            break
+                    e.narrow(res_c, T.SingletonType(T.BOOL, ok), self.scope, "sym-check")
+                    self.done = True
+        eng.spawn(_SymProp(eng.next_prop_id(), scope, "isAntisym" if antisym else "isSym"), [arg_c, res_c])
+    return _wire
 
 
 def _normalize_dist_entries(raw_pairs: Sequence[Tuple[Any, Fraction]], elem_type: T.WType) -> T.DistValueType:
@@ -2471,6 +3285,29 @@ def build_builtin_namespace() -> T.NamespaceType:
         "mathLog": _proc("log", _make_unary_math_wire("log", math.log)),
         "mathAbs": _proc("abs", _make_unary_math_wire("abs", abs, preserve_exact_abs=True)),
         "mathAtan2": _proc("atan2", _wire_math_atan2),
+        # Vectors, Matrices & Tensors (`wlib/spec/linalg.wh`, `sciw.wh`)
+        "Tensor": T.TypeValueType(T.TENSOR),
+        "Matrix": T.TypeValueType(T.MATRIX),
+        "vec": _proc("vec", _wire_vec_ctor("up")),
+        "covec": _proc("covec", _wire_vec_ctor("down")),
+        "mat": _proc("mat", _wire_mat_ctor),
+        "eye": _proc("eye", _wire_eye),
+        "zeros": _proc("zeros", _wire_zeros),
+        "tensor": _proc("tensor", _wire_tensor_ctor),
+        "linearSolve": _proc("\\", _wire_linear_solve),
+        "transpose": _proc("transpose", _wire_transpose),
+        "trace": _proc("trace", _wire_trace),
+        "det": _proc("det", _wire_det),
+        "inv": _proc("inv", _wire_inv),
+        "dot": _proc("dot", _wire_dot),
+        "norm": _proc("norm", _wire_norm),
+        "tensorOuter": _proc("⊗", _wire_tensor_outer),
+        "contract": _proc("contract", _wire_contract),
+        "raiseIdx": _proc("raiseIdx", _make_raise_lower_wire("up")),
+        "lowerIdx": _proc("lowerIdx", _make_raise_lower_wire("down")),
+        "einsum": _proc("einsum", _wire_einsum),
+        "isSymmetric": _proc("isSymmetric", _make_symmetry_wire(False)),
+        "isAntisymmetric": _proc("isAntisymmetric", _make_symmetry_wire(True)),
         "SubsetType": _proc("//", _wire_subset_type),
         "unionInfix": _proc("∪", _wire_union_infix),
         "intersectionInfix": _proc("∩", _wire_inter_infix),
