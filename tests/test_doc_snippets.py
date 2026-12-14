@@ -178,6 +178,14 @@ class TestTechSpecSnippets(unittest.TestCase):
             ((0, Fraction(1, 4)), (1, Fraction(1, 2)), (2, Fraction(1, 4))),
         )
 
+    def test_run_appendix_d_custom_env_snippet_verbatim(self) -> None:
+        """Appendix D verbatim snippet: custom operator + prefix helper in user environment."""
+        blocks = extract_techspec_blocks()
+        env_block = next(c for _, c in blocks if "`demoEnv" in c)
+        r = _run_snippet(env_block)
+        self.assertFalse(r.failed, f"Appendix D snippet failed: {r.scope.fail_reason}")
+        self.assertEqual(r.get("demoEnv"), T.make_number_singleton(28))
+
 
 if __name__ == "__main__":
     unittest.main()

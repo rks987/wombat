@@ -317,6 +317,18 @@ class Engine:
             self.trace.append(f"[{scope.name}@{t_start}..{t_end}] {snap.action}")
         return T.AssignableRefType(ref_id, elem_type, label=label)
 
+    def alloc_pointer(
+        self,
+        elem_type: T.WType,
+        init_val: Optional[Any],
+        scope: Scope,
+        label: str = "",
+    ) -> Optional[T.PointerRefType]:
+        ref = self.alloc_assignable(elem_type, init_val, scope, label=label)
+        if ref is None:
+            return None
+        return T.PointerRefType(ref.ref_id, ref.elem, label=ref.label)
+
     def write_store(
         self,
         ref_id: int,
@@ -909,15 +921,23 @@ class FieldAccessProp(Propagator):
             self.done = True
             return
 
-        # 7. Assignable handle properties (`c.get`, `c.set`)
-        if isinstance(t, T.AssignableRefType):
+        # 7. Assignable & Pointer handle properties (`.get`, `.set`, `.asPointer`, `.asAssignable`)
+        if isinstance(t, (T.AssignableRefType, T.PointerRefType)):
+            if self.atom_name == ".asPointer":
+                eng.narrow(self.out, T.PointerRefType(t.ref_id, t.elem, t.label), self.scope, "handle.asPointer")
+                self.done = True
+                return
+            if self.atom_name == ".asAssignable":
+                eng.narrow(self.out, T.AssignableRefType(t.ref_id, t.elem, t.label), self.scope, "handle.asAssignable")
+                self.done = True
+                return
             if self.atom_name == ".get":
                 val = eng.read_store(t.ref_id, self.scope)
                 if val is None:
-                    eng.fail_scope(self.scope, f"read of uninitialized Assignable {t.display()}")
+                    eng.fail_scope(self.scope, f"read of uninitialized handle {t.display()}")
                 else:
                     wval = val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
-                    eng.narrow(self.out, wval, self.scope, "assignable.get")
+                    eng.narrow(self.out, wval, self.scope, "handle.get")
                 self.done = True
                 return
             if self.atom_name == ".set":
@@ -927,7 +947,7 @@ class FieldAccessProp(Propagator):
                             vt = e3.read(arg2, self.scope)
                             if vt is T.ANY:
                                 return
-                            if isinstance(vt, T.AssignableRefType):
+                            if isinstance(vt, T.AssignableRefType) and not isinstance(t.elem, T.AssignableType):
                                 vt = e3.read_store(vt.ref_id, self.scope)
                                 if vt is None:
                                     e3.fail_scope(self.scope, "read of uninitialized Assignable")
@@ -935,15 +955,15 @@ class FieldAccessProp(Propagator):
                                     return
                             written = e3.write_store(t.ref_id, vt, self.scope)
                             if written is not None and isinstance(written, T.WType):
-                                e3.narrow(res2, written, self.scope, "assignable.set")
+                                e3.narrow(res2, written, self.scope, "handle.set")
                             self.done = True
-                    e2.spawn(_BoundSetProp(e2.next_prop_id(), sc2, "Assignable.set"), [arg2, res2])
+                    e2.spawn(_BoundSetProp(e2.next_prop_id(), sc2, "Handle.set"), [arg2, res2])
 
                 eng.narrow(
                     self.out,
-                    T.ProcValueType(T.ArrowType(t.elem, t.elem, "~>>"), BuiltinProcImpl("Assignable.set", _wire_bound_set), "set"),
+                    T.ProcValueType(T.ArrowType(t.elem, t.elem, "~>>"), BuiltinProcImpl("Handle.set", _wire_bound_set), "set"),
                     self.scope,
-                    "assignable.set-proc",
+                    "handle.set-proc",
                 )
                 self.done = True
                 return
@@ -3171,13 +3191,16 @@ def _compile_new_assignable(
                         vt = e.read(val_c, self.scope)
                         if vt is T.ANY:
                             return
-                        if isinstance(vt, T.AssignableRefType):
+                        if isinstance(vt, T.AssignableRefType) and not isinstance(ft.target, T.AssignableType):
                             vt = e.read_store(vt.ref_id, self.scope)
                             if vt is None:
                                 e.fail_scope(self.scope, "read of uninitialized Assignable in new")
                                 self.done = True
                                 return
-                        ref = e.alloc_assignable(ft.target, vt, self.scope, label=label)
+                        if isinstance(ft.target, T.PointerType):
+                            ref: Optional[T.WType] = e.alloc_pointer(ft.target.elem, vt, self.scope, label=label)
+                        else:
+                            ref = e.alloc_assignable(ft.target, vt, self.scope, label=label)
                         if ref is not None:
                             e.narrow(out_cell, ref, self.scope, "new-init")
                         self.done = True
@@ -3200,22 +3223,28 @@ def _compile_new_assignable(
                 init_v = at.members[1]
                 if init_v is T.ANY:
                     return
-                if isinstance(init_v, T.AssignableRefType):
+                if isinstance(init_v, T.AssignableRefType) and not isinstance(elem_t, T.AssignableType):
                     init_v = e.read_store(init_v.ref_id, self.scope)
                     if init_v is None:
                         e.fail_scope(self.scope, "read of uninitialized Assignable in new")
                         self.done = True
                         return
-                ref = e.alloc_assignable(elem_t, init_v, self.scope, label=label)
-                if ref is not None:
-                    e.narrow(out_cell, ref, self.scope, "new-pair")
+                if isinstance(elem_t, T.PointerType):
+                    ref_p: Optional[T.WType] = e.alloc_pointer(elem_t.elem, init_v, self.scope, label=label)
+                else:
+                    ref_p = e.alloc_assignable(elem_t, init_v, self.scope, label=label)
+                if ref_p is not None:
+                    e.narrow(out_cell, ref_p, self.scope, "new-pair")
                 self.done = True
                 return
-            # `new T` (uninitialized)
+            # `new T` or `new Pointer(T)` (uninitialized)
             if isinstance(at, T.TypeValueType):
-                ref = e.alloc_assignable(at.target, None, self.scope, label=label)
-                if ref is not None:
-                    e.narrow(out_cell, ref, self.scope, "new-type")
+                if isinstance(at.target, T.PointerType):
+                    ref_u: Optional[T.WType] = e.alloc_pointer(at.target.elem, None, self.scope, label=label)
+                else:
+                    ref_u = e.alloc_assignable(at.target, None, self.scope, label=label)
+                if ref_u is not None:
+                    e.narrow(out_cell, ref_u, self.scope, "new-type")
                 self.done = True
                 return
             # `new v` (infer element type from initial value!)

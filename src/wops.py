@@ -1081,15 +1081,23 @@ def _wire_new_assignable(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.
                 init_v = _deref_val(e, self.scope, at.members[1])
                 if self.scope.is_failed() or init_v is T.ANY:
                     return
-                ref = e.alloc_assignable(elem_t, init_v, self.scope)
+                ref: Optional[T.WType] = (
+                    e.alloc_pointer(elem_t.elem, init_v, self.scope)
+                    if isinstance(elem_t, T.PointerType)
+                    else e.alloc_assignable(elem_t, init_v, self.scope)
+                )
                 if ref is not None:
                     e.narrow(res_c, ref, self.scope, "new-pair")
                 self.done = True
                 return
             if isinstance(at, T.TypeValueType):
-                ref = e.alloc_assignable(at.target, None, self.scope)
-                if ref is not None:
-                    e.narrow(res_c, ref, self.scope, "new-type")
+                ref2: Optional[T.WType] = (
+                    e.alloc_pointer(at.target.elem, None, self.scope)
+                    if isinstance(at.target, T.PointerType)
+                    else e.alloc_assignable(at.target, None, self.scope)
+                )
+                if ref2 is not None:
+                    e.narrow(res_c, ref2, self.scope, "new-type")
                 self.done = True
                 return
             if isinstance(at, T.SingletonType):
@@ -1112,16 +1120,16 @@ def _wire_assign(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, re
             rt = e.read(rc, self.scope)
             if lt is T.ANY or rt is T.ANY:
                 return
-            if not isinstance(lt, T.AssignableRefType):
-                if isinstance(lt, T.AssignableType):
+            if not isinstance(lt, (T.AssignableRefType, T.PointerRefType)):
+                if isinstance(lt, (T.AssignableType, T.PointerType)):
                     e.narrow(res_c, lt.elem, self.scope, "assign-type")
                     return
-                e.fail_scope(self.scope, f"':=' requires Assignable on left, got {lt.display()}")
+                e.fail_scope(self.scope, f"':=' requires Assignable or Pointer on left, got {lt.display()}")
                 self.done = True
                 return
-            # Dereference RHS if assigning from another Assignable (`c1 := c2`)!
+            # Dereference RHS ONLY if assigning from an Assignable (never auto-deref a Pointer!)
             val: Any = rt
-            if isinstance(rt, T.AssignableRefType):
+            if isinstance(rt, T.AssignableRefType) and not isinstance(lt.elem, T.AssignableType):
                 val = e.read_store(rt.ref_id, self.scope)
                 if val is None:
                     e.fail_scope(self.scope, f"read of uninitialized Assignable {rt.display()}")
@@ -1147,11 +1155,11 @@ def _make_compound_assign_wire(op_sym: str):
                 rt = e.read(rc, self.scope)
                 if lt is T.ANY or rt is T.ANY:
                     return
-                if not isinstance(lt, T.AssignableRefType):
-                    if isinstance(lt, T.AssignableType):
+                if not isinstance(lt, (T.AssignableRefType, T.PointerRefType)):
+                    if isinstance(lt, (T.AssignableType, T.PointerType)):
                         e.narrow(res_c, lt.elem, self.scope, f"{op_sym}:=-type")
                         return
-                    e.fail_scope(self.scope, f"'{op_sym}:=' requires Assignable on left, got {lt.display()}")
+                    e.fail_scope(self.scope, f"'{op_sym}:=' requires Assignable or Pointer on left, got {lt.display()}")
                     self.done = True
                     return
                 cur_val = e.read_store(lt.ref_id, self.scope)
@@ -4340,6 +4348,7 @@ def build_builtin_namespace() -> T.NamespaceType:
         "Vector": T.TypeConstructorType("Vector", lambda arg: T.SymbolicType(f"Vector({arg.display()})")),
         "Dist": T.TypeConstructorType("Dist", lambda elem: T.DistType(elem)),
         "Assignable": T.TypeConstructorType("Assignable", lambda elem: T.AssignableType(elem)),
+        "Pointer": T.TypeConstructorType("Pointer", lambda elem: T.PointerType(elem)),
         "newAssignable": _proc("new", _wire_new_assignable, T.ANY, T.ANY, "~>>"),
         "assign": _proc(":=", _wire_assign, T.ANY, T.ANY, "~>>"),
         "addAssign": _proc("+:=", _make_compound_assign_wire("+"), T.ANY, T.ANY, "~>>"),

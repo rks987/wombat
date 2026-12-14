@@ -263,6 +263,30 @@ class AssignableRefType(WType):
 
 
 @dataclass(frozen=True)
+class PointerType(WType):
+    """Heap-allocated mutable handle `Pointer(elem)` — identical to `Assignable(elem)`
+    except it does NOT implicitly convert/dereference (`no Pointer(X) convertsTo X`),
+    so pointer values can be passed, stored, and moved around safely without Algol-68
+    over-eager dereferencing."""
+    elem: WType
+
+    def display(self) -> str:
+        return f"Pointer({self.elem.display()})"
+
+
+@dataclass(frozen=True)
+class PointerRefType(WType):
+    """Concrete heap handle singleton for `Pointer(elem)` (never auto-dereferenced)."""
+    ref_id: int
+    elem: WType
+    label: str = ""
+
+    def display(self) -> str:
+        tag = self.label or f"#{self.ref_id}"
+        return f"Pointer({self.elem.display()})//[@{tag}]"
+
+
+@dataclass(frozen=True)
 class IntervalValueType(WType):
     """Validated outward-rounded closed interval `[lo, hi]` with `lo <= hi`."""
     lo: float
@@ -915,6 +939,15 @@ def is_subtype(a: WType, b: WType) -> bool:
         if isinstance(b, AssignableRefType):
             return a.ref_id == b.ref_id
         return False
+    # Pointers: identical subtyping to Assignables, disjoint from elem & Assignable
+    if isinstance(a, PointerType) and isinstance(b, PointerType):
+        return is_subtype(a.elem, b.elem)
+    if isinstance(a, PointerRefType):
+        if isinstance(b, PointerType):
+            return is_subtype(a.elem, b.elem)
+        if isinstance(b, PointerRefType):
+            return a.ref_id == b.ref_id
+        return False
 
     # Intervals & Probability Distributions
     if isinstance(a, IntervalValueType):
@@ -1029,6 +1062,10 @@ def _known_disjoint(a: WType, b: WType) -> bool:
         return True
     if isinstance(b, (AssignableType, AssignableRefType)) and not isinstance(a, (AssignableType, AssignableRefType, AnyType, SymbolicType, UnionType, IntersectionType)):
         return True
+    if isinstance(a, (PointerType, PointerRefType)) and not isinstance(b, (PointerType, PointerRefType, AnyType, SymbolicType, UnionType, IntersectionType)):
+        return True
+    if isinstance(b, (PointerType, PointerRefType)) and not isinstance(a, (PointerType, PointerRefType, AnyType, SymbolicType, UnionType, IntersectionType)):
+        return True
     return False
 
 
@@ -1137,6 +1174,19 @@ def meet(a: WType, b: WType) -> WType:
             return EMPTY
         m = meet(a.elem, b.elem)
         return EMPTY if m is EMPTY else AssignableRefType(a.ref_id, m, a.label or b.label)
+    if isinstance(a, PointerType) and isinstance(b, PointerType):
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else PointerType(m)
+    if isinstance(a, PointerRefType) and isinstance(b, PointerType):
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else PointerRefType(a.ref_id, m, a.label)
+    if isinstance(b, PointerRefType) and isinstance(a, PointerType):
+        return meet(b, a)
+    if isinstance(a, PointerRefType) and isinstance(b, PointerRefType):
+        if a.ref_id != b.ref_id:
+            return EMPTY
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else PointerRefType(a.ref_id, m, a.label or b.label)
 
     # StructureType meets (same lineage -> fieldwise meet!)
     if isinstance(a, StructureType) and isinstance(b, StructureType):
@@ -1408,7 +1458,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, CliffordAlgType, PointValueType, AffineScalarValueType, QuantityValueType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, CliffordAlgType, PointValueType, AffineScalarValueType, QuantityValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True

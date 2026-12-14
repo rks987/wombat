@@ -212,6 +212,58 @@ class TestActionsAndAssignable(unittest.TestCase):
         self.assertIs(r.engine.read_store(ref.ref_id, r.scope), migrated)
         self.assertTrue(r.engine.state_trace[-1].action.startswith("migrate nCell: NatUnary -> NatBinary"))
 
+    def test_pointer_no_implicit_deref_and_pointer_to_pointer(self) -> None:
+        """Pointer(X) is identical to Assignable(X) EXCEPT it never implicitly converts to X."""
+        code = """
+        `p = new Pointer(Nat) 10;
+        `q = p;                        # copies pointer handle (same heap slot!)
+        q := 42;
+        `v1 = p.get;                   # 42
+        p +:= 8;
+        `v2 = q.get;                   # 50
+        p.set(7);
+        `v3 = p.get;                   # 7
+
+        # Pointer-to-pointer: moving pointers around with ZERO accidental dereferencing!
+        `pA = new Pointer(Nat) 100;
+        `pB = new Pointer(Nat) 200;
+        `pp = new Pointer(Pointer(Nat)) pA;
+        `beforeSwap = pp.get.get;      # 100
+        pp := pB;
+        `afterSwap = pp.get.get;       # 200
+
+        # Explicit .asAssignable / .asPointer views share the exact same heap cell
+        `aView = p.asAssignable;
+        `sumViaView = aView + 3;       # 10 (Assignable auto-derefs!)
+        aView := 99;
+        `pAfterView = p.get;           # 99
+        `backPtr = aView.asPointer;
+        `backVal = backPtr.get;        # 99
+
+        # Transactional rollback on failed partial action works on Pointer too
+        `tryFail = { : p := 777 ; @⊥ } ~ { : p.get };
+        `afterRollback = tryFail();    # 99 (777 rolled back!)
+        """
+        r = O.compile_and_run_source(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+
+        self.assertIsInstance(r.get("p"), T.PointerRefType)
+        self.assertEqual(r.get("v1"), T.make_number_singleton(42))
+        self.assertEqual(r.get("v2"), T.make_number_singleton(50))
+        self.assertEqual(r.get("v3"), T.make_number_singleton(7))
+        self.assertEqual(r.get("beforeSwap"), T.make_number_singleton(100))
+        self.assertEqual(r.get("afterSwap"), T.make_number_singleton(200))
+        self.assertEqual(r.get("sumViaView"), T.make_number_singleton(10))
+        self.assertEqual(r.get("pAfterView"), T.make_number_singleton(99))
+        self.assertEqual(r.get("backVal"), T.make_number_singleton(99))
+        self.assertEqual(r.get("afterRollback"), T.make_number_singleton(99))
+
+        # Pointer(Nat) MUST NOT implicitly dereference to Nat!
+        self.assertTrue(O.compile_and_run_source("`p = new Pointer(Nat) 5; `n : Nat = p;").failed)
+        self.assertTrue(O.compile_and_run_source("`p = new Pointer(Nat) 5; `p2 = new Pointer(Nat) 1; p2 := p;").failed)
+        # Passing Pointer(Nat) where plain Nat is expected MUST NOT auto-deref
+        self.assertTrue(O.compile_and_run_source("`p = new Pointer(Nat) 5; `f = { Nat`n =>> Nat : n + 1 }; `y = f p;").failed)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -308,20 +308,21 @@ Pure expressions (`=>`, `=>>`) live timelessly inside the small topos $cal(E)$. 
 - *Sequencing (`;`):* In `a ; b`, `a`'s value is discarded, failure of `a` propagates, and `b`'s value is returned. Whenever `a` and `b` are actions, `;` imposes `end(a) < start(b)` in `TimeOrder`; when `a` and `b` are pure, they remain timeless and may advance concurrently.
 - *Transactional partial actions (`~>`):* If a partial action fails (narrows to `Empty`), any tentative mutable-state updates performed inside that failing branch are rolled back, preserving clean failure-driven branching with `+` and `~`.
 
-== Mutable State: `Assignable(X)`, `new`, `:=`, and Implicit Dereferencing
+== Mutable State: `Assignable(X)`, `Pointer(X)`, `new`, `:=`, and Dereferencing
 
-Following Algol 68 and Robert Harper, identifiers always denote *immutable values*. Mutable state is represented by an `Assignable(X)` — an immutable heap-allocated reference handle in `Type` (`Assignable : Type <=>> Type`):
+Following Algol 68 and Robert Harper, identifiers always denote *immutable values*. Mutable state is represented by an immutable heap-allocated reference handle in `Type`. Experience with Algol 68 showed that over-eager implicit dereferencing can make moving, storing, and passing pointer values awkward; Wombat4 therefore provides *two* twin handle constructors (`Assignable : Type <=>> Type` and `Pointer : Type <=>> Type`):
 
-- *Heap allocation (`new`):* `new X` is an action (`~>> Assignable(X)`) allocating a fresh assignable cell holding an `X` on the heap (optionally initialized immediately, e.g. `c = new Nat 0`, or allocated and assigned via `c = new Nat ; c := 0`).
-- *Implicit dereferencing (`Assignable(X) convertsTo X`):* In direct homage to Algol 68's dereferencing coercion and Wombat's Universal Conversion Rule (Section 6.3), every `Assignable(X)` converts automatically to `X` by executing a read action at the current `TimeOrder`:
+- *Heap allocation (`new`):* `new X` is an action (`~>> Assignable(X)`) allocating a fresh assignable cell holding an `X` on the heap (optionally initialized immediately, e.g. `c = new Nat 0`, or allocated and assigned via `c = new Nat ; c := 0`). Likewise `new Pointer(X)` / `new Pointer(X) init` allocates a fresh `Pointer(X)` cell on the same `TimeOrder` heap.
+- *`Assignable(X)` — implicit dereferencing (`Assignable(X) convertsTo X`):* In direct homage to Algol 68's dereferencing coercion and Wombat's Universal Conversion Rule (Section 6.3), every `Assignable(X)` converts automatically to `X` by executing a read action at the current `TimeOrder`:
   ```
   foreach X:Type do
     Assignable(X) convertsTo X by Assignable(X).get;
   od
   ```
   Thus an assignable counter `c : Assignable(Nat)` may be read directly wherever a `Nat` is expected (e.g. `c + 1` or `n = c`), while explicit `c.get` remains available when a procedure value is needed.
-- *Assignment and compound updates (`:=`, `+:=`, `-:=`, `×:=`):* Writing to an `Assignable(X)` uses Algol 68's `:=` operator (`x := v`, an action updating `x`'s stored value at the action's `TimeOrder` step). Compound update operators (`x +:= d`, `x -:= d`, `x ×:= d`, etc.) perform an atomic read-modify-write step equivalent to `x := x + d` (likewise for `-`, `×`, and other binary operations).
-- *Interaction with rigid `NewType`s:* Inside an `Assignable(T)` for a rigid `NewType` `T` (such as `Assignable(Nat)` or `Assignable(List(X))`), handle identity and `TimeOrder` are strictly preserved while the stored immutable value of type `T` may still migrate transparently between concrete implementations (Appendix A.4 and C.3).
+- *`Pointer(X)` — explicit dereferencing only (no `convertsTo X`):* `Pointer(X)` is structurally identical to `Assignable(X)` (supporting `:=`, `+:=`, `-:=`, `×:=`, `.get`, `.set`, and transactional rollback on `~>`), *except* that `Pointer(X)` does *not* implicitly convert to `X`. Writing `p + 1` or `n : Nat = p` is a type error (one writes `p.get + 1` explicitly), making pointer-to-pointer handles (`Pointer(Pointer(Nat))`), lists of pointers, and pointer-moving procedures completely immune to accidental dereferencing. Explicit `.asPointer` and `.asAssignable` views switch between the two handle types over the exact same underlying heap cell.
+- *Assignment and compound updates (`:=`, `+:=`, `-:=`, `×:=`):* Writing to an `Assignable(X)` or `Pointer(X)` uses Algol 68's `:=` operator (`x := v`, an action updating `x`'s stored value at the action's `TimeOrder` step). Assigning `a1 := a2` between two `Assignable`s copies the stored value via auto-deref, whereas a `Pointer` on the right-hand side is never auto-dereferenced (use `p1 := p2.get` to copy values, or `pp := p` to move a pointer into a `Pointer(Pointer(X))`). Compound update operators (`x +:= d`, `x -:= d`, `x ×:= d`) perform an atomic read-modify-write step.
+- *Interaction with rigid `NewType`s:* Inside an `Assignable(T)` or `Pointer(T)` for a rigid `NewType` `T` (such as `Assignable(Nat)` or `Assignable(List(X))`), handle identity and `TimeOrder` are strictly preserved while the stored immutable value of type `T` may still migrate transparently between concrete implementations (Appendix A.4 and C.3).
 
 == Temporal Logic and TLA+ Verification inside the Topos
 
@@ -559,3 +560,29 @@ Dynamic values of a rigid `NewType` `T` use a lightweight tagged header `(Abstra
 - *Dispatch:* Unary operations use per-type dispatch tables accelerated by inline caches. Binary operations (`append`, `eq`) take a fast same-`RepId` path, check for specialized cross-rep kernels (e.g. wrapping an `ArrayList` as a leaf chunk inside a `RopeList` in $O(log n)$), or convert the smaller operand via the link-time `ConverterTable`.
 - *Amortized adaptive migration:* To prevent thrashing on $O(n)$ conversions, runtime migration uses a competitive ski-rental / hysteresis bound: migrate an object (or patch its allocation site) only once cumulative excess slow-path work exceeds a small constant multiple of conversion cost. Because pure Wombat values are immutable, in-place migration is a safe benign race; inside `Assignable(T)` cells, migration updates the stored payload/tag while preserving cell identity and `TimeOrder`.
 - *Lazy coinductive conversion & FFI pinning:* Infinite types (`Stream(X)`, computable `Real`) convert via lazy streaming transducers. External `Action`s (I/O, GPU DMA, C FFI) pin an explicit ABI layout (`{% pinRep ... %}`) at the boundary.
+
+#pagebreak()
+= Appendix D: How to Create Your Own Environment
+
+Because nearly all syntax in Wombat4 is user-definable via mixfix and repeating operators, domain communities do not need to compromise the strict mathematical core (`wlib/wombat.wh`) to enjoy natural, idiomatic notation. Instead, a domain environment is simply a reusable `.wh` header (modeled on `wlib/sciw.wh`, documented in `docs/sciw.typ`) that layers custom operators, numeric policies, and domain types cleanly on top of `wombat.wh`.
+
+== D.1 Anatomy of a Domain Environment Header (`myenv.wh`)
+
+A typical environment header follows five steps:
+
+1. *Include the core language:* Start with `%/include wombat.wh` and declare `%^package my.domain`. All core topos types, closures, `Structure`s, `Action`s, and TLA+ rules are already parsed and bound before your overrides take effect.
+2. *Rebind operators safely (`%^overrideOperator`):* To change the meaning or arity of an existing infix operator (for example, turning binary `+`/`-` into a single-rounding repeating choice chain, or giving `*` domain-specific multiplication), clear its prior registration first with `%^overrideOperator "+" "-" "*" "/"`, then immediately declare your replacement operator using standard Wombat syntax. Already-parsed core definitions in `builtin.wh` keep their original bindings untouched (isolated via fresh internal override IDs), and `wlib/wombat.wh` stays 100% strict for files that do not include your header.
+3. *Preserve core type syntax where shared:* If your environment overrides `*`, dispatch `Type * Type` to tuple-type construction (`TupleType`) and value operands to your domain product — that way standard Wombat closure signatures (#raw("{ Float64`x * Float64`y =>> Float64 : ... }")) continue to work verbatim without special-case syntax.
+4. *Add domain operators and choice chains:* Use Wombat's repeating choice slots (`["op1"|"op2" repeating1 prepend]`) whenever non-associative or multi-operand operations benefit from seeing the whole expression at once (e.g. Shewchuk exact summation, comparison chains, or Geometric Algebra wedge `∧` / tensor outer product `⊗`), and reserve single-letter capital identifiers (such as `A`, `N`, `V`) for user variables by grouping short constants inside a namespace structure (as `sciw.wh` does with `SI.N`, `SI.J`, `SI.K`).
+5. *Export and test:* Finish with `%^export all` (or an explicit export list), check the header with `wombat.py --lint --check-sizes`, and verify that core `wombat.wh` programs remain unaffected.
+
+== D.2 Minimal Worked Example (Custom Operator & Domain Helper)
+
+The snippet below illustrates defining a custom repeating operator (`⊕`) and a prefix convenience operator inside a domain environment (see `wlib/sciw.wh` and `examples/sciw_ga_tensor_units.w` for a full-scale scientific environment with matrices, tensors, Geometric Algebra, torsors, and SI units):
+
+```
+# Custom domain environment snippet layered directly on wombat.wh:
+`{(75)["⊕"](75)} = { Nat`a * Nat`b =>> Nat : (a + b) × 2 };
+`{["twice"](95)} = { Nat`x =>> Nat : x + x };
+`demoEnv = twice (3 ⊕ 4);   # twice ((3 + 4) × 2) = 28
+```

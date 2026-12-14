@@ -15,7 +15,7 @@ Core Wombat4 (`wlib/wombat.wh`) keeps its mathematical foundation strictly hones
 
 Yet because nearly all Wombat4 syntax is built from user-defined mixfix and repeating operators, nothing forces a physicist, engineer, or numerical analyst to give up ergonomic mathematical notation. By including a single environment header — `%/include wlib/sciw.wh` — a user enters *Scientific Wombat* (`sciw`): a Julia/Fortran-style numerical environment where `+`, `-`, `*`, `/`, `\`, `^` work naturally on approximate scalars, vectors, matrices, tensors, and *Geometric Algebra (Real Clifford Algebra)* multivectors, while *Torsors* and *Dimensional Units* preserve physical safety statically and at runtime.
 
-_(A companion appendix to be added later to `docs/techSpec.typ` — "How to Create Your Own Environment" — will use `sciw.wh` as the worked blueprint for building custom domain environments in Wombat4.)_
+_(See Appendix D of `docs/techSpec.typ` — "How to Create Your Own Environment" — for the general guide to building custom `.wh` domain environments using `wlib/sciw.wh` as the worked blueprint.)_
 
 = The `sciw.wh` Operator Environment
 
@@ -197,23 +197,25 @@ A rigorous system of physical units rests on *two* kinds of torsors:
 `M = PGA3.translator(0.0, 0.0, 5.0) * PGA3.rotor(pi / 2.0, PGA3.e12);
 `Pmoved = M >>> P;             # Point([0.0, 1.0, 5.0])
 
-# 4. Dimensional Units (Torsor-backed)
-`dist = 100.0 * m;
-`dt   = 9.58 * s;
+# 4. Dimensional Units (Torsor-backed; single-letter SI symbols live in `SI.*`)
+`dist  = 100.0 * m;
+`dt    = 9.58 * s;
 `speed = dist / dt;            # Qty(m/s, ≈10.4384)  (dist + dt fails!)
+`torque = ((2.0 * e1) * m) ∧ ((3.0 * e2) * SI.N);  # 6*e12 [kg·m^2·s^-2]
+`dTemp = TempC(25.0) - TempC(20.0);                # 5.0 [K]
 ```
 
-= Staged Implementation Plan
+= Implementation Status
 
-To keep each milestone small, cleanly verified, and committable:
+All five chunks are implemented and verified by `tests/test_sciw.py` and the runnable showcase `examples/sciw_ga_tensor_units.w`:
 
-1. *Chunk 1 — Scoped Operator Override & `sciw.wh` Core:*
-   Add `%^overrideOperator` (clean operator rebinding) in `src/woperator.py` / `src/compiler.py`; implement `wlib/sciw.wh` with `+`/`-` and `*`/`/` choice chains (preserving `Type * Type`, Shewchuk float rounding, `Int`+`Float64` promotion) and elementary math functions (`sqrt`, `sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `abs`, `pi`, `e`). Verify `wombat.wh` stays 100% strict.
-2. *Chunk 2 — Vectors, Matrices, and Tensors (`wlib/spec/linalg.wh`, `wlib/spec/tensor.wh`):*
-   Implement shape-checked `Vec`/`Matrix` (`mat`, `vec`, `eye`, `zeros`, `+`/`-`/`*`, `A \ b`, `transpose`, `trace`, `det`, `inv`, `dot`, `norm`) and variance-tracked `Tensor(V, p, q)` (`⊗`, `contract`, `einsum`, `raise`/`lower`, `SymTensor`, `AltTensor`).
-3. *Chunk 3 — Geometric Algebra `Cl(p, q, r)` & Tensor/Matrix $arrow.l.r$ GA Bridge (`wlib/spec/ga.wh`):*
-   Implement sparse blade-algebra engine for arbitrary `(p, q, r)` (`VGA2/3`, `STA`, `PGA2/3`, `CGA3`), operators `∧`, `∨`, `·`, `⌋`, `⌊`, `>>>`, `†`, Poincaré dual, `inv`, bivector `exp`, and the full bridge: `outermorphism`, `toMatrix`, `fromMatrix`, `toLeftMatrix`, `tensorToMultivector`, `multivectorToTensor`.
-4. *Chunk 4 — Torsors, PGA3 Unification & Physical Units (`wlib/spec/torsor.wh`, `wlib/spec/units.wh`):*
-   Implement formal `Torsor(G)`, `AffineSpace(V)`, `Point`/`Disp` (with `Point ↔ PGA3` and `Motor >>> Point`), affine temperature/time torsors, and multiplicative dimensional units `Qty(dim, S)` composing with vectors, matrices, tensors, and multivectors. Add runnable example `examples/sciw_ga_tensor_units.w`, LSP/VS Code grammar support, and full unit tests.
-5. *Chunk 5 — Core Spec Appendix ("How to Create Your Own Environment"):*
-   Once `sciw.wh` is proven end-to-end, add a concise appendix to `docs/techSpec.typ` documenting how any user can package custom operators, numeric defaults, and domain types into their own `.wh` environment.
+1. *Chunk 1 (Done) — Scoped Operator Override & `sciw.wh` Core:*
+   `%^overrideOperator` in `src/woperator.py` / `src/compiler.py`; `wlib/sciw.wh` with `+`/`-` and `*`/`/` choice chains (preserving `Type * Type`, Shewchuk float rounding, `Int`+`Float64` promotion), prefix `-`, `^`, and elementary math (`sqrt`, `sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `abs`, `pi`, `e`).
+2. *Chunk 2 (Done) — Vectors, Matrices, and Tensors (`wlib/spec/linalg.wh`):*
+   Unified variance-tracked `TensorValueType` (`vec`, `covec`, `mat`, `eye`, `zeros`, `tensor`, `+`/`-`/`*`/`^`, `A \ b`, `Aᵀ`, `trace`, `det`, `inv`, `dot`/`·`, `norm`, `⊗`, `contract`, `raiseIdx`/`lowerIdx`, `einsum`, `SymTensor`, `AltTensor`).
+3. *Chunk 3 (Done) — Geometric Algebra `Cl(p, q, r)` & Tensor/Matrix $arrow.l.r$ GA Bridge (`src/wga.py`, `wlib/spec/ga.wh`):*
+   Sparse blade engine for arbitrary `(p, q, r)` (`VGA2/3`, `STA`, `PGA2/3`, `CGA3`), `∧`, `∨`, `·`, `⌋`, `⌊`, `>>>`, `†`, Poincaré dual, `inv`, bivector `exp`, and `outermorphism`, `toMatrix`, `fromMatrix`, `toLeftMatrix`, `tensorToMultivector`, `multivectorToTensor`.
+4. *Chunk 4 (Done) — Torsors, PGA3 Unification & Physical Units (`wlib/spec/torsor.wh`, `wlib/spec/units.wh`):*
+   Formal `Torsor(G)`, affine `Point`/`Disp` (`affineComb`, `lerp`, `toPGA`/`fromPGA`, `Motor >>> Point`), additive scalar torsors `TempC`/`Epoch`, and multiplicative SI units (`Quantity`, `valueIn`, `SI.*`) composing over scalars, tensors, and multivectors, plus `examples/sciw_ga_tensor_units.w`.
+5. *Chunk 5 (Done) — Core Spec Appendix D ("How to Create Your Own Environment"):*
+   Added Appendix D to `docs/techSpec.typ` documenting how any user can package custom operators, overrides, and domain types into their own `.wh` environment.

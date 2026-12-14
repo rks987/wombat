@@ -64,6 +64,7 @@
 
 # --- Collection & State Constructors (Class-level functors Type <=>> Type) ---
 `Assignable = $builtin.Assignable : Type <=>> Type;
+`Pointer = $builtin.Pointer : Type <=>> Type;
 `{["new"](95)} = $builtin.newAssignable;
 `{(19)[":="](18)} = $builtin.assign;
 `{(19)["+:="](18)} = $builtin.addAssign;
