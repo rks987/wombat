@@ -100,6 +100,7 @@ FLOAT64 = PrimType("Float64")
 INTERVAL = PrimType("Interval")
 TENSOR = PrimType("Tensor")
 MATRIX = PrimType("Matrix")
+MULTIVECTOR = PrimType("Multivector")
 TIME_ORDER = PrimType("TimeOrder")
 
 # Direct `isa` parent edges among ground/kind types (transitive closure computed below)
@@ -112,6 +113,7 @@ _PRIM_SUPERS: Dict[WType, Tuple[WType, ...]] = {
     INTERVAL: (TYPE,),
     MATRIX: (TENSOR,),
     TENSOR: (TYPE,),
+    MULTIVECTOR: (TYPE,),
     BOOL: (PROP,),
     TOP_PROP: (PROP,),
     BOTTOM_PROP: (PROP,),
@@ -145,6 +147,7 @@ _DISJOINT_FAMILIES: Dict[WType, str] = {
     INTERVAL: "interval",
     MATRIX: "tensor",
     TENSOR: "tensor",
+    MULTIVECTOR: "ga",
     TIME_ORDER: "time",
 }
 
@@ -327,6 +330,29 @@ class TensorValueType(WType):
             return "Mat[" + ", ".join(rows) + "]"
         vstr = ",".join("^" if v == "up" else "_" for v in self.variance)
         return f"Tensor{self.shape}({vstr})[{', '.join(repr(x) for x in self.data)}]"
+
+
+@dataclass(frozen=True)
+class CliffordAlgType(WType):
+    """First-class Clifford Algebra descriptor `Cl(p, q, r)` (e.g. `VGA3`, `PGA3`, `STA`, `CGA3`)."""
+    sig: Any  # wga.CliffordSig
+
+    def display(self) -> str:
+        return self.sig.display()
+
+
+@dataclass(frozen=True)
+class MultivectorValueType(WType):
+    """Concrete sparse multivector value in a Real Clifford Algebra `Cl(p, q, r)`."""
+    sig: Any  # wga.CliffordSig
+    terms: Tuple[Tuple[int, float], ...]  # canonically sorted (blade_mask, coeff) pairs
+
+    def grades(self) -> FrozenSet[int]:
+        return frozenset(m.bit_count() for m, _ in self.terms)
+
+    def display(self) -> str:
+        import wga as GA
+        return GA.ga_display(self.sig, self.terms)
 
 
 @dataclass(frozen=True)
@@ -843,6 +869,14 @@ def is_subtype(a: WType, b: WType) -> bool:
         if b is MATRIX:
             return len(a.shape) == 2
         return a == b
+    if isinstance(a, MultivectorValueType):
+        if b is MULTIVECTOR or b is TYPE:
+            return True
+        if isinstance(b, CliffordAlgType):
+            return a.sig == b.sig
+        return a == b
+    if isinstance(a, CliffordAlgType):
+        return b is TYPE or a == b
 
     # Arrows: contravariant domain, covariant codomain, arrow kind strengthening
     if isinstance(a, ArrowType) and isinstance(b, ArrowType):
@@ -1001,7 +1035,7 @@ def meet(a: WType, b: WType) -> WType:
         new_base = meet(a.base, b)
         if new_base is EMPTY:
             return EMPTY
-        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, IntervalValueType, DistValueType, StructureValueType)):
+        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, MultivectorValueType, IntervalValueType, DistValueType, StructureValueType)):
             # Preserve SubsetType wrapper if predicate hasn't been checked yet;
             # the propagator engine evaluates predicates against singletons!
             return IntersectionType(frozenset({new_base, a}))
@@ -1304,7 +1338,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, IntervalValueType, DistValueType, TensorValueType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, CliffordAlgType)):
         return True
     if isinstance(t, StructureValueType):
         return True

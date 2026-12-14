@@ -26,6 +26,7 @@ import compiler
 import wast as A
 import wtype as T
 import wengine as E
+import wga as GA
 
 
 # ---------------------------------------------------------------------------
@@ -1668,6 +1669,28 @@ def _wire_sciw_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                     e.narrow(res_c, res_t, self.scope, "sciw-tensor+-")
                 self.done = True
                 return
+            # 4c. Multivector (Geometric Algebra) `+`/`-` chain (lifts scalars automatically!)
+            if any(isinstance(m, T.MultivectorValueType) for m in deref_items):
+                mvs = [m for m in deref_items if isinstance(m, T.MultivectorValueType)]
+                sig = mvs[0].sig
+                if any(m.sig != sig for m in mvs[1:]):
+                    e.fail_scope(self.scope, f"Cannot add/subtract multivectors from different Clifford algebras: {sig.display()} vs {mvs[1].sig.display()}")
+                    self.done = True
+                    return
+                lifted: List[Tuple[Tuple[int, float], ...]] = []
+                for m in deref_items:
+                    if isinstance(m, T.MultivectorValueType):
+                        lifted.append(m.terms)
+                    else:
+                        fv = _extract_sciw_f64(m)
+                        if fv is None:
+                            e.fail_scope(self.scope, f"cannot add/subtract Multivector with {m.display()}")
+                            self.done = True
+                            return
+                        lifted.append(GA._clean_terms({0: _f64_to_pyfloat(fv)}))
+                e.narrow(res_c, T.MultivectorValueType(sig, GA.ga_add_sub(sig, op_strs, lifted)), self.scope, "sciw-ga+-")
+                self.done = True
+                return
             # 5. Float64 / promoted numeric chain (Shewchuk single rounding!)
             if _wants_sciw_float_mode(deref_items):
                 fvals = [_extract_sciw_f64(m) for m in deref_items]
@@ -1759,6 +1782,39 @@ def _wire_sciw_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                     e.narrow(res_c, res_t, self.scope, "sciw-tensor*/")
                 self.done = True
                 return
+            # 3c. Multivector (Geometric Algebra) geometric product `*` & versor/scalar division `/`
+            if any(isinstance(m, T.MultivectorValueType) for m in deref_items):
+                mvs = [m for m in deref_items if isinstance(m, T.MultivectorValueType)]
+                sig = mvs[0].sig
+                if any(m.sig != sig for m in mvs[1:]):
+                    e.fail_scope(self.scope, "Cannot multiply multivectors from different Clifford algebras")
+                    self.done = True
+                    return
+                lifted_m: List[Tuple[Tuple[int, float], ...]] = []
+                for m in deref_items:
+                    if isinstance(m, T.MultivectorValueType):
+                        lifted_m.append(m.terms)
+                    else:
+                        fv = _extract_sciw_f64(m)
+                        if fv is None:
+                            e.fail_scope(self.scope, f"cannot multiply Multivector with {m.display()}")
+                            self.done = True
+                            return
+                        lifted_m.append(GA._clean_terms({0: _f64_to_pyfloat(fv)}))
+                acc_mv = lifted_m[0]
+                for op_s, rhs_mv in zip(op_strs, lifted_m[1:]):
+                    if op_s == "*":
+                        acc_mv = GA.ga_gp(sig, acc_mv, rhs_mv)
+                    else:
+                        inv_r = GA.ga_inv(sig, rhs_mv)
+                        if inv_r is None:
+                            e.fail_scope(self.scope, "Multivector divisor is not invertible")
+                            self.done = True
+                            return
+                        acc_mv = GA.ga_gp(sig, acc_mv, inv_r)
+                e.narrow(res_c, T.MultivectorValueType(sig, acc_mv), self.scope, "sciw-ga*/")
+                self.done = True
+                return
             # 4. Float64 / promoted numeric chain (single final rounding!)
             if _wants_sciw_float_mode(deref_items):
                 fvals = [_extract_sciw_f64(m) for m in deref_items]
@@ -1805,6 +1861,10 @@ def _wire_sciw_neg(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                 e.narrow(res_c, T.TensorValueType(t.shape, t.variance, tuple(-x for x in t.data)), self.scope, "sciw-neg-tensor")
                 self.done = True
                 return
+            if isinstance(t, T.MultivectorValueType):
+                e.narrow(res_c, T.MultivectorValueType(t.sig, GA.ga_scale(t.terms, -1.0)), self.scope, "sciw-neg-ga")
+                self.done = True
+                return
             if _wants_sciw_float_mode((t,)):
                 fv = _extract_sciw_f64(t)
                 if fv is not None:
@@ -1846,6 +1906,17 @@ def _wire_sciw_pow(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                     else:
                         assert res_p is not None
                         e.narrow(res_c, res_p, self.scope, "sciw-mat-pow")
+                    self.done = True
+                return
+            if isinstance(tl, T.MultivectorValueType):
+                nr = _coerce_numeric(tr)
+                vr = _num_val(nr)
+                if vr is not None and isinstance(vr, int):
+                    out_p = GA.ga_pow(tl.sig, tl.terms, vr)
+                    if out_p is None:
+                        e.fail_scope(self.scope, "Multivector is not invertible for negative power")
+                    else:
+                        e.narrow(res_c, T.MultivectorValueType(tl.sig, out_p), self.scope, "sciw-ga-pow")
                     self.done = True
                 return
             if _wants_sciw_float_mode((tl, tr)):
@@ -1895,6 +1966,14 @@ def _make_unary_math_wire(name: str, fn: Any, preserve_exact_abs: bool = False):
                         e.narrow(res_c, T.make_number_singleton(abs(fr)), self.scope, "math-abs-exact")
                         self.done = True
                         return
+                if name == "exp" and isinstance(t, T.MultivectorValueType):
+                    e.narrow(res_c, T.MultivectorValueType(t.sig, GA.ga_exp(t.sig, t.terms)), self.scope, "ga-exp")
+                    self.done = True
+                    return
+                if name == "abs" and isinstance(t, T.MultivectorValueType):
+                    e.narrow(res_c, T.make_float64_singleton(GA.ga_norm(t.sig, t.terms)), self.scope, "ga-abs")
+                    self.done = True
+                    return
                 fv = _extract_sciw_f64(t)
                 if fv is not None:
                     x = _f64_to_pyfloat(fv)
@@ -2536,6 +2615,14 @@ def _wire_inv(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: 
                     assert sol is not None
                     e.narrow(res_c, sol, self.scope, "inv")
                 self.done = True
+                return
+            if isinstance(t, T.MultivectorValueType):
+                inv_m = GA.ga_inv(t.sig, t.terms)
+                if inv_m is None:
+                    e.fail_scope(self.scope, f"Multivector {t.display()} is not invertible")
+                else:
+                    e.narrow(res_c, T.MultivectorValueType(t.sig, inv_m), self.scope, "ga-inv")
+                self.done = True
     eng.spawn(_InvProp(eng.next_prop_id(), scope, "inv"), [arg_c, res_c])
 
 
@@ -2554,6 +2641,19 @@ def _wire_dot(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: 
                 else:
                     e.narrow(res_c, T.make_float64_singleton(math.fsum(x * y for x, y in zip(tl.data, tr.data))), self.scope, "dot")
                 self.done = True
+                return
+            if isinstance(tl, T.MultivectorValueType) and isinstance(tr, T.MultivectorValueType):
+                if tl.sig != tr.sig:
+                    e.fail_scope(self.scope, f"GA inner product algebra mismatch: {tl.sig.display()} vs {tr.sig.display()}")
+                else:
+                    res_terms = GA.ga_inner(tl.sig, tl.terms, tr.terms)
+                    if not res_terms:
+                        e.narrow(res_c, T.make_float64_singleton(0.0), self.scope, "ga-dot0")
+                    elif len(res_terms) == 1 and res_terms[0][0] == 0:
+                        e.narrow(res_c, T.make_float64_singleton(res_terms[0][1]), self.scope, "ga-dot-s")
+                    else:
+                        e.narrow(res_c, T.MultivectorValueType(tl.sig, res_terms), self.scope, "ga-dot-mv")
+                self.done = True
     eng.spawn(_DotProp(eng.next_prop_id(), scope, "dot(·)"), [lc, rc, res_c])
 
 
@@ -2565,6 +2665,10 @@ def _wire_norm(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev:
                 return
             if isinstance(t, T.TensorValueType):
                 e.narrow(res_c, T.make_float64_singleton(math.sqrt(math.fsum(x * x for x in t.data))), self.scope, "norm")
+                self.done = True
+                return
+            if isinstance(t, T.MultivectorValueType):
+                e.narrow(res_c, T.make_float64_singleton(GA.ga_norm(t.sig, t.terms)), self.scope, "ga-norm")
                 self.done = True
     eng.spawn(_NormProp(eng.next_prop_id(), scope, "norm"), [arg_c, res_c])
 
@@ -2701,6 +2805,423 @@ def _make_symmetry_wire(antisym: bool):
                     self.done = True
         eng.spawn(_SymProp(eng.next_prop_id(), scope, "isAntisym" if antisym else "isSym"), [arg_c, res_c])
     return _wire
+
+
+# ---------------------------------------------------------------------------
+# Geometric Algebra (Real Clifford Algebra Cl(p, q, r)) & Matrix/Tensor Bridge
+# ---------------------------------------------------------------------------
+
+def _wire_cl_ctor(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`Cl(p, q, r)` (or `Cl(p, q)` with `r = 0`) -> `TypeValueType(CliffordAlgType(...))`."""
+    class _ClProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not isinstance(at, T.TupleType) or len(at.members) not in (2, 3):
+                return
+            vals = [_extract_int_val(m) for m in at.members]
+            if any(v is None for v in vals):
+                return
+            p, q = vals[0], vals[1]
+            r = vals[2] if len(vals) == 3 else 0
+            assert p is not None and q is not None and r is not None
+            if p < 0 or q < 0 or r < 0 or (p + q + r) > 8:
+                e.fail_scope(self.scope, f"Invalid Clifford signature Cl({p}, {q}, {r})")
+                self.done = True
+                return
+            e.narrow(res_c, T.TypeValueType(T.CliffordAlgType(GA.CliffordSig(p, q, r))), self.scope, "Cl")
+            self.done = True
+    eng.spawn(_ClProp(eng.next_prop_id(), scope, "Cl(p,q,r)"), [arg_c, res_c])
+
+
+def _make_ga_chain_wire(name: str, bin_fn: Any):
+    """Repeating associative GA product (`∧` wedge, `∨` regressive/vee)."""
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _GAChainProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                at = e.read(arg_c, self.scope)
+                if at is T.ANY:
+                    return
+                items = at.members if isinstance(at, T.TupleType) else (at,)
+                if any(m is T.ANY for m in items):
+                    return
+                deref = tuple(_deref_val(e, self.scope, m) for m in items)
+                if self.scope.is_failed():
+                    self.done = True
+                    return
+                mvs = [m for m in deref if isinstance(m, T.MultivectorValueType)]
+                if not mvs:
+                    e.fail_scope(self.scope, f"GA operator '{name}' requires Multivector operands")
+                    self.done = True
+                    return
+                sig = mvs[0].sig
+                if any(m.sig != sig for m in mvs[1:]):
+                    e.fail_scope(self.scope, f"GA operator '{name}' algebra mismatch")
+                    self.done = True
+                    return
+                lifted: List[Tuple[Tuple[int, float], ...]] = []
+                for m in deref:
+                    if isinstance(m, T.MultivectorValueType):
+                        lifted.append(m.terms)
+                    else:
+                        fv = _extract_sciw_f64(m)
+                        if fv is None:
+                            e.fail_scope(self.scope, f"invalid operand for '{name}': {m.display()}")
+                            self.done = True
+                            return
+                        lifted.append(GA._clean_terms({0: _f64_to_pyfloat(fv)}))
+                acc = lifted[0]
+                for rhs in lifted[1:]:
+                    acc = bin_fn(sig, acc, rhs)
+                e.narrow(res_c, T.MultivectorValueType(sig, acc), self.scope, f"ga-{name}")
+                self.done = True
+        eng.spawn(_GAChainProp(eng.next_prop_id(), scope, f"GA({name})"), [arg_c, res_c])
+    return _wire
+
+
+def _make_ga_binary_wire(name: str, bin_fn: Any):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        lc, rc = _split_pair(eng, scope, arg_c, f"{name}L", f"{name}R")
+
+        class _GABinProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                tl = _deref_val(e, self.scope, e.read(lc, self.scope))
+                tr = _deref_val(e, self.scope, e.read(rc, self.scope))
+                if self.scope.is_failed() or tl is T.ANY or tr is T.ANY:
+                    return
+                if isinstance(tl, T.MultivectorValueType) and isinstance(tr, T.MultivectorValueType):
+                    if tl.sig != tr.sig:
+                        e.fail_scope(self.scope, f"GA '{name}' algebra mismatch: {tl.sig.display()} vs {tr.sig.display()}")
+                    else:
+                        out = bin_fn(tl.sig, tl.terms, tr.terms)
+                        if out is None:
+                            e.fail_scope(self.scope, f"GA '{name}' failed (non-invertible versor)")
+                        else:
+                            e.narrow(res_c, T.MultivectorValueType(tl.sig, out), self.scope, f"ga-{name}")
+                    self.done = True
+        eng.spawn(_GABinProp(eng.next_prop_id(), scope, f"GA({name})"), [lc, rc, res_c])
+    return _wire
+
+
+def _make_ga_unary_wire(name: str, fn: Any, takes_sig: bool = False):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _GAUnProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+                if self.scope.is_failed() or t is T.ANY:
+                    return
+                if isinstance(t, T.MultivectorValueType):
+                    res = fn(t.sig, t.terms) if takes_sig else fn(t.terms)
+                    if isinstance(res, (int, float)):
+                        e.narrow(res_c, T.make_float64_singleton(float(res)), self.scope, f"ga-{name}")
+                    else:
+                        e.narrow(res_c, T.MultivectorValueType(t.sig, res), self.scope, f"ga-{name}")
+                    self.done = True
+        eng.spawn(_GAUnProp(eng.next_prop_id(), scope, f"GA({name})"), [arg_c, res_c])
+    return _wire
+
+
+def _wire_ga_grade(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    mc, kc = _split_pair(eng, scope, arg_c, "grM", "grK")
+
+    class _GradeProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tm = _deref_val(e, self.scope, e.read(mc, self.scope))
+            tk = _deref_val(e, self.scope, e.read(kc, self.scope))
+            if self.scope.is_failed() or tm is T.ANY or tk is T.ANY:
+                return
+            k = _extract_int_val(tk)
+            if isinstance(tm, T.MultivectorValueType) and k is not None:
+                e.narrow(res_c, T.MultivectorValueType(tm.sig, GA.ga_grade(tm.terms, k)), self.scope, "ga-grade")
+                self.done = True
+    eng.spawn(_GradeProp(eng.next_prop_id(), scope, "grade"), [mc, kc, res_c])
+
+
+def _wire_ga_is_even(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _EvenProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.MultivectorValueType):
+                ok = all((m.bit_count() & 1) == 0 for m, _ in t.terms)
+                e.narrow(res_c, T.SingletonType(T.BOOL, ok), self.scope, "ga-isEven")
+                self.done = True
+    eng.spawn(_EvenProp(eng.next_prop_id(), scope, "isEven"), [arg_c, res_c])
+
+
+def _wire_ga_is_rotor(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _RotorProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.MultivectorValueType):
+                even_ok = all((m.bit_count() & 1) == 0 for m, _ in t.terms)
+                prod = GA.ga_gp(t.sig, t.terms, GA.ga_reverse(t.terms))
+                unit_ok = len(prod) == 1 and prod[0][0] == 0 and abs(prod[0][1] - 1.0) < 1e-10
+                e.narrow(res_c, T.SingletonType(T.BOOL, even_ok and unit_ok), self.scope, "ga-isRotor")
+                self.done = True
+    eng.spawn(_RotorProp(eng.next_prop_id(), scope, "isRotor"), [arg_c, res_c])
+
+
+# --- Matrix & Tensor <-> GA Bridge ---
+
+def _extract_alg_sig(w: T.WType) -> Optional[GA.CliffordSig]:
+    if isinstance(w, T.CliffordAlgType):
+        return w.sig
+    if isinstance(w, T.TypeValueType) and isinstance(w.target, T.CliffordAlgType):
+        return w.target.sig
+    return None
+
+
+def _wire_ga_to_vec(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`toVec(mv)` -> extracts grade-1 vector components as `Vec(n)`."""
+    class _ToVecProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.MultivectorValueType):
+                d = dict(t.terms)
+                n = t.sig.dim
+                coords = tuple(d.get(1 << i, 0.0) for i in range(n))
+                e.narrow(res_c, T.TensorValueType((n,), ("up",), coords), self.scope, "ga-toVec")
+                self.done = True
+    eng.spawn(_ToVecProp(eng.next_prop_id(), scope, "toVec"), [arg_c, res_c])
+
+
+def _wire_ga_from_vec(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`fromVec(alg, v)` -> lifts rank-1 `Vec(n)` into grade-1 `Multivector` of `alg`."""
+    ac, vc = _split_pair(eng, scope, arg_c, "fvAlg", "fvVec")
+
+    class _FromVecProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ta = _deref_val(e, self.scope, e.read(ac, self.scope))
+            tv = _deref_val(e, self.scope, e.read(vc, self.scope))
+            if self.scope.is_failed() or ta is T.ANY or tv is T.ANY:
+                return
+            sig = _extract_alg_sig(ta)
+            if sig is not None and isinstance(tv, T.TensorValueType):
+                if tv.rank != 1 or tv.shape[0] != sig.dim:
+                    e.fail_scope(self.scope, f"fromVec expected Vec({sig.dim}) for {sig.display()}, got shape {tv.shape}")
+                else:
+                    terms = GA._clean_terms({(1 << i): tv.data[i] for i in range(sig.dim)})
+                    e.narrow(res_c, T.MultivectorValueType(sig, terms), self.scope, "ga-fromVec")
+                self.done = True
+    eng.spawn(_FromVecProp(eng.next_prop_id(), scope, "fromVec"), [ac, vc, res_c])
+
+
+def _wire_outermorphism(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`outermorphism(A, M)` -> lifts square Matrix `A` across all grades of Multivector `M`."""
+    mc, vc = _split_pair(eng, scope, arg_c, "omMat", "omMv")
+
+    class _OMProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tm = _deref_val(e, self.scope, e.read(mc, self.scope))
+            tv = _deref_val(e, self.scope, e.read(vc, self.scope))
+            if self.scope.is_failed() or tm is T.ANY or tv is T.ANY:
+                return
+            if isinstance(tm, T.TensorValueType) and isinstance(tv, T.MultivectorValueType):
+                if tm.rank != 2:
+                    e.fail_scope(self.scope, f"outermorphism requires a rank-2 Matrix, got rank {tm.rank}")
+                    self.done = True
+                    return
+                res = GA.ga_outermorphism(tv.sig, tm.shape[0], tm.shape[1], tm.data, tv.terms)
+                if res is None:
+                    e.fail_scope(self.scope, f"outermorphism dimension mismatch: Matrix {tm.shape} vs {tv.sig.display()} (dim {tv.sig.dim})")
+                else:
+                    e.narrow(res_c, T.MultivectorValueType(tv.sig, res), self.scope, "outermorphism")
+                self.done = True
+    eng.spawn(_OMProp(eng.next_prop_id(), scope, "outermorphism"), [mc, vc, res_c])
+
+
+def _wire_ga_to_matrix(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`toMatrix(R)`:
+    - Non-degenerate `Cl(p, q, 0)`: extracts the `n x n` matrix of `v |-> R >>> v`.
+    - `PGA3 = Cl(3, 0, 1)`: extracts the `4 x 4` SE(3) homogeneous rigid-body matrix of motor `M`!
+    """
+    class _ToMatProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.MultivectorValueType):
+                sig = t.sig
+                # PGA3 motor -> 4x4 SE(3) homogeneous rigid-body matrix
+                if sig.p == 3 and sig.q == 0 and sig.r == 1:
+                    # Basis ideal directions: e032 (-13), e013 (+11), e021 (-7); origin: e123 (+14)
+                    basis_dirs = [((13, -1.0),), ((11, 1.0),), ((7, -1.0),)]
+                    origin = ((14, 1.0),)
+                    cols: List[Tuple[float, float, float, float]] = []
+                    for bd in basis_dirs:
+                        img = GA.ga_sandwich(sig, t.terms, bd)
+                        if img is None:
+                            e.fail_scope(self.scope, "toMatrix requires an invertible motor/versor")
+                            self.done = True
+                            return
+                        dm = dict(img)
+                        cols.append((-dm.get(13, 0.0), dm.get(11, 0.0), -dm.get(7, 0.0), 0.0))
+                    o_img = GA.ga_sandwich(sig, t.terms, origin)
+                    if o_img is None:
+                        e.fail_scope(self.scope, "toMatrix requires an invertible motor/versor")
+                        self.done = True
+                        return
+                    do = dict(o_img)
+                    w = do.get(14, 1.0)
+                    cols.append((-do.get(13, 0.0) / w, do.get(11, 0.0) / w, -do.get(7, 0.0) / w, 1.0))
+                    flat = tuple(cols[c][r] for r in range(4) for c in range(4))
+                    e.narrow(res_c, T.TensorValueType((4, 4), ("up", "down"), flat), self.scope, "pga3-toMatrix")
+                    self.done = True
+                    return
+                n = sig.dim
+                cols_n: List[List[float]] = []
+                for j in range(n):
+                    img = GA.ga_sandwich(sig, t.terms, ((1 << j, 1.0),))
+                    if img is None:
+                        e.fail_scope(self.scope, "toMatrix requires an invertible rotor/versor")
+                        self.done = True
+                        return
+                    dm = dict(img)
+                    cols_n.append([dm.get(1 << i, 0.0) for i in range(n)])
+                flat_n = tuple(cols_n[c][r] for r in range(n) for c in range(n))
+                e.narrow(res_c, T.TensorValueType((n, n), ("up", "down"), flat_n), self.scope, "ga-toMatrix")
+                self.done = True
+    eng.spawn(_ToMatProp(eng.next_prop_id(), scope, "toMatrix"), [arg_c, res_c])
+
+
+def _wire_ga_from_matrix(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`fromMatrix(Q)` -> converts a `3x3` orthogonal `SO(3)` rotation matrix to a unit `VGA3` `Rotor`."""
+    class _FromMatProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.TensorValueType):
+                if t.shape != (3, 3):
+                    e.fail_scope(self.scope, f"fromMatrix expects a 3x3 SO(3) Matrix, got shape {t.shape}")
+                    self.done = True
+                    return
+                # Verify orthogonality Q^T Q = I and det(Q) = +1
+                qt_data = tuple(t.data[i * 3 + j] for j in range(3) for i in range(3))
+                qt = T.TensorValueType((3, 3), ("up", "down"), qt_data)
+                prod, _ = _tensor_mul_pair(qt, t)
+                det_q, _ = _mat_det(t)
+                assert isinstance(prod, T.TensorValueType) and det_q is not None
+                eye3 = _mat_eye(3)
+                orth_err = math.sqrt(math.fsum((a - b) ** 2 for a, b in zip(prod.data, eye3.data)))
+                if orth_err > 1e-6 or abs(det_q - 1.0) > 1e-6:
+                    e.fail_scope(self.scope, f"fromMatrix requires Q ∈ SO(3) (orth_err={orth_err:.2e}, det={det_q:.6f})")
+                    self.done = True
+                    return
+                rot = GA.ga_rotor_from_so3(t.data)
+                if rot is None:
+                    e.fail_scope(self.scope, "fromMatrix failed to extract rotor")
+                else:
+                    e.narrow(res_c, T.MultivectorValueType(GA.VGA3, rot), self.scope, "ga-fromMatrix")
+                self.done = True
+    eng.spawn(_FromMatProp(eng.next_prop_id(), scope, "fromMatrix"), [arg_c, res_c])
+
+
+def _wire_ga_to_left_matrix(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`toLeftMatrix(M)` -> exact `2^n x 2^n` left-multiplication matrix representation `L_M`."""
+    class _ToLMatProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.MultivectorValueType):
+                N = t.sig.num_blades
+                lm = GA.ga_left_matrix(t.sig, t.terms)
+                flat = tuple(lm[i][j] for i in range(N) for j in range(N))
+                e.narrow(res_c, T.TensorValueType((N, N), ("up", "down"), flat), self.scope, "toLeftMatrix")
+                self.done = True
+    eng.spawn(_ToLMatProp(eng.next_prop_id(), scope, "toLeftMatrix"), [arg_c, res_c])
+
+
+def _wire_mv_to_tensor(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`multivectorToTensor(M, k)` -> lifts grade-`k` part of `M` into an antisymmetric rank-`k` `AltTensor`
+    scaled by `1/k!` so `tensorToMultivector(multivectorToTensor(M, k), alg) == grade(M, k)`!
+    """
+    mc, kc = _split_pair(eng, scope, arg_c, "m2tM", "m2tK")
+
+    class _M2TProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tm = _deref_val(e, self.scope, e.read(mc, self.scope))
+            tk = _deref_val(e, self.scope, e.read(kc, self.scope))
+            if self.scope.is_failed() or tm is T.ANY or tk is T.ANY:
+                return
+            k = _extract_int_val(tk)
+            if isinstance(tm, T.MultivectorValueType) and k is not None:
+                n = tm.sig.dim
+                if k < 0 or k > n:
+                    e.fail_scope(self.scope, f"grade {k} out of range for {tm.sig.display()}")
+                    self.done = True
+                    return
+                if k == 0:
+                    e.narrow(res_c, T.make_float64_singleton(GA.ga_scalar(tm.terms)), self.scope, "mv2ten0")
+                    self.done = True
+                    return
+                grade_k = dict(GA.ga_grade(tm.terms, k))
+                inv_fact = 1.0 / math.factorial(k)
+                shape = (n,) * k
+                var = ("up",) * k
+                out_data: List[float] = []
+                for idxs in _iter_shape_indices(shape):
+                    if len(set(idxs)) < k:
+                        out_data.append(0.0)
+                        continue
+                    mask = 0
+                    for ix in idxs:
+                        mask |= 1 << ix
+                    coeff = grade_k.get(mask, 0.0)
+                    if coeff == 0.0:
+                        out_data.append(0.0)
+                        continue
+                    # Compute permutation parity of `idxs` relative to sorted ascending order
+                    invs = 0
+                    for a_i in range(k):
+                        for b_i in range(a_i + 1, k):
+                            if idxs[a_i] > idxs[b_i]:
+                                invs += 1
+                    sgn = -1.0 if (invs & 1) else 1.0
+                    out_data.append(sgn * coeff * inv_fact)
+                e.narrow(res_c, T.TensorValueType(shape, var, tuple(out_data)), self.scope, "mv2ten")
+                self.done = True
+    eng.spawn(_M2TProp(eng.next_prop_id(), scope, "multivectorToTensor"), [mc, kc, res_c])
+
+
+def _wire_tensor_to_mv(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`tensorToMultivector(T, alg)` -> canonical Clifford quotient projection `T(V) -> Cl(V, g)`:
+    maps `Σ T_{i1..ik} e_{i1} * ... * e_{ik}` (exact inverse of `multivectorToTensor` on AltTensors!).
+    """
+    tc, ac = _split_pair(eng, scope, arg_c, "t2mT", "t2mAlg")
+
+    class _T2MProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tt = _deref_val(e, self.scope, e.read(tc, self.scope))
+            ta = _deref_val(e, self.scope, e.read(ac, self.scope))
+            if self.scope.is_failed() or tt is T.ANY or ta is T.ANY:
+                return
+            sig = _extract_alg_sig(ta)
+            if isinstance(tt, T.TensorValueType) and sig is not None:
+                if any(d != sig.dim for d in tt.shape):
+                    e.fail_scope(self.scope, f"tensorToMultivector shape {tt.shape} does not match {sig.display()} dim {sig.dim}")
+                    self.done = True
+                    return
+                buckets: Dict[int, List[float]] = {}
+                for idxs in _iter_shape_indices(tt.shape):
+                    val = tt.get_entry(idxs)
+                    if abs(val) <= 1e-15:
+                        continue
+                    cur: Tuple[Tuple[int, float], ...] = ((0, val),)
+                    for ix in idxs:
+                        cur = GA.ga_gp(sig, cur, ((1 << ix, 1.0),))
+                    for m, c in cur:
+                        buckets.setdefault(m, []).append(c)
+                terms = GA._clean_terms({m: math.fsum(vs) for m, vs in buckets.items()})
+                e.narrow(res_c, T.MultivectorValueType(sig, terms), self.scope, "ten2mv")
+                self.done = True
+    eng.spawn(_T2MProp(eng.next_prop_id(), scope, "tensorToMultivector"), [tc, ac, res_c])
 
 
 def _normalize_dist_entries(raw_pairs: Sequence[Tuple[Any, Fraction]], elem_type: T.WType) -> T.DistValueType:
@@ -3308,6 +3829,37 @@ def build_builtin_namespace() -> T.NamespaceType:
         "einsum": _proc("einsum", _wire_einsum),
         "isSymmetric": _proc("isSymmetric", _make_symmetry_wire(False)),
         "isAntisymmetric": _proc("isAntisymmetric", _make_symmetry_wire(True)),
+        # Geometric Algebra Cl(p, q, r) & Matrix/Tensor <-> GA Bridge
+        "Multivector": T.TypeValueType(T.MULTIVECTOR),
+        "Cl": _proc("Cl", _wire_cl_ctor),
+        "VGA2": T.TypeValueType(T.CliffordAlgType(GA.VGA2)),
+        "VGA3": T.TypeValueType(T.CliffordAlgType(GA.VGA3)),
+        "STA": T.TypeValueType(T.CliffordAlgType(GA.STA)),
+        "PGA2": T.TypeValueType(T.CliffordAlgType(GA.PGA2)),
+        "PGA3": T.TypeValueType(T.CliffordAlgType(GA.PGA3)),
+        "CGA3": T.TypeValueType(T.CliffordAlgType(GA.CGA3)),
+        "gaWedge": _proc("∧", _make_ga_chain_wire("∧", GA.ga_wedge)),
+        "gaVee": _proc("∨", _make_ga_chain_wire("∨", GA.ga_vee)),
+        "gaLContract": _proc("⌋", _make_ga_binary_wire("⌋", GA.ga_lcontract)),
+        "gaRContract": _proc("⌊", _make_ga_binary_wire("⌊", GA.ga_rcontract)),
+        "gaSandwich": _proc(">>>", _make_ga_binary_wire(">>>", GA.ga_sandwich)),
+        "gaReverse": _proc("reverse", _make_ga_unary_wire("reverse", GA.ga_reverse)),
+        "gaInvolute": _proc("involute", _make_ga_unary_wire("involute", GA.ga_involute)),
+        "gaCliffordConj": _proc("cliffordConj", _make_ga_unary_wire("cliffordConj", GA.ga_clifford_conj)),
+        "gaDual": _proc("dual", _make_ga_unary_wire("dual", GA.ga_dual, takes_sig=True)),
+        "gaUndual": _proc("undual", _make_ga_unary_wire("undual", GA.ga_undual, takes_sig=True)),
+        "gaScalar": _proc("scalar", _make_ga_unary_wire("scalar", GA.ga_scalar)),
+        "gaGrade": _proc("grade", _wire_ga_grade),
+        "gaIsEven": _proc("isEven", _wire_ga_is_even),
+        "gaIsRotor": _proc("isRotor", _wire_ga_is_rotor),
+        "toVec": _proc("toVec", _wire_ga_to_vec),
+        "fromVec": _proc("fromVec", _wire_ga_from_vec),
+        "outermorphism": _proc("outermorphism", _wire_outermorphism),
+        "toMatrix": _proc("toMatrix", _wire_ga_to_matrix),
+        "fromMatrix": _proc("fromMatrix", _wire_ga_from_matrix),
+        "toLeftMatrix": _proc("toLeftMatrix", _wire_ga_to_left_matrix),
+        "multivectorToTensor": _proc("multivectorToTensor", _wire_mv_to_tensor),
+        "tensorToMultivector": _proc("tensorToMultivector", _wire_tensor_to_mv),
         "SubsetType": _proc("//", _wire_subset_type),
         "unionInfix": _proc("∪", _wire_union_infix),
         "intersectionInfix": _proc("∩", _wire_inter_infix),

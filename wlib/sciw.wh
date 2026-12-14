@@ -20,10 +20,16 @@
 `{(80)["*"|"/" repeating1 prepend](80)} = $builtin.sciwMulDiv;
 `{(80)["\\"](81)} = $builtin.linearSolve;
 `{(80)["⊗" repeating1 prepend](80)} = $builtin.tensorOuter;
+`{(78)["∧" repeating1 prepend](78)} = $builtin.gaWedge;
+`{(78)["∨" repeating1 prepend](78)} = $builtin.gaVee;
 `{(79)["·"](79)} = $builtin.dot;
+`{(79)["⌋"](79)} = $builtin.gaLContract;
+`{(79)["⌊"](79)} = $builtin.gaRContract;
+`{(82)[">>>"](81)} = $builtin.gaSandwich;
 `{(85)["^"](84)} = $builtin.sciwPow;
 `{["-"](82)} = $builtin.sciwNeg;
 `{(95)["ᵀ"]} = $builtin.transpose;
+`{(95)["†"]} = $builtin.gaReverse;
 
 # --- Elementary mathematical constants & functions ---
 `pi = $builtin.mathPi;
@@ -60,5 +66,41 @@
 `einsum = $builtin.einsum;
 `isSymmetric = $builtin.isSymmetric;
 `isAntisymmetric = $builtin.isAntisymmetric;
+
+# --- Geometric Algebra Cl(p, q, r) & Matrix/Tensor <-> GA Bridge ---
+`Multivector = $builtin.Multivector : Type;
+`Even = Multivector // { : $builtin.gaIsEven($) };
+`Rotor = Multivector // { : $builtin.gaIsRotor($) };
+`Cl = $builtin.Cl;
+`VGA2 = $builtin.VGA2;
+`VGA3 = $builtin.VGA3;
+`STA = $builtin.STA;
+`PGA2 = $builtin.PGA2;
+`PGA3 = $builtin.PGA3;
+`CGA3 = $builtin.CGA3;
+
+# Default 3D Euclidean basis vectors (VGA3) for immediate ergonomics
+`e1 = VGA3.e1;
+`e2 = VGA3.e2;
+`e3 = VGA3.e3;
+`I3 = VGA3.I;
+
+`reverse = $builtin.gaReverse;
+`involute = $builtin.gaInvolute;
+`cliffordConj = $builtin.gaCliffordConj;
+`dual = $builtin.gaDual;
+`undual = $builtin.gaUndual;
+`scalar = $builtin.gaScalar;
+`grade = $builtin.gaGrade;
+`isEven = $builtin.gaIsEven;
+`isRotor = $builtin.gaIsRotor;
+`toVec = $builtin.toVec;
+`fromVec = $builtin.fromVec;
+`outermorphism = $builtin.outermorphism;
+`toMatrix = $builtin.toMatrix;
+`fromMatrix = $builtin.fromMatrix;
+`toLeftMatrix = $builtin.toLeftMatrix;
+`multivectorToTensor = $builtin.multivectorToTensor;
+`tensorToMultivector = $builtin.tensorToMultivector;
 
 %^export all

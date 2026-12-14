@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from fractions import Fraction
+import math
 from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import wast as A
@@ -772,7 +774,7 @@ class SubsetCheckProp(Propagator):
         singletons = [
             m
             for m in cur.members
-            if isinstance(m, (T.SingletonType, T.TensorValueType, T.IntervalValueType, T.DistValueType, T.StructureValueType))
+            if isinstance(m, (T.SingletonType, T.TensorValueType, T.MultivectorValueType, T.IntervalValueType, T.DistValueType, T.StructureValueType))
         ]
         subsets = [m for m in cur.members if isinstance(m, T.SubsetType)]
         if not singletons or not subsets:
@@ -861,7 +863,7 @@ class FieldAccessProp(Propagator):
             return
 
         # 3. TypeValueType holding a StructureType or PrimType (type property lookup like `Bool.true`, `String.fromConstant`)
-        if isinstance(t, T.TypeValueType):
+        if isinstance(t, T.TypeValueType) and not isinstance(t.target, T.CliffordAlgType):
             prop_val = eng.lookup_type_property(t.target, self.atom_name)
             if prop_val is not None:
                 eng.narrow(self.out, prop_val, self.scope, f"tprop:{self.atom_name}")
@@ -1066,6 +1068,186 @@ class FieldAccessProp(Propagator):
                     self.scope,
                     "tensor.at-proc",
                 )
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        # 11. CliffordAlgType properties (`VGA3.e1`, `PGA3.e032`, `PGA3.point`, `PGA3.rotor`, `PGA3.translator`, ...)
+        alg_t: Optional[T.CliffordAlgType] = None
+        if isinstance(t, T.CliffordAlgType):
+            alg_t = t
+        elif isinstance(t, T.TypeValueType) and isinstance(t.target, T.CliffordAlgType):
+            alg_t = t.target
+        if alg_t is not None:
+            import wga as GA
+            sig = alg_t.sig
+            fn = self.field_name
+            if fn == "p":
+                eng.narrow(self.out, T.make_number_singleton(sig.p, T.NAT), self.scope, "ga.p")
+                self.done = True
+                return
+            if fn == "q":
+                eng.narrow(self.out, T.make_number_singleton(sig.q, T.NAT), self.scope, "ga.q")
+                self.done = True
+                return
+            if fn == "r":
+                eng.narrow(self.out, T.make_number_singleton(sig.r, T.NAT), self.scope, "ga.r")
+                self.done = True
+                return
+            if fn == "dim":
+                eng.narrow(self.out, T.make_number_singleton(sig.dim, T.NAT), self.scope, "ga.dim")
+                self.done = True
+                return
+            if fn == "one":
+                eng.narrow(self.out, T.MultivectorValueType(sig, ((0, 1.0),)), self.scope, "ga.one")
+                self.done = True
+                return
+            if fn == "I":
+                eng.narrow(self.out, T.MultivectorValueType(sig, ((sig.pseudoscalar_mask, 1.0),)), self.scope, "ga.I")
+                self.done = True
+                return
+            # Dynamic basis blade lookup: `e1`, `e12`, `e032`, `e123`, `e0123`, ...
+            if fn.startswith("e") and len(fn) >= 2 and fn[1:].isdigit():
+                label_to_bit = {sig.bit_label(b): b for b in range(sig.dim)}
+                digits = list(fn[1:])
+                if all(d in label_to_bit for d in digits):
+                    acc_mv: Tuple[Tuple[int, float], ...] = ((0, 1.0),)
+                    for d in digits:
+                        acc_mv = GA.ga_gp(sig, acc_mv, ((1 << label_to_bit[d], 1.0),))
+                    eng.narrow(self.out, T.MultivectorValueType(sig, acc_mv), self.scope, f"ga.{fn}")
+                    self.done = True
+                    return
+            # Named PGA3 helpers: `.point`, `.dir`, `.plane`, `.translator`, `.rotor`
+            if fn in ("point", "dir", "plane", "translator", "rotor", "scalar"):
+                def _make_alg_helper(helper_name: str):
+                    def _wire_h(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                        class _GAHelperProp(Propagator):
+                            def step(self, e3: Engine) -> None:
+                                av = e3.read(arg2, self.scope)
+                                if av is T.ANY:
+                                    return
+                                def _num(w: T.WType) -> Optional[float]:
+                                    if isinstance(w, T.ConstantType):
+                                        pw = T.parse_constant(T.FLOAT64, w.raw)
+                                        if isinstance(pw, T.SingletonType) and isinstance(pw.value, (int, float)):
+                                            return float(pw.value)
+                                        return None
+                                    if isinstance(w, T.SingletonType) and isinstance(w.value, (int, float, Fraction)):
+                                        return float(w.value)
+                                    return None
+                                if helper_name == "scalar":
+                                    v = _num(av)
+                                    if v is not None:
+                                        e3.narrow(res2, T.MultivectorValueType(sig, GA._clean_terms({0: v})), self.scope, "ga.scalar")
+                                        self.done = True
+                                    return
+                                if helper_name == "rotor":
+                                    if isinstance(av, T.TupleType) and len(av.members) == 2:
+                                        th = _num(av.members[0])
+                                        bv = av.members[1]
+                                        if th is not None and isinstance(bv, T.MultivectorValueType) and bv.sig == sig:
+                                            b2 = GA.ga_gp(sig, bv.terms, bv.terms)
+                                            b_unit = bv.terms
+                                            if len(b2) == 1 and b2[0][0] == 0 and abs(b2[0][1]) > 1e-13:
+                                                b_unit = GA.ga_scale(bv.terms, 1.0 / math.sqrt(abs(b2[0][1])))
+                                            rot = GA.ga_exp(sig, GA.ga_scale(b_unit, -0.5 * th))
+                                            e3.narrow(res2, T.MultivectorValueType(sig, rot), self.scope, "ga.rotor")
+                                            self.done = True
+                                    return
+                                # Extract numeric tuple/list coords
+                                if isinstance(av, T.SingletonType) and isinstance(av.base, T.ListType):
+                                    raw_cs = av.value
+                                elif isinstance(av, T.TupleType):
+                                    raw_cs = av.members
+                                else:
+                                    return
+                                if any(m is T.ANY for m in raw_cs):
+                                    return
+                                cs = [_num(m) for m in raw_cs]
+                                if any(c is None for c in cs):
+                                    return
+                                fcs = [c for c in cs if c is not None]
+                                # PGA3 (p=3, q=0, r=1): bit0=e0, bit1=e1, bit2=e2, bit3=e3
+                                # e123=14, e032=-e023=-13, e013=+11, e021=-e012=-7
+                                # e01=3, e02=5, e03=9
+                                if sig.p == 3 and sig.q == 0 and sig.r == 1:
+                                    if helper_name == "point" and len(fcs) == 3:
+                                        x, y, z = fcs
+                                        terms = GA._clean_terms({14: 1.0, 13: -x, 11: y, 7: -z})
+                                        e3.narrow(res2, T.MultivectorValueType(sig, terms), self.scope, "pga3.point")
+                                        self.done = True
+                                        return
+                                    if helper_name == "dir" and len(fcs) == 3:
+                                        x, y, z = fcs
+                                        terms = GA._clean_terms({13: -x, 11: y, 7: -z})
+                                        e3.narrow(res2, T.MultivectorValueType(sig, terms), self.scope, "pga3.dir")
+                                        self.done = True
+                                        return
+                                    if helper_name == "plane" and len(fcs) == 4:
+                                        a, b, c, d = fcs
+                                        terms = GA._clean_terms({2: a, 4: b, 8: c, 1: d})
+                                        e3.narrow(res2, T.MultivectorValueType(sig, terms), self.scope, "pga3.plane")
+                                        self.done = True
+                                        return
+                                    if helper_name == "translator" and len(fcs) == 3:
+                                        dx, dy, dz = fcs
+                                        terms = GA._clean_terms({0: 1.0, 3: -0.5 * dx, 5: -0.5 * dy, 9: -0.5 * dz})
+                                        e3.narrow(res2, T.MultivectorValueType(sig, terms), self.scope, "pga3.translator")
+                                        self.done = True
+                                        return
+                                # PGA2 (p=2, q=0, r=1): bit0=e0, bit1=e1, bit2=e2
+                                # e12=6, e02=5, e01=3; point(x,y) = e12 + x*e20 + y*e01 = e12 - x*e02 + y*e01
+                                if sig.p == 2 and sig.q == 0 and sig.r == 1:
+                                    if helper_name == "point" and len(fcs) == 2:
+                                        x, y = fcs
+                                        terms = GA._clean_terms({6: 1.0, 5: -x, 3: y})
+                                        e3.narrow(res2, T.MultivectorValueType(sig, terms), self.scope, "pga2.point")
+                                        self.done = True
+                                        return
+                                    if helper_name == "translator" and len(fcs) == 2:
+                                        dx, dy = fcs
+                                        terms = GA._clean_terms({0: 1.0, 3: -0.5 * dx, 5: -0.5 * dy})
+                                        e3.narrow(res2, T.MultivectorValueType(sig, terms), self.scope, "pga2.translator")
+                                        self.done = True
+                                        return
+                                e3.fail_scope(self.scope, f"{sig.display()}.{helper_name} incompatible with {len(fcs)} args")
+                                self.done = True
+                        e2.spawn(_GAHelperProp(e2.next_prop_id(), sc2, f"{sig.display()}.{helper_name}"), [arg2, res2])
+                    return _wire_h
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.MULTIVECTOR, "=>"), BuiltinProcImpl(f"{sig.display()}.{fn}", _make_alg_helper(fn)), fn),
+                    self.scope,
+                    f"ga.{fn}",
+                )
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no property '{self.atom_name}' on Clifford algebra {sig.display()}")
+            return
+
+        # 12. MultivectorValueType fields (`.scalar`, `.norm`, `.reverse`, `.dual`, `.inv`, `.alg`)
+        if isinstance(t, T.MultivectorValueType):
+            import wga as GA
+            fn = self.field_name
+            if fn == "scalar":
+                eng.narrow(self.out, T.make_float64_singleton(GA.ga_scalar(t.terms)), self.scope, "mv.scalar")
+                self.done = True
+                return
+            if fn == "norm":
+                eng.narrow(self.out, T.make_float64_singleton(GA.ga_norm(t.sig, t.terms)), self.scope, "mv.norm")
+                self.done = True
+                return
+            if fn == "reverse":
+                eng.narrow(self.out, T.MultivectorValueType(t.sig, GA.ga_reverse(t.terms)), self.scope, "mv.reverse")
+                self.done = True
+                return
+            if fn == "dual":
+                eng.narrow(self.out, T.MultivectorValueType(t.sig, GA.ga_dual(t.sig, t.terms)), self.scope, "mv.dual")
+                self.done = True
+                return
+            if fn == "alg":
+                eng.narrow(self.out, T.TypeValueType(T.CliffordAlgType(t.sig)), self.scope, "mv.alg")
                 self.done = True
                 return
             eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")

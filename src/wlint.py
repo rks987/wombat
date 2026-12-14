@@ -74,9 +74,15 @@ OP_SCIW_ADDSUB = '{(75)["+"|"-" repeating1 prepend](75)}'
 OP_SCIW_MULDIV = '{(80)["*"|"/" repeating1 prepend](80)}'
 OP_SCIW_SOLVE = '{(80)["\\\\"](81)}'
 OP_SCIW_OUTER = '{(80)["⊗" repeating1 prepend](80)}'
+OP_SCIW_WEDGE = '{(78)["∧" repeating1 prepend](78)}'
+OP_SCIW_VEE = '{(78)["∨" repeating1 prepend](78)}'
 OP_SCIW_DOT = '{(79)["·"](79)}'
+OP_SCIW_LCONTRACT = '{(79)["⌋"](79)}'
+OP_SCIW_RCONTRACT = '{(79)["⌊"](79)}'
+OP_SCIW_SANDWICH = '{(82)[">>>"](81)}'
 OP_SCIW_NEG = '{["-"](82)}'
 OP_SCIW_TRANSPOSE = '{(95)["ᵀ"]}'
+OP_SCIW_REVERSE = '{(95)["†"]}'
 OP_PIPE = '{(30)["|"](29)}'
 OP_FALLBACK = '{(74)["~" ](74)}'
 OP_FALLBACK_ALT = '{(74)["~"](74)}'
@@ -113,6 +119,9 @@ INFIX_DISPLAY: Dict[str, str] = {
     OP_POW: "^",
     OP_SCIW_SOLVE: "\\",
     OP_SCIW_DOT: "·",
+    OP_SCIW_LCONTRACT: "⌋",
+    OP_SCIW_RCONTRACT: "⌊",
+    OP_SCIW_SANDWICH: ">>>",
     OP_PIPE: "|",
     OP_FALLBACK: "~",
     OP_FALLBACK_ALT: "~",
@@ -290,8 +299,18 @@ def format_parenthesized(node: A.AstNode, max_depth: int = 8) -> str:
             p = node.param()
             ms = p.members if isinstance(p, A.AstTuple) else (p,)
             return "(" + " ⊗ ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
+        if op == OP_SCIW_WEDGE:
+            p = node.param()
+            ms = p.members if isinstance(p, A.AstTuple) else (p,)
+            return "(" + " ∧ ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
+        if op == OP_SCIW_VEE:
+            p = node.param()
+            ms = p.members if isinstance(p, A.AstTuple) else (p,)
+            return "(" + " ∨ ".join(format_parenthesized(m, max_depth - 1) for m in ms) + ")"
         if op == OP_SCIW_TRANSPOSE:
             return f"({format_parenthesized(node.param(), max_depth - 1)}ᵀ)"
+        if op == OP_SCIW_REVERSE:
+            return f"({format_parenthesized(node.param(), max_depth - 1)}†)"
         if op == OP_SPECIFY_TYPE:
             p = node.param()
             if isinstance(p, A.AstTuple) and len(p.members) == 2:

@@ -99,7 +99,7 @@ class TestSciwCoreEnvironment(unittest.TestCase):
         `c0 = cos(0.0);
         `sHalfPi = sin(pi / 2.0);
         `tQuarterPi = tan(pi / 4.0);
-        `e1 = log(e);
+        `logE = log(e);
         `exp0 = exp(0.0);
         `aInt = abs(-7);
         `aFlt = abs(-3.5);
@@ -113,7 +113,7 @@ class TestSciwCoreEnvironment(unittest.TestCase):
         self.assertEqual(r.get("c0"), T.make_float64_singleton(1.0))
         self.assertAlmostEqual(r.get("sHalfPi").value, 1.0, places=15)  # type: ignore[union-attr]
         self.assertAlmostEqual(r.get("tQuarterPi").value, 1.0, places=15)  # type: ignore[union-attr]
-        self.assertAlmostEqual(r.get("e1").value, 1.0, places=15)  # type: ignore[union-attr]
+        self.assertAlmostEqual(r.get("logE").value, 1.0, places=15)  # type: ignore[union-attr]
         self.assertEqual(r.get("exp0"), T.make_float64_singleton(1.0))
         self.assertEqual(r.get("aInt"), T.make_number_singleton(7))
         self.assertEqual(r.get("aFlt"), T.make_float64_singleton(3.5))
@@ -245,6 +245,133 @@ class TestSciwCoreEnvironment(unittest.TestCase):
         self.assertTrue(run_sciw("`bad = vec([1.0, 2.0]) * vec([1.0, 2.0]);").failed)
         self.assertTrue(run_sciw("`T = vec([1.0, 2.0]) ⊗ vec([3.0, 4.0]); `bad = contract(T, 0, 1);").failed)
         self.assertTrue(run_sciw('`bad : AltTensor = tensor([2, 2], ["down", "down"], [1.0, 0.0, 0.0, 1.0]);').failed)
+
+    def test_ga_vga3_rotors_products_involutions_and_sta(self) -> None:
+        code = """
+        `u = 2.0 * e1 + 3.0 * e2;
+        `v = 4.0 * e1 - e2 + 5.0 * e3;
+        `gpDiff = norm((u * v) - ((u · v) + (u ∧ v)));
+        `lc = e1 ⌋ (e1 ∧ e2);
+        `rc = (e1 ∧ e2) ⌊ e2;
+
+        # 90-degree rotation rotor in e1∧e2 plane via exp(B)
+        `R : Rotor = exp(-0.5 * (pi / 2.0) * (e1 ∧ e2));
+        `unitErr = norm(R * R† - 1.0);
+        `rotE1Err = norm((R >>> e1) - e2);
+        `rotE2Err = norm((R >>> e2) - (-e1));
+        `invErr = norm(v * inv(v) - 1.0);
+        `dualE1Err = norm(dual(e1) - (e2 ∧ e3));
+        `undualErr = norm(undual(dual(u + (u ∧ v))) - (u + (u ∧ v)));
+        `gr2 = grade(1.0 + e1 + 3.0 * (e1 ∧ e2), 2);
+
+        # Spacetime Algebra STA = Cl(1, 3, 0): e1^2 = +1, e2^2 = -1, Lorentz boost
+        `staE1Sq = scalar(STA.e1 * STA.e1);
+        `staE2Sq = scalar(STA.e2 * STA.e2);
+        `boost = exp(0.5 * 0.8 * (STA.e1 ∧ STA.e2));
+        `boostUnit = scalar(boost * boost†);
+
+        # Custom Clifford algebra Cl(2, 1, 0)
+        `MyAlg = Cl(2, 1, 0);
+        `c3Sq = scalar(MyAlg.e3 * MyAlg.e3);
+        """
+        r = run_sciw(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+
+        self.assertLess(r.get("gpDiff").value, 1e-12)  # type: ignore[union-attr]
+        self.assertEqual(r.get("lc"), T.MultivectorValueType(r.get("lc").sig, ((2, 1.0),)))  # type: ignore[union-attr]
+        self.assertEqual(r.get("rc"), T.MultivectorValueType(r.get("rc").sig, ((1, 1.0),)))  # type: ignore[union-attr]
+        self.assertLess(r.get("unitErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("rotE1Err").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("rotE2Err").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("invErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("dualE1Err").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("undualErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertEqual(r.get("gr2").terms, ((3, 3.0),))  # type: ignore[union-attr]
+        self.assertEqual(r.get("staE1Sq"), T.make_float64_singleton(1.0))
+        self.assertEqual(r.get("staE2Sq"), T.make_float64_singleton(-1.0))
+        self.assertAlmostEqual(r.get("boostUnit").value, 1.0, places=12)  # type: ignore[union-attr]
+        self.assertEqual(r.get("c3Sq"), T.make_float64_singleton(-1.0))
+
+        # Non-rotor fails Rotor subset check; cross-algebra ops fail cleanly
+        self.assertTrue(run_sciw("`bad : Rotor = e1;").failed)
+        self.assertTrue(run_sciw("`bad = e1 * PGA3.e1;").failed)
+
+    def test_ga_pga3_points_planes_motors_and_degenerate_duality(self) -> None:
+        code = """
+        # Null generator e0^2 = 0 & degenerate-safe Poincaré duality
+        `e0Sq = norm(PGA3.e0 * PGA3.e0);
+        `dualE0Err = norm(dual(PGA3.e0) - PGA3.e123);
+        `undualE0Err = norm(undual(dual(PGA3.e0)) - PGA3.e0);
+
+        # Rigid-body Motor = translate(0, 0, 5) * rotate(pi/2 around z)
+        `P = PGA3.point(1.0, 0.0, 0.0);
+        `M : Rotor = PGA3.translator(0.0, 0.0, 5.0) * PGA3.rotor(pi / 2.0, PGA3.e12);
+        `Pmoved = M >>> P;
+        `Pexpected = PGA3.point(0.0, 1.0, 5.0);
+        `moveErr = norm(Pmoved - Pexpected);
+
+        # SE(3) 4x4 homogeneous matrix extraction matches PGA3 motor action!
+        `H = toMatrix(M);
+        `hPt = H * vec([1.0, 0.0, 0.0, 1.0]);
+        `hErr = norm(hPt - vec([0.0, 1.0, 5.0, 1.0]));
+
+        # Point join (`∨`) & plane meet (`∧`): join of two points lies on x=1 plane
+        `Q = PGA3.point(1.0, 2.0, 0.0);
+        `linePQ = P ∨ Q;
+        `planeX1 = PGA3.plane(1.0, 0.0, 0.0, -1.0);
+        `pOnPlane = norm(planeX1 ∧ P);
+        """
+        r = run_sciw(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+
+        self.assertEqual(r.get("e0Sq"), T.make_float64_singleton(0.0))
+        self.assertLess(r.get("dualE0Err").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("undualE0Err").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("moveErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("hErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertGreater(len(r.get("linePQ").terms), 0)  # type: ignore[union-attr]
+        # Note: in plane-based PGA, point P lies on plane p iff `p ∧ P == 0`!
+        self.assertLess(r.get("pOnPlane").value, 1e-12)  # type: ignore[union-attr]
+
+    def test_ga_matrix_and_tensor_bridge(self) -> None:
+        code = """
+        # 1. Matrix Outermorphism: A(I3) == det(A) * I3 and A(e1) == col 0 of A!
+        `A = mat([[2.0, 1.0, 0.0], [0.0, 3.0, 1.0], [1.0, 0.0, 2.0]]);
+        `vol = outermorphism(A, e1 ∧ e2 ∧ e3);
+        `detErr = norm(vol - det(A) * I3);
+        `vecErr = norm(toVec(outermorphism(A, e1)) - A * toVec(e1));
+
+        # 2. Rotor <-> SO(3) Matrix round-trip (arbitrary 3D axis rotation!)
+        `B = (e1 ∧ e2) + 2.0 * (e2 ∧ e3) - (e1 ∧ e3);
+        `R = VGA3.rotor(1.1, B);
+        `Q = toMatrix(R);
+        `R2 = fromMatrix(Q);
+        `roundTripErr = norm(toMatrix(R2) - Q);
+
+        # 3. Left-multiplication 2^n x 2^n matrix representation is an algebra homomorphism!
+        `M1 = 1.0 + 2.0 * e1 - (e2 ∧ e3);
+        `M2 = 3.0 * e2 + 4.0 * (e1 ∧ e3);
+        `homErr = norm(toLeftMatrix(M1 * M2) - toLeftMatrix(M1) * toLeftMatrix(M2));
+
+        # 4. Tensor <-> Multivector round-trip (AltTensor <-> grade-k, general T -> Cl quotient!)
+        `biv = 2.0 * (e1 ∧ e2) - 3.0 * (e2 ∧ e3) + 5.0 * (e1 ∧ e3);
+        `bivT : AltTensor = multivectorToTensor(biv, 2);
+        `bivRoundErr = norm(tensorToMultivector(bivT, VGA3) - biv);
+        `quotientA = tensorToMultivector(A, VGA3);
+        `trMatch = abs(scalar(quotientA) - trace(A));
+        """
+        r = run_sciw(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+
+        self.assertLess(r.get("detErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("vecErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("roundTripErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("homErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("bivRoundErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertLess(r.get("trMatch").value, 1e-12)  # type: ignore[union-attr]
+
+        # Non-SO(3) matrix must be rejected by fromMatrix!
+        self.assertTrue(run_sciw("`bad = fromMatrix(mat([[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]));").failed)
 
 
 if __name__ == "__main__":
