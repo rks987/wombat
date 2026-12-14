@@ -373,6 +373,131 @@ class TestSciwCoreEnvironment(unittest.TestCase):
         # Non-SO(3) matrix must be rejected by fromMatrix!
         self.assertTrue(run_sciw("`bad = fromMatrix(mat([[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]));").failed)
 
+    def test_torsor_affine_points_pga3_motors_and_scalar_torsors(self) -> None:
+        code = """
+        `P = Point([1.0, 0.0, 0.0]);
+        `Q = Point([1.0, 2.0, 0.0]);
+        `d = Q - P;
+        `P2 = P + d;
+        `mid = lerp(P, Q, 0.5);
+        `bary = affineComb([(0.25, P), (0.75, Q)]);
+
+        # PGA3 Motor acts directly on affine Point -> Point!
+        `M = PGA3.translator(0.0, 0.0, 5.0) * PGA3.rotor(pi / 2.0, PGA3.e12);
+        `Pmoved = M >>> P;
+        `pgaBack = fromPGA(toPGA(Pmoved));
+        `dirBack = fromPGA(toPGA(d));
+
+        # Additive scalar torsors: TempC (Kelvin-torsor) & Epoch (Second-torsor)
+        `t1 = TempC(20.0);
+        `t2 = TempC(25.0);
+        `dT = t2 - t1;
+        `t3 = t1 + dT;
+        `tK = toKelvin(t1);
+
+        `ep1 = Epoch(100.0);
+        `ep2 = Epoch(112.5);
+        `dur = ep2 - ep1;
+        `ep3 = ep1 + dur;
+        """
+        r = run_sciw(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+
+        self.assertEqual(r.get("d"), T.TensorValueType((3,), ("up",), (0.0, 2.0, 0.0)))
+        self.assertEqual(r.get("P2"), T.PointValueType((1.0, 2.0, 0.0)))
+        self.assertEqual(r.get("mid"), T.PointValueType((1.0, 1.0, 0.0)))
+        self.assertEqual(r.get("bary"), T.PointValueType((1.0, 1.5, 0.0)))
+
+        pm = r.get("Pmoved")
+        self.assertIsInstance(pm, T.PointValueType)
+        assert isinstance(pm, T.PointValueType)
+        self.assertAlmostEqual(pm.coords[0], 0.0, places=12)
+        self.assertAlmostEqual(pm.coords[1], 1.0, places=12)
+        self.assertAlmostEqual(pm.coords[2], 5.0, places=12)
+
+        self.assertEqual(r.get("pgaBack"), pm)
+        self.assertEqual(r.get("dirBack"), r.get("d"))
+
+        self.assertEqual(r.get("dT"), T.QuantityValueType(T.DIM_TEMP, 5.0))
+        self.assertEqual(r.get("t3"), T.AffineScalarValueType("TempC", 25.0, T.DIM_TEMP))
+        self.assertEqual(r.get("tK"), T.QuantityValueType(T.DIM_TEMP, 293.15))
+        self.assertEqual(r.get("dur"), T.QuantityValueType(T.DIM_TIME, 12.5))
+        self.assertEqual(r.get("ep3"), T.AffineScalarValueType("Epoch", 112.5, T.DIM_TIME))
+
+        # Torsor violations MUST fail cleanly!
+        for bad_src in (
+            "`bad = Point([1.0, 0.0, 0.0]) + Point([0.0, 1.0, 0.0]);",
+            "`bad = -Point([1.0, 0.0, 0.0]);",
+            "`bad = eye(3) * Point([1.0, 0.0, 0.0]);",
+            "`bad = affineComb([(0.5, Point([0.0, 0.0])), (0.7, Point([1.0, 1.0]))]);",
+            "`bad = TempC(20.0) + TempC(20.0);",
+            "`bad = TempC(20.0) + 5.0 * m;",
+            "`bad = Epoch(10.0) + Epoch(20.0);",
+        ):
+            with self.subTest(bad_src=bad_src):
+                self.assertTrue(run_sciw(bad_src).failed)
+
+    def test_dimensional_units_scalars_vectors_tensors_and_ga(self) -> None:
+        code = """
+        `d = 2.5 * km;
+        `inM = valueIn(d, m);
+        `ratio = (10.0 * m) / (2.0 * m);
+        `sinRatio = sin(ratio);
+        `area = 9.0 * (m ^ 2);
+        `side = sqrt(area);
+        `sideM = valueIn(side, m);
+
+        # Dimensional Vec & norm
+        `vel = vec([3.0, 4.0]) * (m / s);
+        `spd = norm(vel);
+        `spdVal = valueIn(spd, m / s);
+
+        # Dimensional GA torque bivector + Rotor preserving units
+        `tau = ((2.0 * e1) * m) ∧ ((3.0 * e2) * SI.N);
+        `tauJ = valueIn(norm(tau), SI.J);
+        `R = VGA3.rotor(pi / 2.0, e1 ∧ e2);
+        `v3 = (e1) * (m / s);
+        `v3Rot = R >>> v3;
+        `v3RotNorm = valueIn(norm(v3Rot), m / s);
+        """
+        r = run_sciw(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+
+        self.assertEqual(r.get("inM"), T.make_float64_singleton(2500.0))
+        self.assertEqual(r.get("ratio"), T.make_float64_singleton(5.0))
+        self.assertAlmostEqual(r.get("sinRatio").value, math.sin(5.0), places=15)  # type: ignore[union-attr]
+        self.assertEqual(r.get("sideM"), T.make_float64_singleton(3.0))
+        self.assertEqual(r.get("spdVal"), T.make_float64_singleton(5.0))
+        self.assertEqual(r.get("tauJ"), T.make_float64_singleton(6.0))
+        self.assertAlmostEqual(r.get("v3RotNorm").value, 1.0, places=12)  # type: ignore[union-attr]
+
+        # Dimensional violations MUST fail cleanly!
+        for bad_src in (
+            "`bad = 10.0 * m + 5.0 * s;",
+            "`bad = 10.0 * m + 5.0;",
+            "`bad = sin(1.0 * m);",
+            "`bad = exp(2.0 * s);",
+            "`bad = sqrt(9.0 * m);",
+            "`bad = valueIn(10.0 * m, s);",
+        ):
+            with self.subTest(bad_src=bad_src):
+                self.assertTrue(run_sciw(bad_src).failed)
+
+    def test_example_sciw_ga_tensor_units_parses_size_checks_lints_and_runs(self) -> None:
+        path = os.path.join(ROOT, "examples", "sciw_ga_tensor_units.w")
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+        ast = compiler.parse_file(path)
+        W.check_ast_universes(ast)
+        self.assertEqual(LINT.lint_ast(ast, path, text), [])
+        r = O.compile_and_run_ast(ast)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+        self.assertLess(r.get("solveErr").value, 1e-12)  # type: ignore[union-attr]
+        self.assertAlmostEqual(r.get("speedVal").value, 100.0 / 9.58, places=10)  # type: ignore[union-attr]
+        self.assertAlmostEqual(r.get("torqueNm").value, 6.0, places=12)  # type: ignore[union-attr]
+        self.assertEqual(r.get("tBack"), T.AffineScalarValueType("TempC", 25.0, T.DIM_TEMP))
+        self.assertEqual(r.get("tAbsK"), T.QuantityValueType(T.DIM_TEMP, 293.15))
+
 
 if __name__ == "__main__":
     unittest.main()

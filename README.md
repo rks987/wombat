@@ -34,7 +34,8 @@ src/
   wuniverse.py            mugen size-stratification solver (Type / Class / paradox detection)
   wtype.py                Adhesive `isa` type lattice (Union/Intersection, subsets, Assignable)
   wengine.py              Outer-inwards actor/propagator engine, TimeOrder store & rollback
-  wops.py                 Bidirectional arithmetic, comparisons, NewType/Assignable ops
+  wga.py                  Pure-Python Geometric Algebra Cl(p,q,r) engine (VGA, STA, PGA, CGA)
+  wops.py                 Bidirectional arithmetic, comparisons, NewType/Assignable/sciw ops
   wproof.py               Mitchell-Bénabou `Prop` & TLA+ formal proof checker
   wimpl.py                Multi-implementation registry, fastOverride/fastConvert & adaptive migration
   wtla.py                 Executable TLA+ trace monitor & Mini-TLC finite-state model checker
@@ -48,12 +49,17 @@ editors/
 wlib/
   wombat.wh               Core lexical rules & AST operators (wombat.core)
   builtin.wh              Topos builtins (`Type`, `Prop`, `⊤`, `⊥`, `Class`, `Assignable`, TLA+ ops)
+  sciw.wh                 Scientific Wombat (`sciw`): Julia/Fortran operators, linalg, tensors, GA, torsors, SI units
   spec/
     rigidity.wh           `SmallCategory`, locally small `Category`, `initialUniqueIso`
     nat.wh                Dedekind's 4-axiom `NatSpec`, arithmetic via `isEqual`, `Nat64`/`Fin`
     list.wh               Rigid `List(X)` spec, derived ops, covariant `isa` lift
     temporal.wh           TLA+ temporal specification structures & proof combinators
     approx.wh             Approximate number specs (`ApproxListOp`, `ApproxArith`, `ProbSpace`)
+    linalg.wh             Vectors, Matrices, and variance-tracked rank-(p,q) Tensors
+    ga.wh                 Geometric Algebra `Cl(p,q,r)` and Matrix/Tensor <-> GA bridge
+    torsor.wh             Formal `Torsor(G)`, affine `Point`/`Disp`, `TempC`, `Epoch`
+    units.wh              Multiplicative R_{>0}-torsor SI dimensional analysis
 examples/
   topos_and_classes.w     Small Topos (`Complex`, `⊤`/`⊥`, `Nat//[42]`) vs `Class`, `TypeCat`, `CAT`
   complex_impls.w         `Complex` both as small rigid `Structure` and Cartesian/Polar `NewType`
@@ -64,6 +70,7 @@ examples/
   nat_monoid_clean.w      Monoid proof for `(Nat, addNat, zero)` against `wlib/spec/nat.wh`
   tla_counter_and_mutex.w Executable TLA+ Bounded Counter & Peterson's 2-process Mutex (`--check-tla`)
   approx_numbers.w        `Float64` repeating `+'`/`×'`, outward-rounded `Interval`, `Dist` & `RV`
+  sciw_ga_tensor_units.w  Scientific Wombat showcase: `A \ b`, `Tensor`, `VGA3`/`PGA3`, `Torsor`, SI units
 tests/
   test_pipeline.py        Parser, lexer, and evaluator tests
   test_topos_sizes.py     Topos/Class size stratification, `natUniqueIso.w`, and paradox rejection tests

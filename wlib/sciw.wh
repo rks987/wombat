@@ -103,4 +103,56 @@
 `multivectorToTensor = $builtin.multivectorToTensor;
 `tensorToMultivector = $builtin.tensorToMultivector;
 
+# --- Torsors & Affine Geometry (unified with PGA3) ---
+`Torsor(``G:Group) = < :
+  $base = `X : Type;
+  `act  : G.T * X =>> X;
+  `diff : X * X =>> G.T;
+  `actDiff% : ∀%{ X`x * X`y =>> Prop : act(diff(y, x), x) =% y };
+  `diffAct% : ∀%{ G.T`g * X`x =>> Prop : diff(act(g, x), x) =% g };
+>;
+`Point = $builtin.Point;
+`Disp = $builtin.Disp;
+`affineComb = $builtin.affineComb;
+`lerp = $builtin.lerp;
+`toPGA = $builtin.toPGA;
+`fromPGA = $builtin.fromPGA;
+`TempC = $builtin.TempC;
+`toKelvin = $builtin.toKelvin;
+`Epoch = $builtin.Epoch;
+
+# --- Torsor-Backed Dimensional Analysis (SI Units) ---
+`Quantity = $builtin.QuantityType : Type;
+`valueIn = $builtin.valueIn;
+
+# Unambiguous top-level SI units (leaving single capital letters A, C, J, K, N, V, W free for matrices!)
+`m       = $builtin.unitM;
+`kg      = $builtin.unitKg;
+`s       = $builtin.unitS;
+`amp     = $builtin.unitA;
+`kelvin  = $builtin.unitK;
+`mol     = $builtin.unitMol;
+`cd      = $builtin.unitCd;
+`km      = 1000.0 * m;
+`cm      = 0.01 * m;
+`mm      = 0.001 * m;
+`ms      = 0.001 * s;
+`hr      = 3600.0 * s;
+`Hz      = 1.0 / s;
+`newton  = kg * m / (s ^ 2);
+`joule   = newton * m;
+`watt    = joule / s;
+`Pa      = newton / (m ^ 2);
+`coulomb = amp * s;
+`volt    = watt / amp;
+`rad     = 1.0;
+`deg     = pi / 180.0;
+
+# Standard single-letter SI symbols cleanly grouped in `SI` (`SI.N`, `SI.J`, `SI.K`, `SI.A`, `SI.V`, ...)
+`SI = @< :
+  `m = m; `kg = kg; `s = s; `A = amp; `K = kelvin; `mol = mol; `cd = cd;
+  `km = km; `cm = cm; `mm = mm; `ms = ms; `hr = hr; `Hz = Hz;
+  `N = newton; `J = joule; `W = watt; `Pa = Pa; `C = coulomb; `V = volt;
+>;
+
 %^export all

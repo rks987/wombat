@@ -1655,7 +1655,35 @@ def _wire_sciw_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 e.narrow(res_c, T.IntervalValueType(_round_down_f64(acc_lo), _round_up_f64(acc_hi)), self.scope, "sciw-iv+-")
                 self.done = True
                 return
-            # 4b. Tensor / Matrix / Vector chain (same shape AND same variance!)
+            # 4b. Torsors (`PointValueType`, `AffineScalarValueType`) & Dimensional `QuantityValueType`
+            if any(isinstance(m, T.PointValueType) for m in deref_items):
+                res_p, err = _torsor_point_add_sub(op_strs, deref_items)
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert res_p is not None
+                    e.narrow(res_c, res_p, self.scope, "sciw-point+-")
+                self.done = True
+                return
+            if any(isinstance(m, T.AffineScalarValueType) for m in deref_items):
+                res_a, err = _torsor_affine_add_sub(op_strs, deref_items)
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert res_a is not None
+                    e.narrow(res_c, res_a, self.scope, "sciw-affine+-")
+                self.done = True
+                return
+            if any(isinstance(m, T.QuantityValueType) for m in deref_items):
+                res_q, err = _qty_add_sub_chain(op_strs, deref_items)
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert res_q is not None
+                    e.narrow(res_c, res_q, self.scope, "sciw-qty+-")
+                self.done = True
+                return
+            # 4c. Tensor / Matrix / Vector chain (same shape AND same variance!)
             if any(isinstance(m, T.TensorValueType) for m in deref_items):
                 if not all(isinstance(m, T.TensorValueType) for m in deref_items):
                     e.fail_scope(self.scope, "cannot add/subtract Tensor with non-Tensor")
@@ -1772,7 +1800,25 @@ def _wire_sciw_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 e.narrow(res_c, T.IntervalValueType(_round_down_f64(acc_lo), _round_up_f64(acc_hi)), self.scope, "sciw-iv*/")
                 self.done = True
                 return
-            # 3b. Tensor / Matrix / Vector multiplication & scalar division chain
+            # 3b. Reject bare linear/scalar multiplication on affine Torsors (`Point`, `TempC`, `Epoch`)
+            if any(isinstance(m, (T.PointValueType, T.AffineScalarValueType)) for m in deref_items):
+                e.fail_scope(
+                    self.scope,
+                    "Linear/scalar '*' or '/' cannot act on an affine torsor (Point/TempC/Epoch); act on differences/Disp or use PGA3 Motor '>>>'",
+                )
+                self.done = True
+                return
+            # 3b2. Dimensional `QuantityValueType` multiplication & division
+            if any(isinstance(m, T.QuantityValueType) for m in deref_items):
+                res_q, err = _qty_mul_div_chain(op_strs, deref_items)
+                if err is not None:
+                    e.fail_scope(self.scope, err)
+                else:
+                    assert res_q is not None
+                    e.narrow(res_c, res_q, self.scope, "sciw-qty*/")
+                self.done = True
+                return
+            # 3c. Tensor / Matrix / Vector multiplication & scalar division chain
             if any(isinstance(m, T.TensorValueType) for m in deref_items):
                 res_t, err = _tensor_mul_div_chain(op_strs, deref_items)
                 if err is not None:
@@ -1865,6 +1911,20 @@ def _wire_sciw_neg(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                 e.narrow(res_c, T.MultivectorValueType(t.sig, GA.ga_scale(t.terms, -1.0)), self.scope, "sciw-neg-ga")
                 self.done = True
                 return
+            if isinstance(t, (T.PointValueType, T.AffineScalarValueType)):
+                e.fail_scope(self.scope, f"Cannot negate affine torsor {t.display()} (no canonical origin)")
+                self.done = True
+                return
+            if isinstance(t, T.QuantityValueType):
+                if isinstance(t.val, float):
+                    nv: Any = -t.val
+                elif isinstance(t.val, T.TensorValueType):
+                    nv = T.TensorValueType(t.val.shape, t.val.variance, tuple(-x for x in t.val.data))
+                else:
+                    nv = T.MultivectorValueType(t.val.sig, GA.ga_scale(t.val.terms, -1.0))
+                e.narrow(res_c, T.QuantityValueType(t.dim, nv), self.scope, "sciw-neg-qty")
+                self.done = True
+                return
             if _wants_sciw_float_mode((t,)):
                 fv = _extract_sciw_f64(t)
                 if fv is not None:
@@ -1917,6 +1977,33 @@ def _wire_sciw_pow(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                         e.fail_scope(self.scope, "Multivector is not invertible for negative power")
                     else:
                         e.narrow(res_c, T.MultivectorValueType(tl.sig, out_p), self.scope, "sciw-ga-pow")
+                    self.done = True
+                return
+            if isinstance(tl, T.QuantityValueType):
+                nr = _coerce_numeric(tr)
+                vr = _num_val(nr)
+                if vr is not None and isinstance(vr, int):
+                    new_dim = tuple(d * vr for d in tl.dim)
+                    if isinstance(tl.val, float):
+                        try:
+                            new_val: Any = tl.val ** vr
+                        except ZeroDivisionError:
+                            new_val = math.inf
+                    elif isinstance(tl.val, T.TensorValueType):
+                        p_t, err = _mat_pow(tl.val, vr)
+                        if err is not None:
+                            e.fail_scope(self.scope, err)
+                            self.done = True
+                            return
+                        new_val = p_t
+                    else:
+                        p_m = GA.ga_pow(tl.val.sig, tl.val.terms, vr)
+                        if p_m is None:
+                            e.fail_scope(self.scope, "Multivector quantity not invertible for negative power")
+                            self.done = True
+                            return
+                        new_val = T.MultivectorValueType(tl.val.sig, p_m)
+                    e.narrow(res_c, _wrap_qty(new_dim, new_val), self.scope, "sciw-qty-pow")
                     self.done = True
                 return
             if _wants_sciw_float_mode((tl, tr)):
@@ -1972,6 +2059,27 @@ def _make_unary_math_wire(name: str, fn: Any, preserve_exact_abs: bool = False):
                     return
                 if name == "abs" and isinstance(t, T.MultivectorValueType):
                     e.narrow(res_c, T.make_float64_singleton(GA.ga_norm(t.sig, t.terms)), self.scope, "ga-abs")
+                    self.done = True
+                    return
+                if isinstance(t, T.QuantityValueType):
+                    if name == "abs":
+                        if isinstance(t.val, float):
+                            e.narrow(res_c, _wrap_qty(t.dim, abs(t.val)), self.scope, "qty-abs")
+                        elif isinstance(t.val, T.MultivectorValueType):
+                            e.narrow(res_c, _wrap_qty(t.dim, GA.ga_norm(t.val.sig, t.val.terms)), self.scope, "qty-abs-ga")
+                        else:
+                            e.narrow(res_c, _wrap_qty(t.dim, math.sqrt(math.fsum(x * x for x in t.val.data))), self.scope, "qty-abs-t")
+                        self.done = True
+                        return
+                    if name == "sqrt" and isinstance(t.val, float):
+                        if any((d % 2) != 0 for d in t.dim):
+                            e.fail_scope(self.scope, f"sqrt requires even dimension exponents, got [{T.format_si_dim(t.dim)}]")
+                        else:
+                            half_dim = tuple(d // 2 for d in t.dim)
+                            e.narrow(res_c, _wrap_qty(half_dim, math.sqrt(t.val) if t.val >= 0 else math.nan), self.scope, "qty-sqrt")
+                        self.done = True
+                        return
+                    e.fail_scope(self.scope, f"Math function '{name}' requires a dimensionless argument, got [{T.format_si_dim(t.dim)}]")
                     self.done = True
                     return
                 fv = _extract_sciw_f64(t)
@@ -2642,6 +2750,30 @@ def _wire_dot(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: 
                     e.narrow(res_c, T.make_float64_singleton(math.fsum(x * y for x, y in zip(tl.data, tr.data))), self.scope, "dot")
                 self.done = True
                 return
+            if isinstance(tl, T.QuantityValueType) or isinstance(tr, T.QuantityValueType):
+                d1, v1 = (tl.dim, tl.val) if isinstance(tl, T.QuantityValueType) else (T.DIM_ZERO, tl)
+                d2, v2 = (tr.dim, tr.val) if isinstance(tr, T.QuantityValueType) else (T.DIM_ZERO, tr)
+                d_out = _dim_add(d1, d2)
+                if isinstance(v1, T.TensorValueType) and isinstance(v2, T.TensorValueType):
+                    if v1.shape != v2.shape:
+                        e.fail_scope(self.scope, f"dot shape mismatch: {v1.shape} vs {v2.shape}")
+                    else:
+                        e.narrow(res_c, _wrap_qty(d_out, math.fsum(x * y for x, y in zip(v1.data, v2.data))), self.scope, "qty-dot")
+                    self.done = True
+                    return
+                if isinstance(v1, T.MultivectorValueType) and isinstance(v2, T.MultivectorValueType):
+                    if v1.sig != v2.sig:
+                        e.fail_scope(self.scope, "GA inner product algebra mismatch")
+                    else:
+                        rt = GA.ga_inner(v1.sig, v1.terms, v2.terms)
+                        if not rt:
+                            e.narrow(res_c, _wrap_qty(d_out, 0.0), self.scope, "qty-ga-dot0")
+                        elif len(rt) == 1 and rt[0][0] == 0:
+                            e.narrow(res_c, _wrap_qty(d_out, rt[0][1]), self.scope, "qty-ga-dot-s")
+                        else:
+                            e.narrow(res_c, _wrap_qty(d_out, T.MultivectorValueType(v1.sig, rt)), self.scope, "qty-ga-dot-mv")
+                    self.done = True
+                    return
             if isinstance(tl, T.MultivectorValueType) and isinstance(tr, T.MultivectorValueType):
                 if tl.sig != tr.sig:
                     e.fail_scope(self.scope, f"GA inner product algebra mismatch: {tl.sig.display()} vs {tr.sig.display()}")
@@ -2669,6 +2801,15 @@ def _wire_norm(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev:
                 return
             if isinstance(t, T.MultivectorValueType):
                 e.narrow(res_c, T.make_float64_singleton(GA.ga_norm(t.sig, t.terms)), self.scope, "ga-norm")
+                self.done = True
+                return
+            if isinstance(t, T.QuantityValueType):
+                if isinstance(t.val, T.TensorValueType):
+                    e.narrow(res_c, _wrap_qty(t.dim, math.sqrt(math.fsum(x * x for x in t.val.data))), self.scope, "qty-norm-t")
+                elif isinstance(t.val, T.MultivectorValueType):
+                    e.narrow(res_c, _wrap_qty(t.dim, GA.ga_norm(t.val.sig, t.val.terms)), self.scope, "qty-norm-ga")
+                else:
+                    e.narrow(res_c, _wrap_qty(t.dim, abs(float(t.val))), self.scope, "qty-norm-s")
                 self.done = True
     eng.spawn(_NormProp(eng.next_prop_id(), scope, "norm"), [arg_c, res_c])
 
@@ -2848,7 +2989,16 @@ def _make_ga_chain_wire(name: str, bin_fn: Any):
                 if self.scope.is_failed():
                     self.done = True
                     return
-                mvs = [m for m in deref if isinstance(m, T.MultivectorValueType)]
+                # Unwrap dimensional quantities (`(r * m) ∧ (F * N)` -> torque bivector in `N·m`!)
+                acc_dim = T.DIM_ZERO
+                unwrapped: List[T.WType] = []
+                for m in deref:
+                    if isinstance(m, T.QuantityValueType):
+                        acc_dim = _dim_add(acc_dim, m.dim)
+                        unwrapped.append(T.make_float64_singleton(m.val) if isinstance(m.val, float) else m.val)
+                    else:
+                        unwrapped.append(m)
+                mvs = [m for m in unwrapped if isinstance(m, T.MultivectorValueType)]
                 if not mvs:
                     e.fail_scope(self.scope, f"GA operator '{name}' requires Multivector operands")
                     self.done = True
@@ -2859,7 +3009,7 @@ def _make_ga_chain_wire(name: str, bin_fn: Any):
                     self.done = True
                     return
                 lifted: List[Tuple[Tuple[int, float], ...]] = []
-                for m in deref:
+                for m in unwrapped:
                     if isinstance(m, T.MultivectorValueType):
                         lifted.append(m.terms)
                     else:
@@ -2872,7 +3022,7 @@ def _make_ga_chain_wire(name: str, bin_fn: Any):
                 acc = lifted[0]
                 for rhs in lifted[1:]:
                     acc = bin_fn(sig, acc, rhs)
-                e.narrow(res_c, T.MultivectorValueType(sig, acc), self.scope, f"ga-{name}")
+                e.narrow(res_c, _wrap_qty(acc_dim, T.MultivectorValueType(sig, acc)), self.scope, f"ga-{name}")
                 self.done = True
         eng.spawn(_GAChainProp(eng.next_prop_id(), scope, f"GA({name})"), [arg_c, res_c])
     return _wire
@@ -2887,6 +3037,43 @@ def _make_ga_binary_wire(name: str, bin_fn: Any):
                 tl = _deref_val(e, self.scope, e.read(lc, self.scope))
                 tr = _deref_val(e, self.scope, e.read(rc, self.scope))
                 if self.scope.is_failed() or tl is T.ANY or tr is T.ANY:
+                    return
+                # PGA3 Motor acting directly on an affine 3D Point (`M >>> P` -> `Point`)!
+                if name == ">>>" and isinstance(tl, T.MultivectorValueType) and isinstance(tr, T.PointValueType):
+                    sig = tl.sig
+                    if sig.p == 3 and sig.q == 0 and sig.r == 1 and tr.dim == 3:
+                        p_mv = GA._clean_terms({14: 1.0, 13: -tr.coords[0], 11: tr.coords[1], 7: -tr.coords[2]})
+                        moved = GA.ga_sandwich(sig, tl.terms, p_mv)
+                        if moved is None:
+                            e.fail_scope(self.scope, "PGA3 motor is not invertible")
+                        else:
+                            dm = dict(moved)
+                            w = dm.get(14, 0.0)
+                            if abs(w) < 1e-13:
+                                e.fail_scope(self.scope, "PGA3 sandwich on Point yielded ideal (weight-0) point")
+                            else:
+                                e.narrow(
+                                    res_c,
+                                    T.PointValueType((-dm.get(13, 0.0) / w, dm.get(11, 0.0) / w, -dm.get(7, 0.0) / w)),
+                                    self.scope,
+                                    "pga3-motor-point",
+                                )
+                        self.done = True
+                        return
+                    e.fail_scope(self.scope, f"Motor '>>>' on Point({tr.dim}) requires PGA3 motor")
+                    self.done = True
+                    return
+                # Rotor/Motor acting on a dimensional Multivector quantity (`R >>> (v * m/s)` preserves dimension!)
+                if name == ">>>" and isinstance(tl, T.MultivectorValueType) and isinstance(tr, T.QuantityValueType) and isinstance(tr.val, T.MultivectorValueType):
+                    if tl.sig != tr.val.sig:
+                        e.fail_scope(self.scope, f"GA '>>>' algebra mismatch: {tl.sig.display()} vs {tr.val.sig.display()}")
+                    else:
+                        out_q = bin_fn(tl.sig, tl.terms, tr.val.terms)
+                        if out_q is None:
+                            e.fail_scope(self.scope, "GA '>>>' failed (non-invertible versor)")
+                        else:
+                            e.narrow(res_c, _wrap_qty(tr.dim, T.MultivectorValueType(tl.sig, out_q)), self.scope, "ga->>>-qty")
+                    self.done = True
                     return
                 if isinstance(tl, T.MultivectorValueType) and isinstance(tr, T.MultivectorValueType):
                     if tl.sig != tr.sig:
@@ -3222,6 +3409,399 @@ def _wire_tensor_to_mv(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 e.narrow(res_c, T.MultivectorValueType(sig, terms), self.scope, "ten2mv")
                 self.done = True
     eng.spawn(_T2MProp(eng.next_prop_id(), scope, "tensorToMultivector"), [tc, ac, res_c])
+
+
+# ---------------------------------------------------------------------------
+# Torsors (Affine Points, TempC, Epoch) & Multiplicative Dimensional Units
+# ---------------------------------------------------------------------------
+
+def _dim_add(d1: Tuple[int, ...], d2: Tuple[int, ...]) -> Tuple[int, ...]:
+    return tuple(a + b for a, b in zip(d1, d2))
+
+
+def _dim_sub(d1: Tuple[int, ...], d2: Tuple[int, ...]) -> Tuple[int, ...]:
+    return tuple(a - b for a, b in zip(d1, d2))
+
+
+def _wrap_qty(dim: Tuple[int, ...], val: Any) -> T.WType:
+    """Wrap `(dim, val)` as `QuantityValueType`, collapsing cleanly to dimensionless when `dim == DIM_ZERO`."""
+    if dim == T.DIM_ZERO:
+        if isinstance(val, float):
+            return T.make_float64_singleton(val)
+        return val
+    return T.QuantityValueType(dim, val)
+
+
+def _torsor_point_add_sub(
+    op_strs: List[str],
+    items: Tuple[T.WType, ...],
+) -> Tuple[Optional[T.WType], Optional[str]]:
+    """Enforce affine Point torsor laws across a `+`/`-` chain:
+      - `Point - Point -> Disp` (`Vec`),
+      - `Point ± Disp -> Point`, `Disp + Point -> Point`,
+      - `Point + Point -> ERROR`, `Disp - Point -> ERROR`.
+    """
+    acc: T.WType = items[0]
+    for op_s, rhs in zip(op_strs, items[1:]):
+        if isinstance(acc, T.PointValueType) and isinstance(rhs, T.PointValueType):
+            if op_s == "+":
+                return None, "Cannot add two affine Points (torsor violation); use affineComb or lerp"
+            if acc.dim != rhs.dim:
+                return None, f"Point dimension mismatch: {acc.dim} vs {rhs.dim}"
+            acc = T.TensorValueType((acc.dim,), ("up",), tuple(a - b for a, b in zip(acc.coords, rhs.coords)))
+        elif isinstance(acc, T.PointValueType) and isinstance(rhs, T.TensorValueType):
+            if rhs.rank != 1 or rhs.variance != ("up",) or rhs.shape[0] != acc.dim:
+                return None, f"Cannot translate Point({acc.dim}) by {rhs.display()}"
+            sgn = 1.0 if op_s == "+" else -1.0
+            acc = T.PointValueType(tuple(a + sgn * b for a, b in zip(acc.coords, rhs.data)))
+        elif isinstance(acc, T.TensorValueType) and isinstance(rhs, T.PointValueType):
+            if op_s == "-":
+                return None, "Cannot subtract an affine Point from a displacement vector (torsor violation)"
+            if acc.rank != 1 or acc.variance != ("up",) or acc.shape[0] != rhs.dim:
+                return None, f"Cannot translate Point({rhs.dim}) by {acc.display()}"
+            acc = T.PointValueType(tuple(a + b for a, b in zip(acc.data, rhs.coords)))
+        elif isinstance(acc, T.TensorValueType) and isinstance(rhs, T.TensorValueType):
+            nxt, err = _tensor_add_sub_chain([op_s], (acc, rhs))
+            if err is not None:
+                return None, err
+            assert nxt is not None
+            acc = nxt
+        else:
+            return None, f"Unsupported affine Point operation: {acc.display()} {op_s} {rhs.display()}"
+    return acc, None
+
+
+def _torsor_affine_add_sub(
+    op_strs: List[str],
+    items: Tuple[T.WType, ...],
+) -> Tuple[Optional[T.WType], Optional[str]]:
+    """Enforce additive scalar torsor laws (e.g. `TempC` = Kelvin-torsor, `Epoch` = Second-torsor)."""
+    acc: T.WType = items[0]
+    for op_s, rhs in zip(op_strs, items[1:]):
+        if isinstance(acc, T.AffineScalarValueType) and isinstance(rhs, T.AffineScalarValueType):
+            if op_s == "+":
+                return None, f"Cannot add two {acc.scale} torsor values (no canonical origin)"
+            if acc.scale != rhs.scale:
+                return None, f"Cannot subtract incompatible torsor scales: {acc.scale} vs {rhs.scale}"
+            acc = _wrap_qty(acc.diff_dim, acc.value - rhs.value)
+        elif isinstance(acc, T.AffineScalarValueType) and isinstance(rhs, T.QuantityValueType):
+            if not isinstance(rhs.val, float) or rhs.dim != acc.diff_dim:
+                return None, f"Cannot offset {acc.scale} by [{T.format_si_dim(rhs.dim)}] (expected [{T.format_si_dim(acc.diff_dim)}])"
+            sgn = 1.0 if op_s == "+" else -1.0
+            acc = T.AffineScalarValueType(acc.scale, acc.value + sgn * rhs.val, acc.diff_dim)
+        elif isinstance(acc, T.QuantityValueType) and isinstance(rhs, T.AffineScalarValueType):
+            if op_s == "-":
+                return None, f"Cannot subtract {rhs.scale} torsor from a difference quantity"
+            if not isinstance(acc.val, float) or acc.dim != rhs.diff_dim:
+                return None, f"Cannot offset {rhs.scale} by [{T.format_si_dim(acc.dim)}]"
+            acc = T.AffineScalarValueType(rhs.scale, rhs.value + acc.val, rhs.diff_dim)
+        elif isinstance(acc, T.QuantityValueType) and isinstance(rhs, T.QuantityValueType):
+            nxt, err = _qty_add_sub_chain([op_s], (acc, rhs))
+            if err is not None:
+                return None, err
+            assert nxt is not None
+            acc = nxt
+        else:
+            return None, f"Unsupported torsor operation: {acc.display()} {op_s} {rhs.display()}"
+    return acc, None
+
+
+def _qty_add_sub_chain(
+    op_strs: List[str],
+    items: Tuple[T.WType, ...],
+) -> Tuple[Optional[T.WType], Optional[str]]:
+    if not all(isinstance(m, T.QuantityValueType) for m in items):
+        dims = [f"[{T.format_si_dim(m.dim)}]" if isinstance(m, T.QuantityValueType) else "[1]" for m in items]
+        return None, f"Dimension mismatch in '+'/'-': {' vs '.join(dims)}"
+    q0 = items[0]
+    assert isinstance(q0, T.QuantityValueType)
+    dim = q0.dim
+    for m in items[1:]:
+        assert isinstance(m, T.QuantityValueType)
+        if m.dim != dim:
+            return None, f"Dimension mismatch in '+'/'-': [{T.format_si_dim(dim)}] vs [{T.format_si_dim(m.dim)}]"
+    vals = [m.val for m in items]  # type: ignore[union-attr]
+    if all(isinstance(v, float) for v in vals):
+        terms = [vals[0]] + [(v if op_s == "+" else -v) for op_s, v in zip(op_strs, vals[1:])]
+        return _wrap_qty(dim, math.fsum(terms)), None
+    if all(isinstance(v, T.TensorValueType) for v in vals):
+        res_t, err = _tensor_add_sub_chain(op_strs, tuple(vals))
+        if err is not None:
+            return None, err
+        return _wrap_qty(dim, res_t), None
+    if all(isinstance(v, T.MultivectorValueType) for v in vals):
+        sig = vals[0].sig
+        if any(v.sig != sig for v in vals[1:]):
+            return None, "Algebra mismatch in dimensional Multivector '+'/'-'"
+        res_mv = GA.ga_add_sub(sig, op_strs, [v.terms for v in vals])
+        return _wrap_qty(dim, T.MultivectorValueType(sig, res_mv)), None
+    return None, "Incompatible value kinds inside dimensional '+'/'-'"
+
+
+def _qty_unwrap_item(m: T.WType) -> Tuple[Optional[Tuple[int, ...]], Any, Optional[str]]:
+    if isinstance(m, T.QuantityValueType):
+        return m.dim, m.val, None
+    if isinstance(m, (T.TensorValueType, T.MultivectorValueType)):
+        return T.DIM_ZERO, m, None
+    fv = _extract_sciw_f64(m)
+    if fv is not None:
+        return T.DIM_ZERO, _f64_to_pyfloat(fv), None
+    return None, None, f"cannot use {m.display()} in dimensional '*'/'/'"
+
+
+def _qty_mul_div_chain(
+    op_strs: List[str],
+    items: Tuple[T.WType, ...],
+) -> Tuple[Optional[T.WType], Optional[str]]:
+    d0, v0, err = _qty_unwrap_item(items[0])
+    if err is not None:
+        return None, err
+    assert d0 is not None
+    acc_dim = d0
+    acc_val: Any = v0
+    for op_s, rhs_item in zip(op_strs, items[1:]):
+        dr, vr, err = _qty_unwrap_item(rhs_item)
+        if err is not None:
+            return None, err
+        assert dr is not None
+        if op_s == "*":
+            acc_dim = _dim_add(acc_dim, dr)
+            if isinstance(acc_val, float) and isinstance(vr, float):
+                acc_val = acc_val * vr
+            elif isinstance(acc_val, T.TensorValueType) or isinstance(vr, T.TensorValueType):
+                wa = T.make_float64_singleton(acc_val) if isinstance(acc_val, float) else acc_val
+                wb = T.make_float64_singleton(vr) if isinstance(vr, float) else vr
+                nxt, merr = _tensor_mul_pair(wa, wb)
+                if merr is not None:
+                    return None, merr
+                acc_val = nxt.value if isinstance(nxt, T.SingletonType) else nxt
+            elif isinstance(acc_val, T.MultivectorValueType) or isinstance(vr, T.MultivectorValueType):
+                if isinstance(acc_val, T.MultivectorValueType) and isinstance(vr, T.MultivectorValueType):
+                    if acc_val.sig != vr.sig:
+                        return None, "Algebra mismatch in dimensional GA '*'"
+                    acc_val = T.MultivectorValueType(acc_val.sig, GA.ga_gp(acc_val.sig, acc_val.terms, vr.terms))
+                elif isinstance(acc_val, T.MultivectorValueType) and isinstance(vr, float):
+                    acc_val = T.MultivectorValueType(acc_val.sig, GA.ga_scale(acc_val.terms, vr))
+                elif isinstance(acc_val, float) and isinstance(vr, T.MultivectorValueType):
+                    acc_val = T.MultivectorValueType(vr.sig, GA.ga_scale(vr.terms, acc_val))
+                else:
+                    return None, "Incompatible types in dimensional '*'"
+            else:
+                return None, "Incompatible types in dimensional '*'"
+        else:  # "/"
+            acc_dim = _dim_sub(acc_dim, dr)
+            if isinstance(acc_val, float) and isinstance(vr, float):
+                acc_val = (math.inf if acc_val > 0 else (-math.inf if acc_val < 0 else math.nan)) if vr == 0.0 else acc_val / vr
+            elif isinstance(acc_val, T.TensorValueType) and isinstance(vr, float):
+                acc_val = T.TensorValueType(acc_val.shape, acc_val.variance, tuple(x / vr for x in acc_val.data))
+            elif isinstance(acc_val, T.MultivectorValueType) and isinstance(vr, float):
+                acc_val = T.MultivectorValueType(acc_val.sig, GA.ga_scale(acc_val.terms, 1.0 / vr))
+            elif isinstance(acc_val, T.MultivectorValueType) and isinstance(vr, T.MultivectorValueType):
+                if acc_val.sig != vr.sig:
+                    return None, "Algebra mismatch in dimensional GA '/'"
+                inv_r = GA.ga_inv(vr.sig, vr.terms)
+                if inv_r is None:
+                    return None, "Multivector divisor is not invertible"
+                acc_val = T.MultivectorValueType(acc_val.sig, GA.ga_gp(acc_val.sig, acc_val.terms, inv_r))
+            else:
+                return None, "Incompatible types in dimensional '/'"
+    return _wrap_qty(acc_dim, acc_val), None
+
+
+def _wire_point_ctor(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`Point([x, y, z])` or `Point(x, y, z)` -> `PointValueType`."""
+    class _PtProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            vals = _extract_float_list(at)
+            if vals is None and isinstance(at, T.TupleType):
+                if any(m is T.ANY for m in at.members):
+                    return
+                fvs = [_extract_sciw_f64(m) for m in at.members]
+                if all(v is not None for v in fvs):
+                    vals = [_f64_to_pyfloat(v) for v in fvs]
+            if vals is not None:
+                e.narrow(res_c, T.PointValueType(tuple(vals)), self.scope, "Point")
+                self.done = True
+    eng.spawn(_PtProp(eng.next_prop_id(), scope, "Point"), [arg_c, res_c])
+
+
+def _wire_affine_comb(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`affineComb([(w1, P1), (w2, P2), ...])` -> barycentric combination requiring `Σ w_i == 1`!"""
+    class _AffCombProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not (isinstance(at, T.SingletonType) and isinstance(at.base, T.ListType)):
+                return
+            if not at.value:
+                e.fail_scope(self.scope, "affineComb requires a non-empty list of (weight, Point) pairs")
+                self.done = True
+                return
+            pairs: List[Tuple[float, T.PointValueType]] = []
+            for item in at.value:
+                if not (isinstance(item, T.TupleType) and len(item.members) == 2):
+                    return
+                fw = _extract_sciw_f64(item.members[0])
+                pt = _deref_val(e, self.scope, item.members[1])
+                if fw is None or not isinstance(pt, T.PointValueType):
+                    return
+                pairs.append((_f64_to_pyfloat(fw), pt))
+            wsum = math.fsum(w for w, _ in pairs)
+            if abs(wsum - 1.0) > 1e-9:
+                e.fail_scope(self.scope, f"affineComb weights must sum to 1 (torsor invariance), got {wsum}")
+                self.done = True
+                return
+            dim = pairs[0][1].dim
+            if any(p.dim != dim for _, p in pairs[1:]):
+                e.fail_scope(self.scope, "affineComb points must all have the same dimension")
+                self.done = True
+                return
+            coords = tuple(math.fsum(w * p.coords[i] for w, p in pairs) for i in range(dim))
+            e.narrow(res_c, T.PointValueType(coords), self.scope, "affineComb")
+            self.done = True
+    eng.spawn(_AffCombProp(eng.next_prop_id(), scope, "affineComb"), [arg_c, res_c])
+
+
+def _wire_lerp(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`lerp(P, Q, t)` -> `P + t * (Q - P)` (exact affine interpolation)."""
+    class _LerpProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not (isinstance(at, T.TupleType) and len(at.members) == 3):
+                return
+            p1 = _deref_val(e, self.scope, at.members[0])
+            p2 = _deref_val(e, self.scope, at.members[1])
+            ft = _extract_sciw_f64(at.members[2])
+            if isinstance(p1, T.PointValueType) and isinstance(p2, T.PointValueType) and ft is not None:
+                if p1.dim != p2.dim:
+                    e.fail_scope(self.scope, f"lerp dimension mismatch: {p1.dim} vs {p2.dim}")
+                else:
+                    tv = _f64_to_pyfloat(ft)
+                    coords = tuple(a + tv * (b - a) for a, b in zip(p1.coords, p2.coords))
+                    e.narrow(res_c, T.PointValueType(coords), self.scope, "lerp")
+                self.done = True
+    eng.spawn(_LerpProp(eng.next_prop_id(), scope, "lerp"), [arg_c, res_c])
+
+
+def _wire_to_pga(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`toPGA(P)` -> lifts 3D `Point` (or `Disp` vec) to `PGA3`, or 2D `Point` to `PGA2`."""
+    class _ToPGAProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.PointValueType):
+                if t.dim == 3:
+                    x, y, z = t.coords
+                    e.narrow(res_c, T.MultivectorValueType(GA.PGA3, GA._clean_terms({14: 1.0, 13: -x, 11: y, 7: -z})), self.scope, "toPGA3")
+                elif t.dim == 2:
+                    x, y = t.coords
+                    e.narrow(res_c, T.MultivectorValueType(GA.PGA2, GA._clean_terms({6: 1.0, 5: -x, 3: y})), self.scope, "toPGA2")
+                else:
+                    e.fail_scope(self.scope, f"toPGA supports 2D or 3D Points, got dim {t.dim}")
+                self.done = True
+                return
+            if isinstance(t, T.TensorValueType) and t.rank == 1 and t.variance == ("up",):
+                if t.shape[0] == 3:
+                    x, y, z = t.data
+                    e.narrow(res_c, T.MultivectorValueType(GA.PGA3, GA._clean_terms({13: -x, 11: y, 7: -z})), self.scope, "toPGA3-dir")
+                elif t.shape[0] == 2:
+                    x, y = t.data
+                    e.narrow(res_c, T.MultivectorValueType(GA.PGA2, GA._clean_terms({5: -x, 3: y})), self.scope, "toPGA2-dir")
+                else:
+                    e.fail_scope(self.scope, f"toPGA supports 2D or 3D Disp vectors, got shape {t.shape}")
+                self.done = True
+    eng.spawn(_ToPGAProp(eng.next_prop_id(), scope, "toPGA"), [arg_c, res_c])
+
+
+def _wire_from_pga(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`fromPGA(mv)` -> extracts a `Point` (when `e123` weight != 0) or `Disp` vec (when weight == 0)."""
+    class _FromPGAProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.MultivectorValueType):
+                d = dict(t.terms)
+                if t.sig.p == 3 and t.sig.q == 0 and t.sig.r == 1:
+                    w = d.get(14, 0.0)
+                    x, y, z = -d.get(13, 0.0), d.get(11, 0.0), -d.get(7, 0.0)
+                    if abs(w) > 1e-13:
+                        e.narrow(res_c, T.PointValueType((x / w, y / w, z / w)), self.scope, "fromPGA3-pt")
+                    else:
+                        e.narrow(res_c, T.TensorValueType((3,), ("up",), (x, y, z)), self.scope, "fromPGA3-dir")
+                    self.done = True
+                    return
+                if t.sig.p == 2 and t.sig.q == 0 and t.sig.r == 1:
+                    w = d.get(6, 0.0)
+                    x, y = -d.get(5, 0.0), d.get(3, 0.0)
+                    if abs(w) > 1e-13:
+                        e.narrow(res_c, T.PointValueType((x / w, y / w)), self.scope, "fromPGA2-pt")
+                    else:
+                        e.narrow(res_c, T.TensorValueType((2,), ("up",), (x, y)), self.scope, "fromPGA2-dir")
+                    self.done = True
+                    return
+                e.fail_scope(self.scope, f"fromPGA expects a PGA2 or PGA3 multivector, got {t.sig.display()}")
+                self.done = True
+    eng.spawn(_FromPGAProp(eng.next_prop_id(), scope, "fromPGA"), [arg_c, res_c])
+
+
+def _make_affine_scalar_ctor(scale: str, diff_dim: Tuple[int, ...]):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _AffScProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+                if self.scope.is_failed() or t is T.ANY:
+                    return
+                fv = _extract_sciw_f64(t)
+                if fv is not None:
+                    e.narrow(res_c, T.AffineScalarValueType(scale, _f64_to_pyfloat(fv), diff_dim), self.scope, scale)
+                    self.done = True
+        eng.spawn(_AffScProp(eng.next_prop_id(), scope, scale), [arg_c, res_c])
+    return _wire
+
+
+def _wire_to_kelvin(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _ToKProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.AffineScalarValueType) and t.scale == "TempC":
+                e.narrow(res_c, T.QuantityValueType(T.DIM_TEMP, t.value + 273.15), self.scope, "toKelvin")
+                self.done = True
+    eng.spawn(_ToKProp(eng.next_prop_id(), scope, "toKelvin"), [arg_c, res_c])
+
+
+def _wire_value_in(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`valueIn(q, unit)` -> checks `q.dim == unit.dim` and returns dimensionless `q / unit`."""
+    qc, uc = _split_pair(eng, scope, arg_c, "vinQ", "vinU")
+
+    class _ValInProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tq = _deref_val(e, self.scope, e.read(qc, self.scope))
+            tu = _deref_val(e, self.scope, e.read(uc, self.scope))
+            if self.scope.is_failed() or tq is T.ANY or tu is T.ANY:
+                return
+            if isinstance(tq, T.QuantityValueType) and isinstance(tu, T.QuantityValueType):
+                if tq.dim != tu.dim:
+                    e.fail_scope(self.scope, f"valueIn dimension mismatch: [{T.format_si_dim(tq.dim)}] vs [{T.format_si_dim(tu.dim)}]")
+                    self.done = True
+                    return
+                if not isinstance(tu.val, float) or tu.val == 0.0:
+                    e.fail_scope(self.scope, "valueIn requires a nonzero scalar unit")
+                    self.done = True
+                    return
+                if isinstance(tq.val, float):
+                    e.narrow(res_c, T.make_float64_singleton(tq.val / tu.val), self.scope, "valueIn-s")
+                elif isinstance(tq.val, T.TensorValueType):
+                    e.narrow(res_c, T.TensorValueType(tq.val.shape, tq.val.variance, tuple(x / tu.val for x in tq.val.data)), self.scope, "valueIn-t")
+                else:
+                    e.narrow(res_c, T.MultivectorValueType(tq.val.sig, GA.ga_scale(tq.val.terms, 1.0 / tu.val)), self.scope, "valueIn-ga")
+                self.done = True
+    eng.spawn(_ValInProp(eng.next_prop_id(), scope, "valueIn"), [qc, uc, res_c])
 
 
 def _normalize_dist_entries(raw_pairs: Sequence[Tuple[Any, Fraction]], elem_type: T.WType) -> T.DistValueType:
@@ -3860,6 +4440,26 @@ def build_builtin_namespace() -> T.NamespaceType:
         "toLeftMatrix": _proc("toLeftMatrix", _wire_ga_to_left_matrix),
         "multivectorToTensor": _proc("multivectorToTensor", _wire_mv_to_tensor),
         "tensorToMultivector": _proc("tensorToMultivector", _wire_tensor_to_mv),
+        # Torsors (Point, Disp, TempC, Epoch) & Multiplicative SI Dimensional Units
+        "PointType": T.TypeValueType(T.POINT),
+        "QuantityType": T.TypeValueType(T.QUANTITY),
+        "Point": _proc("Point", _wire_point_ctor),
+        "Disp": _proc("Disp", _wire_vec_ctor("up")),
+        "affineComb": _proc("affineComb", _wire_affine_comb),
+        "lerp": _proc("lerp", _wire_lerp),
+        "toPGA": _proc("toPGA", _wire_to_pga),
+        "fromPGA": _proc("fromPGA", _wire_from_pga),
+        "TempC": _proc("TempC", _make_affine_scalar_ctor("TempC", T.DIM_TEMP)),
+        "toKelvin": _proc("toKelvin", _wire_to_kelvin),
+        "Epoch": _proc("Epoch", _make_affine_scalar_ctor("Epoch", T.DIM_TIME)),
+        "valueIn": _proc("valueIn", _wire_value_in),
+        "unitM": T.QuantityValueType(T.DIM_LENGTH, 1.0),
+        "unitKg": T.QuantityValueType(T.DIM_MASS, 1.0),
+        "unitS": T.QuantityValueType(T.DIM_TIME, 1.0),
+        "unitA": T.QuantityValueType(T.DIM_CURRENT, 1.0),
+        "unitK": T.QuantityValueType(T.DIM_TEMP, 1.0),
+        "unitMol": T.QuantityValueType(T.DIM_AMOUNT, 1.0),
+        "unitCd": T.QuantityValueType(T.DIM_LUM, 1.0),
         "SubsetType": _proc("//", _wire_subset_type),
         "unionInfix": _proc("∪", _wire_union_infix),
         "intersectionInfix": _proc("∩", _wire_inter_infix),

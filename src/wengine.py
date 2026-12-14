@@ -774,7 +774,7 @@ class SubsetCheckProp(Propagator):
         singletons = [
             m
             for m in cur.members
-            if isinstance(m, (T.SingletonType, T.TensorValueType, T.MultivectorValueType, T.IntervalValueType, T.DistValueType, T.StructureValueType))
+            if isinstance(m, (T.SingletonType, T.TensorValueType, T.MultivectorValueType, T.PointValueType, T.AffineScalarValueType, T.QuantityValueType, T.IntervalValueType, T.DistValueType, T.StructureValueType))
         ]
         subsets = [m for m in cur.members if isinstance(m, T.SubsetType)]
         if not singletons or not subsets:
@@ -1248,6 +1248,42 @@ class FieldAccessProp(Propagator):
                 return
             if fn == "alg":
                 eng.narrow(self.out, T.TypeValueType(T.CliffordAlgType(t.sig)), self.scope, "mv.alg")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        # 13. PointValueType fields (`.dim`, `.coords`, `.x`, `.y`, `.z`)
+        if isinstance(t, T.PointValueType):
+            fn = self.field_name
+            if fn == "dim":
+                eng.narrow(self.out, T.make_number_singleton(t.dim, T.NAT), self.scope, "point.dim")
+                self.done = True
+                return
+            if fn == "coords":
+                elems = tuple(T.make_float64_singleton(c) for c in t.coords)
+                eng.narrow(self.out, T.SingletonType(T.ListType(T.FLOAT64), elems), self.scope, "point.coords")
+                self.done = True
+                return
+            if fn == "x" and t.dim >= 1:
+                eng.narrow(self.out, T.make_float64_singleton(t.coords[0]), self.scope, "point.x")
+                self.done = True
+                return
+            if fn == "y" and t.dim >= 2:
+                eng.narrow(self.out, T.make_float64_singleton(t.coords[1]), self.scope, "point.y")
+                self.done = True
+                return
+            if fn == "z" and t.dim >= 3:
+                eng.narrow(self.out, T.make_float64_singleton(t.coords[2]), self.scope, "point.z")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        # 14. QuantityValueType fields (`.dim`)
+        if isinstance(t, T.QuantityValueType):
+            if self.field_name == "dim":
+                eng.narrow(self.out, T.SingletonType(T.STRING, T.format_si_dim(t.dim)), self.scope, "qty.dim")
                 self.done = True
                 return
             eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")

@@ -101,6 +101,8 @@ INTERVAL = PrimType("Interval")
 TENSOR = PrimType("Tensor")
 MATRIX = PrimType("Matrix")
 MULTIVECTOR = PrimType("Multivector")
+POINT = PrimType("Point")
+QUANTITY = PrimType("Quantity")
 TIME_ORDER = PrimType("TimeOrder")
 
 # Direct `isa` parent edges among ground/kind types (transitive closure computed below)
@@ -114,6 +116,8 @@ _PRIM_SUPERS: Dict[WType, Tuple[WType, ...]] = {
     MATRIX: (TENSOR,),
     TENSOR: (TYPE,),
     MULTIVECTOR: (TYPE,),
+    POINT: (TYPE,),
+    QUANTITY: (TYPE,),
     BOOL: (PROP,),
     TOP_PROP: (PROP,),
     BOTTOM_PROP: (PROP,),
@@ -148,6 +152,8 @@ _DISJOINT_FAMILIES: Dict[WType, str] = {
     MATRIX: "tensor",
     TENSOR: "tensor",
     MULTIVECTOR: "ga",
+    POINT: "point",
+    QUANTITY: "quantity",
     TIME_ORDER: "time",
 }
 
@@ -353,6 +359,64 @@ class MultivectorValueType(WType):
     def display(self) -> str:
         import wga as GA
         return GA.ga_display(self.sig, self.terms)
+
+
+# SI base dimension names: (L, M, T, I, Theta, N, J) -> (m, kg, s, A, K, mol, cd)
+SI_DIM_NAMES: Tuple[str, ...] = ("m", "kg", "s", "A", "K", "mol", "cd")
+DIM_ZERO: Tuple[int, ...] = (0, 0, 0, 0, 0, 0, 0)
+DIM_LENGTH: Tuple[int, ...] = (1, 0, 0, 0, 0, 0, 0)
+DIM_MASS: Tuple[int, ...] = (0, 1, 0, 0, 0, 0, 0)
+DIM_TIME: Tuple[int, ...] = (0, 0, 1, 0, 0, 0, 0)
+DIM_CURRENT: Tuple[int, ...] = (0, 0, 0, 1, 0, 0, 0)
+DIM_TEMP: Tuple[int, ...] = (0, 0, 0, 0, 1, 0, 0)
+DIM_AMOUNT: Tuple[int, ...] = (0, 0, 0, 0, 0, 1, 0)
+DIM_LUM: Tuple[int, ...] = (0, 0, 0, 0, 0, 0, 1)
+
+
+def format_si_dim(dim: Tuple[int, ...]) -> str:
+    parts: List[str] = []
+    for name, exp in zip(SI_DIM_NAMES, dim):
+        if exp == 1:
+            parts.append(name)
+        elif exp != 0:
+            parts.append(f"{name}^{exp}")
+    return "·".join(parts) if parts else "1"
+
+
+@dataclass(frozen=True)
+class PointValueType(WType):
+    """Affine Euclidean Point (a Vec(n)-torsor: `Q - P = Disp`, `P + v = Point`, `P + Q` forbidden)."""
+    coords: Tuple[float, ...]
+
+    @property
+    def dim(self) -> int:
+        return len(self.coords)
+
+    def display(self) -> str:
+        inner = ", ".join(repr(x) for x in self.coords)
+        return f"Point[{inner}]"
+
+
+@dataclass(frozen=True)
+class AffineScalarValueType(WType):
+    """Additive scalar torsor (e.g. `TempC` = Kelvin-torsor, `Epoch` = Second-torsor)."""
+    scale: str
+    value: float
+    diff_dim: Tuple[int, ...]
+
+    def display(self) -> str:
+        return f"{self.scale}({self.value!r})"
+
+
+@dataclass(frozen=True)
+class QuantityValueType(WType):
+    """Dimensional physical quantity (multiplicative R_{>0}-torsor) over scalar, Tensor, or Multivector."""
+    dim: Tuple[int, ...]
+    val: Any  # float | TensorValueType | MultivectorValueType
+
+    def display(self) -> str:
+        v_s = f"{self.val:.6g}" if isinstance(self.val, float) else self.val.display()
+        return f"{v_s} [{format_si_dim(self.dim)}]"
 
 
 @dataclass(frozen=True)
@@ -877,6 +941,12 @@ def is_subtype(a: WType, b: WType) -> bool:
         return a == b
     if isinstance(a, CliffordAlgType):
         return b is TYPE or a == b
+    if isinstance(a, PointValueType):
+        return b is POINT or b is TYPE or a == b
+    if isinstance(a, AffineScalarValueType):
+        return b is TYPE or a == b
+    if isinstance(a, QuantityValueType):
+        return b is QUANTITY or b is TYPE or a == b
 
     # Arrows: contravariant domain, covariant codomain, arrow kind strengthening
     if isinstance(a, ArrowType) and isinstance(b, ArrowType):
@@ -1035,7 +1105,7 @@ def meet(a: WType, b: WType) -> WType:
         new_base = meet(a.base, b)
         if new_base is EMPTY:
             return EMPTY
-        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, MultivectorValueType, IntervalValueType, DistValueType, StructureValueType)):
+        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, MultivectorValueType, PointValueType, AffineScalarValueType, QuantityValueType, IntervalValueType, DistValueType, StructureValueType)):
             # Preserve SubsetType wrapper if predicate hasn't been checked yet;
             # the propagator engine evaluates predicates against singletons!
             return IntersectionType(frozenset({new_base, a}))
@@ -1338,7 +1408,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, CliffordAlgType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, CliffordAlgType, PointValueType, AffineScalarValueType, QuantityValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True

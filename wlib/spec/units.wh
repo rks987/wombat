@@ -1,0 +1,20 @@
+%/include ../sciw.wh
+# wlib/spec/units.wh -- Multiplicative R_{>0}-Torsor Dimensional Analysis (SI Units)
+#
+# Base physical dimensions form the free abelian group Z^7 over
+# (Length, Mass, Time, Current, Temperature, Amount, Luminosity).
+# Units compose cleanly with scalars, Vectors, Matrices, Tensors, and GA Multivectors:
+#   - `100.0 * m / (9.58 * s)`         -> velocity [m·s^-1]
+#   - `(r * m) ∧ (F * N)`              -> torque bivector [kg·m^2·s^-2]
+#   - `100.0 * m + 5.0 * s`            -> type/dimension error!
+#   - `sin(1.0 * m)`                   -> type/dimension error (requires dimensionless)!
+
+%^package wombat.spec.units
+
+`Quantity = $builtin.QuantityType : Type;
+`valueIn = $builtin.valueIn;
+
+# Base and derived SI units are exported by `wlib/sciw.wh` (both unambiguous top-level
+# names and single-letter `SI.N`, `SI.J`, `SI.K`, `SI.A`, `SI.V`, `SI.W`, `SI.C`).
+
+%^export Quantity, valueIn, SI, m, kg, s, amp, kelvin, mol, cd, km, cm, mm, ms, hr, Hz, newton, joule, watt, Pa, coulomb, volt, rad, deg
