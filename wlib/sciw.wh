@@ -91,6 +91,12 @@
 `eigenval = $builtin.eigenval;
 `spinorBasis = $builtin.spinorBasis;
 `brauerWeylOuter = $builtin.brauerWeylOuter;
+`allCommute = $builtin.allCommute;
+`map = $builtin.listMap;
+`filter = $builtin.listFilter;
+`sum = $builtin.listSum;
+`allTrue = $builtin.listAllTrue;
+`range = $builtin.listRange;
 
 # Default 3D Euclidean basis vectors (VGA3) for immediate ergonomics
 `e1 = VGA3.e1;

@@ -895,12 +895,12 @@ def _wire_one_tuple(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell,
     eng.spawn(E.TupleProp(eng.next_prop_id(), scope, (arg_c,), res_c), [arg_c, res_c])
 
 
-def _has_unresolved_any(t: T.WType) -> bool:
-    if t is T.ANY:
+def _is_concrete_list_elem(t: T.WType) -> bool:
+    if isinstance(t, T.ConstantType):
         return True
     if isinstance(t, T.TupleType):
-        return any(_has_unresolved_any(m) for m in t.members)
-    return False
+        return all(_is_concrete_list_elem(m) for m in t.members)
+    return T.is_singleton(t)
 
 
 def _wire_list_literal(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
@@ -910,13 +910,12 @@ def _wire_list_literal(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
             if at is T.ANY:
                 return
             elems = at.members if isinstance(at, T.TupleType) else (at,)
-            if any(_has_unresolved_any(m) for m in elems):
-                return
-            # Compute element supertype (or ANY if still unclassified ConstantTypes)
             elem_t = T.join_all(elems)
+            if not all(_is_concrete_list_elem(m) for m in elems):
+                e.narrow(res_c, T.ListType(elem_t), self.scope, "list-lit-type")
+                return
             e.narrow(res_c, T.SingletonType(T.ListType(elem_t), tuple(elems)), self.scope, "list-lit")
-            if all(T.is_singleton(m) or isinstance(m, T.ConstantType) for m in elems):
-                self.done = True
+            self.done = True
 
     eng.spawn(_ListLitProp(eng.next_prop_id(), scope, "ListLit"), [arg_c, res_c])
 
@@ -1656,32 +1655,35 @@ def _wire_sciw_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 )
                 self.done = True
                 return
-            # 2. Procedure / Structure combine (2-operand `+`)
-            if op_strs == ["+"] and len(deref_items) == 2:
-                tl, tr = deref_items
-                if _is_callable_type(tl) and _is_callable_type(tr):
-                    dom = T.join(
-                        tl.arrow.domain if isinstance(tl, T.ProcValueType) else tl.domain,
-                        tr.arrow.domain if isinstance(tr, T.ProcValueType) else tr.domain,
-                    )
-                    cod = T.join(
-                        tl.arrow.codomain if isinstance(tl, T.ProcValueType) else tl.codomain,
-                        tr.arrow.codomain if isinstance(tr, T.ProcValueType) else tr.codomain,
-                    )
-                    e.narrow(
-                        res_c,
-                        T.ProcValueType(T.ArrowType(dom, cod, "=>"), E.CombinedProcImpl(tl, tr, "+"), "combine(+)"),
-                        self.scope,
-                        "sciw-proc+",
-                    )
+            # 2. Procedure / Structure combine (n-ary `+` chain)
+            if all(s == "+" for s in op_strs):
+                if all(_is_callable_type(m) for m in deref_items):
+                    acc_p = deref_items[0]
+                    for tr in deref_items[1:]:
+                        dom = T.join(
+                            acc_p.arrow.domain if isinstance(acc_p, T.ProcValueType) else acc_p.domain,
+                            tr.arrow.domain if isinstance(tr, T.ProcValueType) else tr.domain,
+                        )
+                        cod = T.join(
+                            acc_p.arrow.codomain if isinstance(acc_p, T.ProcValueType) else acc_p.codomain,
+                            tr.arrow.codomain if isinstance(tr, T.ProcValueType) else tr.codomain,
+                        )
+                        acc_p = T.ProcValueType(T.ArrowType(dom, cod, "=>"), E.CombinedProcImpl(acc_p, tr, "+"), "combine(+)")
+                    e.narrow(res_c, acc_p, self.scope, "sciw-proc+")
                     self.done = True
                     return
-                if isinstance(tl, T.StructureValueType) and isinstance(tr, T.StructureValueType):
-                    comb_s = E.combine_structure_values(tl, tr)
-                    if comb_s is None:
-                        e.fail_scope(self.scope, f"cannot combine incompatible structures {tl.display()} and {tr.display()}")
-                    else:
-                        e.narrow(res_c, comb_s, self.scope, "sciw-struct+")
+                if all(isinstance(m, T.StructureValueType) for m in deref_items):
+                    acc_s = deref_items[0]
+                    assert isinstance(acc_s, T.StructureValueType)
+                    for tr in deref_items[1:]:
+                        assert isinstance(tr, T.StructureValueType)
+                        comb_s = E.combine_structure_values(acc_s, tr)
+                        if comb_s is None:
+                            e.fail_scope(self.scope, f"cannot combine incompatible structures {acc_s.display()} and {tr.display()}")
+                            self.done = True
+                            return
+                        acc_s = comb_s
+                    e.narrow(res_c, acc_s, self.scope, "sciw-struct+")
                     self.done = True
                     return
             # 3. String concatenation (all `+`)
@@ -3975,6 +3977,208 @@ def _wire_brauer_weyl_outer(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c:
     eng.spawn(_BWProp(eng.next_prop_id(), scope, "brauerWeylOuter"), [pc, qc, res_c])
 
 
+def _wire_list_map(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`map(f, xs)` -> applies procedure `f` to each element of List `xs`."""
+    fc, xc = _split_pair(eng, scope, arg_c, "mapF", "mapXs")
+
+    class _MapProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tf = _deref_val(e, self.scope, e.read(fc, self.scope))
+            tx = _deref_val(e, self.scope, e.read(xc, self.scope))
+            if self.scope.is_failed() or tf is T.ANY or tx is T.ANY:
+                return
+            if isinstance(tf, T.ProcValueType) and isinstance(tx, T.SingletonType) and isinstance(tx.base, T.ListType):
+                outs: List[T.WType] = []
+                for idx, el in enumerate(tx.value):
+                    if not isinstance(el, T.WType):
+                        return
+                    sub_sc = e.new_scope(self.scope, name=f"map[{idx}]")
+                    in_c = e.new_cell("map_in", el, sub_sc)
+                    out_c = e.new_cell("map_out")
+                    E.wire_call_known(e, sub_sc, tf, in_c, out_c)
+                    e.run_only(sub_sc)
+                    if sub_sc.is_failed():
+                        e.fail_scope(self.scope, f"map failed at index {idx}: {sub_sc.fail_reason}")
+                        self.done = True
+                        return
+                    outs.append(e.read(out_c, sub_sc))
+                elem_t = T.join_all(outs) if outs else T.EMPTY
+                e.narrow(res_c, T.SingletonType(T.ListType(elem_t), tuple(outs)), self.scope, "list-map")
+                self.done = True
+    eng.spawn(_MapProp(eng.next_prop_id(), scope, "map"), [fc, xc, res_c])
+
+
+def _wire_list_filter(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`filter(pred, xs)` -> keeps elements `x` of List `xs` with `pred(x) == Bool.true`."""
+    fc, xc = _split_pair(eng, scope, arg_c, "fltF", "fltXs")
+
+    class _FilterProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tf = _deref_val(e, self.scope, e.read(fc, self.scope))
+            tx = _deref_val(e, self.scope, e.read(xc, self.scope))
+            if self.scope.is_failed() or tf is T.ANY or tx is T.ANY:
+                return
+            if isinstance(tf, T.ProcValueType) and isinstance(tx, T.SingletonType) and isinstance(tx.base, T.ListType):
+                kept: List[T.WType] = []
+                for idx, el in enumerate(tx.value):
+                    if not isinstance(el, T.WType):
+                        return
+                    sub_sc = e.new_scope(self.scope, name=f"filter[{idx}]")
+                    in_c = e.new_cell("flt_in", el, sub_sc)
+                    out_c = e.new_cell("flt_out")
+                    E.wire_call_known(e, sub_sc, tf, in_c, out_c)
+                    e.run_only(sub_sc)
+                    if sub_sc.is_failed():
+                        e.fail_scope(self.scope, f"filter predicate failed at index {idx}: {sub_sc.fail_reason}")
+                        self.done = True
+                        return
+                    ov = e.read(out_c, sub_sc)
+                    if isinstance(ov, T.SingletonType) and ov.base is T.BOOL:
+                        if ov.value is True:
+                            kept.append(el)
+                    else:
+                        e.fail_scope(self.scope, f"filter predicate must return Bool, got {ov.display()}")
+                        self.done = True
+                        return
+                elem_t = T.join_all(kept) if kept else tx.base.elem
+                e.narrow(res_c, T.SingletonType(T.ListType(elem_t), tuple(kept)), self.scope, "list-filter")
+                self.done = True
+    eng.spawn(_FilterProp(eng.next_prop_id(), scope, "filter"), [fc, xc, res_c])
+
+
+def _wire_list_sum(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`sum(xs)` -> exact sum over Nat/Int/Rational/Q[i]/ClC or Shewchuk fsum over Float64."""
+    class _SumProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tx = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or tx is T.ANY:
+                return
+            if isinstance(tx, T.SingletonType) and isinstance(tx.base, T.ListType):
+                els = [el for el in tx.value if isinstance(el, T.WType)]
+                if len(els) != len(tx.value):
+                    return
+                if not els:
+                    e.narrow(res_c, T.make_number_singleton(0, T.NAT), self.scope, "sum-empty")
+                    self.done = True
+                    return
+                if any(isinstance(m, T.ExactMultivectorValueType) for m in els):
+                    emvs = [m for m in els if isinstance(m, T.ExactMultivectorValueType)]
+                    sig = emvs[0].sig
+                    if any(m.sig != sig for m in emvs[1:]):
+                        e.fail_scope(self.scope, "sum algebra mismatch on exact multivectors")
+                        self.done = True
+                        return
+                    lifted: List[GA.ExactTerms] = []
+                    for m in els:
+                        if isinstance(m, T.ExactMultivectorValueType):
+                            lifted.append(m.terms)
+                        else:
+                            cf = _extract_cfrac(m)
+                            if cf is None:
+                                e.fail_scope(self.scope, f"sum cannot add {m.display()} to exact multivector")
+                                self.done = True
+                                return
+                            lifted.append(() if cf.is_zero() else ((0, cf),))
+                    res_t = GA.ega_add_sub(["+"] * (len(lifted) - 1), lifted) if len(lifted) > 1 else lifted[0]
+                    e.narrow(res_c, T.ExactMultivectorValueType(sig, res_t), self.scope, "sum-ega")
+                    self.done = True
+                    return
+                if any(isinstance(m, T.ExactComplexValueType) for m in els):
+                    cvals = [_extract_cfrac(m) for m in els]
+                    if all(c is not None for c in cvals):
+                        acc_c = GA.CFRAC_ZERO
+                        for c in cvals:
+                            assert c is not None
+                            acc_c = acc_c + c
+                        e.narrow(res_c, _cfrac_to_wtype(acc_c), self.scope, "sum-cfrac")
+                        self.done = True
+                    return
+                if _wants_sciw_float_mode(tuple(els)):
+                    fvals = [_extract_sciw_f64(m) for m in els]
+                    if all(v is not None for v in fvals):
+                        e.narrow(res_c, T.make_float64_singleton(math.fsum(_f64_to_pyfloat(v) for v in fvals)), self.scope, "sum-f64")
+                        self.done = True
+                    return
+                fracs = [_to_exact_frac(m) for m in els]
+                if all(f is not None for f in fracs):
+                    total = sum((f for f in fracs if f is not None), Fraction(0))
+                    e.narrow(res_c, T.make_number_singleton(total), self.scope, "sum-exact")
+                    self.done = True
+    eng.spawn(_SumProp(eng.next_prop_id(), scope, "sum"), [arg_c, res_c])
+
+
+def _wire_list_all_true(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`allTrue(xs)` -> `Bool.true` iff every element of List `xs` is `Bool.true`."""
+    class _AllTrueProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tx = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or tx is T.ANY:
+                return
+            if isinstance(tx, T.SingletonType) and isinstance(tx.base, T.ListType):
+                for el in tx.value:
+                    if not (isinstance(el, T.SingletonType) and el.base is T.BOOL):
+                        return
+                ok = all(el.value is True for el in tx.value)
+                e.narrow(res_c, T.SingletonType(T.BOOL, ok), self.scope, "allTrue")
+                self.done = True
+    eng.spawn(_AllTrueProp(eng.next_prop_id(), scope, "allTrue"), [arg_c, res_c])
+
+
+def _wire_range(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`range(n)` -> `[0, 1, ..., n-1]`."""
+    class _RangeProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tn = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or tn is T.ANY:
+                return
+            n = _extract_int_val(tn)
+            if n is not None:
+                if n < 0:
+                    e.fail_scope(self.scope, f"range requires non-negative length, got {n}")
+                else:
+                    elems = tuple(T.make_number_singleton(i, T.NAT) for i in range(n))
+                    e.narrow(res_c, T.SingletonType(T.ListType(T.NAT), elems), self.scope, "range")
+                self.done = True
+    eng.spawn(_RangeProp(eng.next_prop_id(), scope, "range"), [arg_c, res_c])
+
+
+def _wire_all_commute(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`allCommute(listA, listB)` -> `Bool.true` iff `[a, b] == 0` for every `a ∈ listA, b ∈ listB`."""
+    ac, bc = _split_pair(eng, scope, arg_c, "acA", "acB")
+
+    class _AllCommProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ta = _deref_val(e, self.scope, e.read(ac, self.scope))
+            tb = _deref_val(e, self.scope, e.read(bc, self.scope))
+            if self.scope.is_failed() or ta is T.ANY or tb is T.ANY:
+                return
+            if (
+                isinstance(ta, T.SingletonType)
+                and isinstance(ta.base, T.ListType)
+                and isinstance(tb, T.SingletonType)
+                and isinstance(tb.base, T.ListType)
+            ):
+                ok = True
+                for a in ta.value:
+                    if not isinstance(a, T.ExactMultivectorValueType):
+                        return
+                    for b in tb.value:
+                        if not isinstance(b, T.ExactMultivectorValueType):
+                            return
+                        if a.sig != b.sig:
+                            e.fail_scope(self.scope, "allCommute algebra mismatch")
+                            self.done = True
+                            return
+                        if GA.ega_comm(a.sig, a.terms, b.terms):
+                            ok = False
+                            break
+                    if not ok:
+                        break
+                e.narrow(res_c, T.SingletonType(T.BOOL, ok), self.scope, "allCommute")
+                self.done = True
+    eng.spawn(_AllCommProp(eng.next_prop_id(), scope, "allCommute"), [ac, bc, res_c])
+
+
 # ---------------------------------------------------------------------------
 # Torsors (Affine Points, TempC, Epoch) & Multiplicative Dimensional Units
 # ---------------------------------------------------------------------------
@@ -4994,6 +5198,12 @@ def build_builtin_namespace() -> T.NamespaceType:
         "eigenval": _proc("eigenval", _wire_eigenval),
         "spinorBasis": _proc("spinorBasis", _wire_spinor_basis),
         "brauerWeylOuter": _proc("brauerWeylOuter", _wire_brauer_weyl_outer),
+        "allCommute": _proc("allCommute", _wire_all_commute),
+        "listMap": _proc("map", _wire_list_map),
+        "listFilter": _proc("filter", _wire_list_filter),
+        "listSum": _proc("sum", _wire_list_sum),
+        "listAllTrue": _proc("allTrue", _wire_list_all_true),
+        "listRange": _proc("range", _wire_range),
         "gaWedge": _proc("∧", _make_ga_chain_wire("∧", GA.ga_wedge)),
         "gaVee": _proc("∨", _make_ga_chain_wire("∨", GA.ga_vee)),
         "gaLContract": _proc("⌋", _make_ga_binary_wire("⌋", GA.ga_lcontract)),

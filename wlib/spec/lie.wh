@@ -35,5 +35,6 @@
 `eigenval = $builtin.eigenval;
 `spinorBasis = $builtin.spinorBasis;
 `brauerWeylOuter = $builtin.brauerWeylOuter;
+`allCommute = $builtin.allCommute;
 
 %^export all
