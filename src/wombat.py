@@ -22,6 +22,7 @@ import wuniverse as WUniv
 import wproof as WProof
 import wtla as WTla
 import wlint as WLint
+import wlit as WLit
 import wtype as T
 import wops as O
 
@@ -112,11 +113,50 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="With --call, run the procedure BACKWARDS (constrain output cell instead of input)",
     )
+    parser.add_argument(
+        "--literate",
+        action="store_true",
+        help="Run the file as Literate Wombat4 (`#%%` LaTeX comments + live `@eval`/`@table`) and render PDF/LaTeX",
+    )
+    parser.add_argument(
+        "-o",
+        "--out",
+        metavar="PDF",
+        help="Output PDF path for --literate (defaults to <file>.pdf)",
+    )
+    parser.add_argument(
+        "--tex",
+        metavar="TEX",
+        help="Also emit standalone LaTeX (.tex) output for --literate",
+    )
     args = parser.parse_args(argv)
 
     if not os.path.isfile(args.file):
         print(f"wombat: file not found: {args.file}", file=sys.stderr)
         return 2
+
+    if args.literate or args.tex:
+        pdf_out = args.out
+        if args.literate and not pdf_out and not args.tex:
+            pdf_out = os.path.splitext(args.file)[0] + ".pdf"
+        try:
+            lres = WLit.render_literate(
+                args.file,
+                pdf_path=pdf_out,
+                tex_path=args.tex,
+                check_sizes=args.check_sizes,
+                check_proofs=args.check_proofs or args.strict_proofs,
+            )
+        except WLit.LiterateError as exc:
+            print(f"[literate] ERROR: {exc}", file=sys.stderr)
+            return 1
+        parts = [f"{lres.eval_count} @eval", f"{lres.table_count} @table"]
+        if lres.tex_path:
+            parts.append(f"tex={lres.tex_path}")
+        if lres.pdf_path:
+            parts.append(f"pdf={lres.pdf_path} ({lres.backend})")
+        print(f"[literate] OK ({', '.join(parts)})")
+        return 0
 
     ast = compiler.parse_file(args.file)
 

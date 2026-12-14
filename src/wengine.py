@@ -786,7 +786,7 @@ class SubsetCheckProp(Propagator):
         singletons = [
             m
             for m in cur.members
-            if isinstance(m, (T.SingletonType, T.TensorValueType, T.MultivectorValueType, T.PointValueType, T.AffineScalarValueType, T.QuantityValueType, T.IntervalValueType, T.DistValueType, T.StructureValueType))
+            if isinstance(m, (T.SingletonType, T.TensorValueType, T.MultivectorValueType, T.ExactMultivectorValueType, T.ExactComplexValueType, T.PointValueType, T.AffineScalarValueType, T.QuantityValueType, T.IntervalValueType, T.DistValueType, T.StructureValueType))
         ]
         subsets = [m for m in cur.members if isinstance(m, T.SubsetType)]
         if not singletons or not subsets:
@@ -1120,22 +1120,121 @@ class FieldAccessProp(Propagator):
                 self.done = True
                 return
             if fn == "one":
-                eng.narrow(self.out, T.MultivectorValueType(sig, ((0, 1.0),)), self.scope, "ga.one")
+                if alg_t.exact:
+                    eng.narrow(self.out, T.ExactMultivectorValueType(sig, ((0, GA.CFRAC_ONE),)), self.scope, "ga.one")
+                else:
+                    eng.narrow(self.out, T.MultivectorValueType(sig, ((0, 1.0),)), self.scope, "ga.one")
                 self.done = True
                 return
             if fn == "I":
-                eng.narrow(self.out, T.MultivectorValueType(sig, ((sig.pseudoscalar_mask, 1.0),)), self.scope, "ga.I")
+                if alg_t.exact:
+                    eng.narrow(self.out, T.ExactMultivectorValueType(sig, ((sig.pseudoscalar_mask, GA.CFRAC_ONE),)), self.scope, "ga.I")
+                else:
+                    eng.narrow(self.out, T.MultivectorValueType(sig, ((sig.pseudoscalar_mask, 1.0),)), self.scope, "ga.I")
+                self.done = True
+                return
+            # Indexed basis vector `.vec(k)` (1-based 1..dim, unambiguous for dim >= 10 like Cl(11,1)!)
+            # and `.blade([i1, i2, ...])` for multi-digit basis blades!
+            if fn in ("vec", "blade"):
+                def _make_idx_blade(is_blade: bool):
+                    def _wire_ib(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                        class _IdxBladeProp(Propagator):
+                            def step(self, e3: Engine) -> None:
+                                av = e3.read(arg2, self.scope)
+                                if av is T.ANY:
+                                    return
+                                def _as_int(w: T.WType) -> Optional[int]:
+                                    if isinstance(w, T.ConstantType):
+                                        pw = T.parse_constant(T.NAT, w.raw)
+                                        if isinstance(pw, T.SingletonType) and isinstance(pw.value, int):
+                                            return pw.value
+                                        return None
+                                    if isinstance(w, T.SingletonType) and isinstance(w.value, int):
+                                        return w.value
+                                    return None
+                                if not is_blade:
+                                    k = _as_int(av)
+                                    if k is None:
+                                        return
+                                    bit = k if sig.r >= 1 else k - 1
+                                    if bit < 0 or bit >= sig.dim:
+                                        e3.fail_scope(self.scope, f"{sig.display()}.vec({k}) out of range")
+                                        self.done = True
+                                        return
+                                    if alg_t.exact:
+                                        e3.narrow(res2, T.ExactMultivectorValueType(sig, ((1 << bit, GA.CFRAC_ONE),)), self.scope, "ga.vec")
+                                    else:
+                                        e3.narrow(res2, T.MultivectorValueType(sig, ((1 << bit, 1.0),)), self.scope, "ga.vec")
+                                    self.done = True
+                                    return
+                                if isinstance(av, T.SingletonType) and isinstance(av.base, T.ListType):
+                                    raw_is = av.value
+                                elif isinstance(av, T.TupleType):
+                                    raw_is = av.members
+                                else:
+                                    raw_is = (av,)
+                                if any(m is T.ANY for m in raw_is):
+                                    return
+                                ks = [_as_int(m) for m in raw_is]
+                                if any(k is None for k in ks):
+                                    return
+                                if alg_t.exact:
+                                    acc_e: GA.ExactTerms = ((0, GA.CFRAC_ONE),)
+                                    for k in ks:
+                                        assert k is not None
+                                        bit = k if sig.r >= 1 else k - 1
+                                        if bit < 0 or bit >= sig.dim:
+                                            e3.fail_scope(self.scope, f"{sig.display()}.blade index {k} out of range")
+                                            self.done = True
+                                            return
+                                        acc_e = GA.ega_gp(sig, acc_e, ((1 << bit, GA.CFRAC_ONE),))
+                                    e3.narrow(res2, T.ExactMultivectorValueType(sig, acc_e), self.scope, "ga.blade")
+                                else:
+                                    acc_f: Tuple[Tuple[int, float], ...] = ((0, 1.0),)
+                                    for k in ks:
+                                        assert k is not None
+                                        bit = k if sig.r >= 1 else k - 1
+                                        if bit < 0 or bit >= sig.dim:
+                                            e3.fail_scope(self.scope, f"{sig.display()}.blade index {k} out of range")
+                                            self.done = True
+                                            return
+                                        acc_f = GA.ga_gp(sig, acc_f, ((1 << bit, 1.0),))
+                                    e3.narrow(res2, T.MultivectorValueType(sig, acc_f), self.scope, "ga.blade")
+                                self.done = True
+                        e2.spawn(_IdxBladeProp(e2.next_prop_id(), sc2, f"{sig.display()}.{fn}"), [arg2, res2])
+                    return _wire_ib
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.MULTIVECTOR, "=>"), BuiltinProcImpl(f"{sig.display()}.{fn}", _make_idx_blade(fn == "blade")), fn),
+                    self.scope,
+                    f"ga.{fn}",
+                )
                 self.done = True
                 return
             # Dynamic basis blade lookup: `e1`, `e12`, `e032`, `e123`, `e0123`, ...
             if fn.startswith("e") and len(fn) >= 2 and fn[1:].isdigit():
                 label_to_bit = {sig.bit_label(b): b for b in range(sig.dim)}
+                # For dim >= 10, exact single label like `e10`, `e11`, `e12` matches basis vector first!
+                if sig.dim >= 10 and fn[1:] in label_to_bit:
+                    bit = label_to_bit[fn[1:]]
+                    if alg_t.exact:
+                        eng.narrow(self.out, T.ExactMultivectorValueType(sig, ((1 << bit, GA.CFRAC_ONE),)), self.scope, f"ga.{fn}")
+                    else:
+                        eng.narrow(self.out, T.MultivectorValueType(sig, ((1 << bit, 1.0),)), self.scope, f"ga.{fn}")
+                    self.done = True
+                    return
                 digits = list(fn[1:])
                 if all(d in label_to_bit for d in digits):
-                    acc_mv: Tuple[Tuple[int, float], ...] = ((0, 1.0),)
-                    for d in digits:
-                        acc_mv = GA.ga_gp(sig, acc_mv, ((1 << label_to_bit[d], 1.0),))
-                    eng.narrow(self.out, T.MultivectorValueType(sig, acc_mv), self.scope, f"ga.{fn}")
+                    if alg_t.exact:
+                        acc_emv: GA.ExactTerms = ((0, GA.CFRAC_ONE),)
+                        for d in digits:
+                            acc_emv = GA.ega_gp(sig, acc_emv, ((1 << label_to_bit[d], GA.CFRAC_ONE),))
+                        eng.narrow(self.out, T.ExactMultivectorValueType(sig, acc_emv), self.scope, f"ga.{fn}")
+                    else:
+                        acc_mv: Tuple[Tuple[int, float], ...] = ((0, 1.0),)
+                        for d in digits:
+                            acc_mv = GA.ga_gp(sig, acc_mv, ((1 << label_to_bit[d], 1.0),))
+                        eng.narrow(self.out, T.MultivectorValueType(sig, acc_mv), self.scope, f"ga.{fn}")
                     self.done = True
                     return
             # Named PGA3 helpers: `.point`, `.dir`, `.plane`, `.translator`, `.rotor`
@@ -1273,6 +1372,35 @@ class FieldAccessProp(Propagator):
             eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
             return
 
+        # 12b. ExactMultivectorValueType fields (`.scalar`, `.reverse`, `.conj`, `.isZero`, `.alg`)
+        if isinstance(t, T.ExactMultivectorValueType):
+            import wga as GA
+            fn = self.field_name
+            if fn == "scalar":
+                sc = GA.ega_scalar(t.terms)
+                val_w: T.WType = T.make_number_singleton(sc.re) if sc.im == 0 else T.ExactComplexValueType(sc)
+                eng.narrow(self.out, val_w, self.scope, "emv.scalar")
+                self.done = True
+                return
+            if fn == "reverse":
+                eng.narrow(self.out, T.ExactMultivectorValueType(t.sig, GA.ega_reverse(t.terms)), self.scope, "emv.reverse")
+                self.done = True
+                return
+            if fn == "conj":
+                eng.narrow(self.out, T.ExactMultivectorValueType(t.sig, GA.ega_conj(t.sig, t.terms)), self.scope, "emv.conj")
+                self.done = True
+                return
+            if fn == "isZero":
+                eng.narrow(self.out, T.SingletonType(T.BOOL, len(t.terms) == 0), self.scope, "emv.isZero")
+                self.done = True
+                return
+            if fn == "alg":
+                eng.narrow(self.out, T.TypeValueType(T.CliffordAlgType(t.sig, exact=True)), self.scope, "emv.alg")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
         # 13. PointValueType fields (`.dim`, `.coords`, `.x`, `.y`, `.z`)
         if isinstance(t, T.PointValueType):
             fn = self.field_name
@@ -1304,6 +1432,48 @@ class FieldAccessProp(Propagator):
         if isinstance(t, T.QuantityValueType):
             if self.field_name == "dim":
                 eng.narrow(self.out, T.SingletonType(T.STRING, T.format_si_dim(t.dim)), self.scope, "qty.dim")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        # 15. List singleton fields (`.length`, `.at(i)`)
+        if isinstance(t, T.SingletonType) and isinstance(t.base, T.ListType):
+            fn = self.field_name
+            if fn == "length":
+                eng.narrow(self.out, T.make_number_singleton(len(t.value), T.NAT), self.scope, "list.length")
+                self.done = True
+                return
+            if fn == "at":
+                elems_list = t.value
+
+                def _wire_list_at(e2: Engine, sc2: Scope, ac2: Cell, rc2: Cell, rev: bool) -> None:
+                    class _ListAtProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            av = e3.read(ac2, self.scope)
+                            if av is T.ANY:
+                                return
+                            idx: Optional[int] = None
+                            if isinstance(av, T.ConstantType):
+                                p = T.parse_constant(T.INT, av.raw)
+                                if isinstance(p, T.SingletonType) and isinstance(p.value, int):
+                                    idx = p.value
+                            elif isinstance(av, T.SingletonType) and isinstance(av.value, int) and av.base in (T.NAT, T.INT):
+                                idx = av.value
+                            if idx is not None:
+                                if not (0 <= idx < len(elems_list)):
+                                    e3.fail_scope(self.scope, f"list index {idx} out of range (length {len(elems_list)})")
+                                else:
+                                    e3.narrow(rc2, elems_list[idx], self.scope, "list.at")
+                                self.done = True
+                    e2.spawn(_ListAtProp(e2.next_prop_id(), sc2, "list.at"), [ac2, rc2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.NAT, t.base.elem, "=>"), BuiltinProcImpl("list.at", _wire_list_at), "list.at"),
+                    self.scope,
+                    "list.at",
+                )
                 self.done = True
                 return
             eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")

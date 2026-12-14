@@ -140,6 +140,8 @@ def _lex_lines(lines: Iterable[str], fileName: str, _top: bool = True) -> Genera
                 continue
             indent = len(indentM[0])
             pos = indent
+            if line.startswith("#%", indent):
+                continue
             imp_m = importCmdRE.match(line, indent)
             if imp_m:
                 pkg = imp_m.group(1)

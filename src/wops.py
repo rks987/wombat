@@ -895,6 +895,14 @@ def _wire_one_tuple(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell,
     eng.spawn(E.TupleProp(eng.next_prop_id(), scope, (arg_c,), res_c), [arg_c, res_c])
 
 
+def _has_unresolved_any(t: T.WType) -> bool:
+    if t is T.ANY:
+        return True
+    if isinstance(t, T.TupleType):
+        return any(_has_unresolved_any(m) for m in t.members)
+    return False
+
+
 def _wire_list_literal(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
     class _ListLitProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
@@ -902,7 +910,7 @@ def _wire_list_literal(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
             if at is T.ANY:
                 return
             elems = at.members if isinstance(at, T.TupleType) else (at,)
-            if any(m is T.ANY for m in elems):
+            if any(_has_unresolved_any(m) for m in elems):
                 return
             # Compute element supertype (or ANY if still unclassified ConstantTypes)
             elem_t = T.join_all(elems)
@@ -964,8 +972,44 @@ def _eval_cmp_pair(op: str, lv: Any, rv: Any) -> Optional[bool]:
     return None
 
 
+def _extract_cfrac(t: T.WType) -> Optional[GA.CFrac]:
+    if isinstance(t, T.ExactComplexValueType):
+        return t.val
+    fr = _to_exact_frac(t)
+    if fr is not None:
+        return GA.CFrac(fr)
+    return None
+
+
+def _cfrac_to_wtype(cf: GA.CFrac) -> T.WType:
+    if cf.im == 0:
+        return T.make_number_singleton(cf.re)
+    return T.ExactComplexValueType(cf)
+
+
 def _resolve_comparable_pair(lt: T.WType, rt: T.WType) -> Optional[Tuple[Any, Any]]:
     """Try to resolve two types to concrete Python values for comparison (resolving ConstantTypes)."""
+    # Exact complexified Clifford multivectors (lift exact scalars / Q[i] to grade-0!)
+    if isinstance(lt, T.ExactMultivectorValueType) or isinstance(rt, T.ExactMultivectorValueType):
+        if isinstance(lt, T.ExactMultivectorValueType) and isinstance(rt, T.ExactMultivectorValueType):
+            return (lt.sig, lt.terms), (rt.sig, rt.terms)
+        if isinstance(lt, T.ExactMultivectorValueType):
+            cf = _extract_cfrac(rt)
+            if cf is not None:
+                rhs_t = () if cf.is_zero() else ((0, cf),)
+                return (lt.sig, lt.terms), (lt.sig, rhs_t)
+        elif isinstance(rt, T.ExactMultivectorValueType):
+            cf = _extract_cfrac(lt)
+            if cf is not None:
+                lhs_t = () if cf.is_zero() else ((0, cf),)
+                return (rt.sig, lhs_t), (rt.sig, rt.terms)
+        return None
+    # Exact Gaussian rationals Q[i]
+    if isinstance(lt, T.ExactComplexValueType) or isinstance(rt, T.ExactComplexValueType):
+        cl, cr = _extract_cfrac(lt), _extract_cfrac(rt)
+        if cl is not None and cr is not None:
+            return cl, cr
+        return None
     # Numeric
     nl, nr = _coerce_numeric(lt), _coerce_numeric(rt)
     vl, vr = _num_val(nl), _num_val(nr)
@@ -1705,6 +1749,28 @@ def _wire_sciw_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                     e.narrow(res_c, res_t, self.scope, "sciw-tensor+-")
                 self.done = True
                 return
+            # 4c0. Exact Complexified Clifford Algebra C ⊗ Cl(p,q,r) over Q[i]
+            if any(isinstance(m, T.ExactMultivectorValueType) for m in deref_items):
+                emvs = [m for m in deref_items if isinstance(m, T.ExactMultivectorValueType)]
+                sig = emvs[0].sig
+                if any(m.sig != sig for m in emvs[1:]):
+                    e.fail_scope(self.scope, f"Cannot add/subtract exact multivectors from different algebras: {sig.display()}")
+                    self.done = True
+                    return
+                lifted_e: List[GA.ExactTerms] = []
+                for m in deref_items:
+                    if isinstance(m, T.ExactMultivectorValueType):
+                        lifted_e.append(m.terms)
+                    else:
+                        cf = _extract_cfrac(m)
+                        if cf is None:
+                            e.fail_scope(self.scope, f"cannot add/subtract exact Multivector with {m.display()}")
+                            self.done = True
+                            return
+                        lifted_e.append(() if cf.is_zero() else ((0, cf),))
+                e.narrow(res_c, T.ExactMultivectorValueType(sig, GA.ega_add_sub(op_strs, lifted_e)), self.scope, "sciw-ega+-")
+                self.done = True
+                return
             # 4c. Multivector (Geometric Algebra) `+`/`-` chain (lifts scalars automatically!)
             if any(isinstance(m, T.MultivectorValueType) for m in deref_items):
                 mvs = [m for m in deref_items if isinstance(m, T.MultivectorValueType)]
@@ -1727,6 +1793,18 @@ def _wire_sciw_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 e.narrow(res_c, T.MultivectorValueType(sig, GA.ga_add_sub(sig, op_strs, lifted)), self.scope, "sciw-ga+-")
                 self.done = True
                 return
+            # 4d. Exact Gaussian rational Q[i] `+`/`-` chain
+            if any(isinstance(m, T.ExactComplexValueType) for m in deref_items):
+                cvals = [_extract_cfrac(m) for m in deref_items]
+                if all(c is not None for c in cvals):
+                    acc_c = cvals[0]
+                    assert acc_c is not None
+                    for op_s, cv in zip(op_strs, cvals[1:]):
+                        assert cv is not None
+                        acc_c = (acc_c + cv) if op_s == "+" else (acc_c - cv)
+                    e.narrow(res_c, _cfrac_to_wtype(acc_c), self.scope, "sciw-cfrac+-")
+                    self.done = True
+                    return
             # 5. Float64 / promoted numeric chain (Shewchuk single rounding!)
             if _wants_sciw_float_mode(deref_items):
                 fvals = [_extract_sciw_f64(m) for m in deref_items]
@@ -1836,6 +1914,39 @@ def _wire_sciw_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                     e.narrow(res_c, res_t, self.scope, "sciw-tensor*/")
                 self.done = True
                 return
+            # 3c0. Exact Complexified Clifford Algebra C ⊗ Cl(p,q,r) over Q[i]
+            if any(isinstance(m, T.ExactMultivectorValueType) for m in deref_items):
+                emvs = [m for m in deref_items if isinstance(m, T.ExactMultivectorValueType)]
+                sig = emvs[0].sig
+                if any(m.sig != sig for m in emvs[1:]):
+                    e.fail_scope(self.scope, "Cannot multiply exact multivectors from different Clifford algebras")
+                    self.done = True
+                    return
+                lifted_em: List[GA.ExactTerms] = []
+                for m in deref_items:
+                    if isinstance(m, T.ExactMultivectorValueType):
+                        lifted_em.append(m.terms)
+                    else:
+                        cf = _extract_cfrac(m)
+                        if cf is None:
+                            e.fail_scope(self.scope, f"cannot multiply exact Multivector with {m.display()}")
+                            self.done = True
+                            return
+                        lifted_em.append(() if cf.is_zero() else ((0, cf),))
+                acc_em = lifted_em[0]
+                for op_s, rhs_em in zip(op_strs, lifted_em[1:]):
+                    if op_s == "*":
+                        acc_em = GA.ega_gp(sig, acc_em, rhs_em)
+                    else:
+                        inv_er = GA.ega_inv(sig, rhs_em)
+                        if inv_er is None:
+                            e.fail_scope(self.scope, "Exact multivector divisor is not invertible")
+                            self.done = True
+                            return
+                        acc_em = GA.ega_gp(sig, acc_em, inv_er)
+                e.narrow(res_c, T.ExactMultivectorValueType(sig, acc_em), self.scope, "sciw-ega*/")
+                self.done = True
+                return
             # 3c. Multivector (Geometric Algebra) geometric product `*` & versor/scalar division `/`
             if any(isinstance(m, T.MultivectorValueType) for m in deref_items):
                 mvs = [m for m in deref_items if isinstance(m, T.MultivectorValueType)]
@@ -1869,6 +1980,25 @@ def _wire_sciw_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 e.narrow(res_c, T.MultivectorValueType(sig, acc_mv), self.scope, "sciw-ga*/")
                 self.done = True
                 return
+            # 3d. Exact Gaussian rational Q[i] `*`/`/` chain
+            if any(isinstance(m, T.ExactComplexValueType) for m in deref_items):
+                cvals = [_extract_cfrac(m) for m in deref_items]
+                if all(c is not None for c in cvals):
+                    acc_c = cvals[0]
+                    assert acc_c is not None
+                    for op_s, cv in zip(op_strs, cvals[1:]):
+                        assert cv is not None
+                        if op_s == "*":
+                            acc_c = acc_c * cv
+                        else:
+                            if cv.is_zero():
+                                e.fail_scope(self.scope, "complex division by zero")
+                                self.done = True
+                                return
+                            acc_c = acc_c / cv
+                    e.narrow(res_c, _cfrac_to_wtype(acc_c), self.scope, "sciw-cfrac*/")
+                    self.done = True
+                    return
             # 4. Float64 / promoted numeric chain (single final rounding!)
             if _wants_sciw_float_mode(deref_items):
                 fvals = [_extract_sciw_f64(m) for m in deref_items]
@@ -1913,6 +2043,14 @@ def _wire_sciw_neg(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                 return
             if isinstance(t, T.TensorValueType):
                 e.narrow(res_c, T.TensorValueType(t.shape, t.variance, tuple(-x for x in t.data)), self.scope, "sciw-neg-tensor")
+                self.done = True
+                return
+            if isinstance(t, T.ExactMultivectorValueType):
+                e.narrow(res_c, T.ExactMultivectorValueType(t.sig, GA.ega_scale(t.terms, -GA.CFRAC_ONE)), self.scope, "sciw-neg-ega")
+                self.done = True
+                return
+            if isinstance(t, T.ExactComplexValueType):
+                e.narrow(res_c, _cfrac_to_wtype(-t.val), self.scope, "sciw-neg-cfrac")
                 self.done = True
                 return
             if isinstance(t, T.MultivectorValueType):
@@ -1974,6 +2112,38 @@ def _wire_sciw_pow(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                     else:
                         assert res_p is not None
                         e.narrow(res_c, res_p, self.scope, "sciw-mat-pow")
+                    self.done = True
+                return
+            if isinstance(tl, T.ExactMultivectorValueType):
+                nr = _coerce_numeric(tr)
+                vr = _num_val(nr)
+                if vr is not None and isinstance(vr, int):
+                    out_ep = GA.ega_pow(tl.sig, tl.terms, vr)
+                    if out_ep is None:
+                        e.fail_scope(self.scope, "Exact multivector is not invertible for negative power")
+                    else:
+                        e.narrow(res_c, T.ExactMultivectorValueType(tl.sig, out_ep), self.scope, "sciw-ega-pow")
+                    self.done = True
+                return
+            if isinstance(tl, T.ExactComplexValueType):
+                nr = _coerce_numeric(tr)
+                vr = _num_val(nr)
+                if vr is not None and isinstance(vr, int):
+                    if vr < 0 and tl.val.is_zero():
+                        e.fail_scope(self.scope, "0 to negative power")
+                        self.done = True
+                        return
+                    base_c = GA.CFRAC_ONE / tl.val if vr < 0 else tl.val
+                    exp_c = -vr if vr < 0 else vr
+                    acc_c = GA.CFRAC_ONE
+                    cur_c = base_c
+                    while exp_c > 0:
+                        if exp_c & 1:
+                            acc_c = acc_c * cur_c
+                        exp_c >>= 1
+                        if exp_c > 0:
+                            cur_c = cur_c * cur_c
+                    e.narrow(res_c, _cfrac_to_wtype(acc_c), self.scope, "sciw-cfrac-pow")
                     self.done = True
                 return
             if isinstance(tl, T.MultivectorValueType):
@@ -2732,6 +2902,21 @@ def _wire_inv(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: 
                     e.narrow(res_c, sol, self.scope, "inv")
                 self.done = True
                 return
+            if isinstance(t, T.ExactMultivectorValueType):
+                inv_em = GA.ega_inv(t.sig, t.terms)
+                if inv_em is None:
+                    e.fail_scope(self.scope, f"Exact multivector {t.display()} is not invertible")
+                else:
+                    e.narrow(res_c, T.ExactMultivectorValueType(t.sig, inv_em), self.scope, "ega-inv")
+                self.done = True
+                return
+            if isinstance(t, T.ExactComplexValueType):
+                if t.val.is_zero():
+                    e.fail_scope(self.scope, "Cannot invert zero complex number")
+                else:
+                    e.narrow(res_c, _cfrac_to_wtype(GA.CFRAC_ONE / t.val), self.scope, "cfrac-inv")
+                self.done = True
+                return
             if isinstance(t, T.MultivectorValueType):
                 inv_m = GA.ga_inv(t.sig, t.terms)
                 if inv_m is None:
@@ -2782,6 +2967,19 @@ def _wire_dot(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: 
                             e.narrow(res_c, _wrap_qty(d_out, T.MultivectorValueType(v1.sig, rt)), self.scope, "qty-ga-dot-mv")
                     self.done = True
                     return
+            if isinstance(tl, T.ExactMultivectorValueType) and isinstance(tr, T.ExactMultivectorValueType):
+                if tl.sig != tr.sig:
+                    e.fail_scope(self.scope, f"Exact GA inner product algebra mismatch: {tl.sig.display()} vs {tr.sig.display()}")
+                else:
+                    res_et = GA.ega_inner(tl.sig, tl.terms, tr.terms)
+                    if not res_et:
+                        e.narrow(res_c, T.make_number_singleton(0), self.scope, "ega-dot0")
+                    elif len(res_et) == 1 and res_et[0][0] == 0:
+                        e.narrow(res_c, _cfrac_to_wtype(res_et[0][1]), self.scope, "ega-dot-s")
+                    else:
+                        e.narrow(res_c, T.ExactMultivectorValueType(tl.sig, res_et), self.scope, "ega-dot-mv")
+                self.done = True
+                return
             if isinstance(tl, T.MultivectorValueType) and isinstance(tr, T.MultivectorValueType):
                 if tl.sig != tr.sig:
                     e.fail_scope(self.scope, f"GA inner product algebra mismatch: {tl.sig.display()} vs {tr.sig.display()}")
@@ -2973,13 +3171,35 @@ def _wire_cl_ctor(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, r
             p, q = vals[0], vals[1]
             r = vals[2] if len(vals) == 3 else 0
             assert p is not None and q is not None and r is not None
-            if p < 0 or q < 0 or r < 0 or (p + q + r) > 8:
+            if p < 0 or q < 0 or r < 0 or (p + q + r) > 26:
                 e.fail_scope(self.scope, f"Invalid Clifford signature Cl({p}, {q}, {r})")
                 self.done = True
                 return
             e.narrow(res_c, T.TypeValueType(T.CliffordAlgType(GA.CliffordSig(p, q, r))), self.scope, "Cl")
             self.done = True
     eng.spawn(_ClProp(eng.next_prop_id(), scope, "Cl(p,q,r)"), [arg_c, res_c])
+
+
+def _wire_clc_ctor(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`ClC(p, q, r)` (or `ClC(p, q)`) -> exact complexified Clifford algebra `C ⊗ Cl(p, q, r)` over Q[i]."""
+    class _ClCProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not isinstance(at, T.TupleType) or len(at.members) not in (2, 3):
+                return
+            vals = [_extract_int_val(m) for m in at.members]
+            if any(v is None for v in vals):
+                return
+            p, q = vals[0], vals[1]
+            r = vals[2] if len(vals) == 3 else 0
+            assert p is not None and q is not None and r is not None
+            if p < 0 or q < 0 or r < 0 or (p + q + r) > 26:
+                e.fail_scope(self.scope, f"Invalid exact Clifford signature ClC({p}, {q}, {r})")
+                self.done = True
+                return
+            e.narrow(res_c, T.TypeValueType(T.CliffordAlgType(GA.CliffordSig(p, q, r), exact=True)), self.scope, "ClC")
+            self.done = True
+    eng.spawn(_ClCProp(eng.next_prop_id(), scope, "ClC(p,q,r)"), [arg_c, res_c])
 
 
 def _make_ga_chain_wire(name: str, bin_fn: Any):
@@ -3006,6 +3226,31 @@ def _make_ga_chain_wire(name: str, bin_fn: Any):
                         unwrapped.append(T.make_float64_singleton(m.val) if isinstance(m.val, float) else m.val)
                     else:
                         unwrapped.append(m)
+                # Exact complexified multivector branch (`∧`)
+                if name == "∧" and any(isinstance(m, T.ExactMultivectorValueType) for m in unwrapped):
+                    emvs = [m for m in unwrapped if isinstance(m, T.ExactMultivectorValueType)]
+                    sig = emvs[0].sig
+                    if any(m.sig != sig for m in emvs[1:]):
+                        e.fail_scope(self.scope, f"Exact GA operator '{name}' algebra mismatch")
+                        self.done = True
+                        return
+                    lifted_e: List[GA.ExactTerms] = []
+                    for m in unwrapped:
+                        if isinstance(m, T.ExactMultivectorValueType):
+                            lifted_e.append(m.terms)
+                        else:
+                            cf = _extract_cfrac(m)
+                            if cf is None:
+                                e.fail_scope(self.scope, f"invalid operand for '{name}': {m.display()}")
+                                self.done = True
+                                return
+                            lifted_e.append(() if cf.is_zero() else ((0, cf),))
+                    acc_e = lifted_e[0]
+                    for rhs_e in lifted_e[1:]:
+                        acc_e = GA.ega_wedge(sig, acc_e, rhs_e)
+                    e.narrow(res_c, T.ExactMultivectorValueType(sig, acc_e), self.scope, f"ega-{name}")
+                    self.done = True
+                    return
                 mvs = [m for m in unwrapped if isinstance(m, T.MultivectorValueType)]
                 if not mvs:
                     e.fail_scope(self.scope, f"GA operator '{name}' requires Multivector operands")
@@ -3083,6 +3328,25 @@ def _make_ga_binary_wire(name: str, bin_fn: Any):
                             e.narrow(res_c, _wrap_qty(tr.dim, T.MultivectorValueType(tl.sig, out_q)), self.scope, "ga->>>-qty")
                     self.done = True
                     return
+                if isinstance(tl, T.ExactMultivectorValueType) and isinstance(tr, T.ExactMultivectorValueType):
+                    if tl.sig != tr.sig:
+                        e.fail_scope(self.scope, f"Exact GA '{name}' algebra mismatch: {tl.sig.display()} vs {tr.sig.display()}")
+                    else:
+                        if name == "⌋":
+                            out_e: Optional[GA.ExactTerms] = GA.ega_lcontract(tl.sig, tl.terms, tr.terms)
+                        elif name == "⌊":
+                            out_e = GA.ega_rcontract(tl.sig, tl.terms, tr.terms)
+                        elif name == ">>>":
+                            inv_v = GA.ega_inv(tl.sig, tl.terms)
+                            out_e = None if inv_v is None else GA.ega_gp(tl.sig, GA.ega_gp(tl.sig, tl.terms, tr.terms), inv_v)
+                        else:
+                            out_e = None
+                        if out_e is None:
+                            e.fail_scope(self.scope, f"Exact GA '{name}' failed (non-invertible versor)")
+                        else:
+                            e.narrow(res_c, T.ExactMultivectorValueType(tl.sig, out_e), self.scope, f"ega-{name}")
+                    self.done = True
+                    return
                 if isinstance(tl, T.MultivectorValueType) and isinstance(tr, T.MultivectorValueType):
                     if tl.sig != tr.sig:
                         e.fail_scope(self.scope, f"GA '{name}' algebra mismatch: {tl.sig.display()} vs {tr.sig.display()}")
@@ -3103,6 +3367,19 @@ def _make_ga_unary_wire(name: str, fn: Any, takes_sig: bool = False):
             def step(self, e: E.Engine) -> None:
                 t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
                 if self.scope.is_failed() or t is T.ANY:
+                    return
+                if isinstance(t, T.ExactMultivectorValueType):
+                    if name == "reverse":
+                        e.narrow(res_c, T.ExactMultivectorValueType(t.sig, GA.ega_reverse(t.terms)), self.scope, "ega-reverse")
+                    elif name == "involute":
+                        e.narrow(res_c, T.ExactMultivectorValueType(t.sig, GA.ega_involute(t.terms)), self.scope, "ega-involute")
+                    elif name == "cliffordConj":
+                        e.narrow(res_c, T.ExactMultivectorValueType(t.sig, GA.ega_reverse(GA.ega_involute(t.terms))), self.scope, "ega-cconj")
+                    elif name == "scalar":
+                        e.narrow(res_c, _cfrac_to_wtype(GA.ega_scalar(t.terms)), self.scope, "ega-scalar")
+                    else:
+                        e.fail_scope(self.scope, f"GA unary '{name}' not supported on exact multivector {t.sig.display()}")
+                    self.done = True
                     return
                 if isinstance(t, T.MultivectorValueType):
                     res = fn(t.sig, t.terms) if takes_sig else fn(t.terms)
@@ -3125,6 +3402,10 @@ def _wire_ga_grade(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
             if self.scope.is_failed() or tm is T.ANY or tk is T.ANY:
                 return
             k = _extract_int_val(tk)
+            if isinstance(tm, T.ExactMultivectorValueType) and k is not None:
+                e.narrow(res_c, T.ExactMultivectorValueType(tm.sig, GA.ega_grade(tm.terms, k)), self.scope, "ega-grade")
+                self.done = True
+                return
             if isinstance(tm, T.MultivectorValueType) and k is not None:
                 e.narrow(res_c, T.MultivectorValueType(tm.sig, GA.ga_grade(tm.terms, k)), self.scope, "ga-grade")
                 self.done = True
@@ -3136,6 +3417,11 @@ def _wire_ga_is_even(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell
         def step(self, e: E.Engine) -> None:
             t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
             if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.ExactMultivectorValueType):
+                ok = all((m.bit_count() & 1) == 0 for m, _ in t.terms)
+                e.narrow(res_c, T.SingletonType(T.BOOL, ok), self.scope, "ega-isEven")
+                self.done = True
                 return
             if isinstance(t, T.MultivectorValueType):
                 ok = all((m.bit_count() & 1) == 0 for m, _ in t.terms)
@@ -3417,6 +3703,276 @@ def _wire_tensor_to_mv(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                 e.narrow(res_c, T.MultivectorValueType(sig, terms), self.scope, "ten2mv")
                 self.done = True
     eng.spawn(_T2MProp(eng.next_prop_id(), scope, "tensorToMultivector"), [tc, ac, res_c])
+
+
+# ---------------------------------------------------------------------------
+# Exact Complexified Clifford Algebra, Lie Brackets & Witt Spinors (`lie.wh`)
+# ---------------------------------------------------------------------------
+
+_WITT_PAIR_STRUCT = T.StructureType(
+    name="WittPair",
+    lineage=("WittPair",),
+    fields=(("plus", T.MULTIVECTOR), ("minus", T.MULTIVECTOR), ("H", T.MULTIVECTOR), ("v0", T.MULTIVECTOR)),
+)
+
+
+def _wire_comm(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Associative Lie commutator `[A, B] = A*B - B*A` (exact on `ClC`, float on `Cl` and `Matrix`)."""
+    lc, rc = _split_pair(eng, scope, arg_c, "commA", "commB")
+
+    class _CommProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ta = _deref_val(e, self.scope, e.read(lc, self.scope))
+            tb = _deref_val(e, self.scope, e.read(rc, self.scope))
+            if self.scope.is_failed() or ta is T.ANY or tb is T.ANY:
+                return
+            if isinstance(ta, T.ExactMultivectorValueType) and isinstance(tb, T.ExactMultivectorValueType):
+                if ta.sig != tb.sig:
+                    e.fail_scope(self.scope, f"comm algebra mismatch: {ta.sig.display()} vs {tb.sig.display()}")
+                else:
+                    e.narrow(res_c, T.ExactMultivectorValueType(ta.sig, GA.ega_comm(ta.sig, ta.terms, tb.terms)), self.scope, "ega-comm")
+                self.done = True
+                return
+            if isinstance(ta, T.MultivectorValueType) and isinstance(tb, T.MultivectorValueType):
+                if ta.sig != tb.sig:
+                    e.fail_scope(self.scope, f"comm algebra mismatch: {ta.sig.display()} vs {tb.sig.display()}")
+                else:
+                    ab = GA.ga_gp(ta.sig, ta.terms, tb.terms)
+                    ba = GA.ga_gp(ta.sig, tb.terms, ta.terms)
+                    e.narrow(res_c, T.MultivectorValueType(ta.sig, GA.ga_add_sub(ta.sig, ["-"], [ab, ba])), self.scope, "ga-comm")
+                self.done = True
+                return
+            if isinstance(ta, T.TensorValueType) and isinstance(tb, T.TensorValueType):
+                ab, err1 = _tensor_mul_pair(ta, tb)
+                ba, err2 = _tensor_mul_pair(tb, ta)
+                if err1 or err2 or not isinstance(ab, T.TensorValueType) or not isinstance(ba, T.TensorValueType):
+                    e.fail_scope(self.scope, err1 or err2 or "comm requires square compatible matrices")
+                else:
+                    diff, err3 = _tensor_add_sub_chain(["-"], (ab, ba))
+                    if err3 or diff is None:
+                        e.fail_scope(self.scope, err3 or "comm failed")
+                    else:
+                        e.narrow(res_c, diff, self.scope, "mat-comm")
+                self.done = True
+    eng.spawn(_CommProp(eng.next_prop_id(), scope, "comm"), [lc, rc, res_c])
+
+
+def _wire_anticomm(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Associative anticommutator `{A, B} = A*B + B*A` (CAR: `{γ+, γ-} = 1`)."""
+    lc, rc = _split_pair(eng, scope, arg_c, "acommA", "acommB")
+
+    class _ACommProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ta = _deref_val(e, self.scope, e.read(lc, self.scope))
+            tb = _deref_val(e, self.scope, e.read(rc, self.scope))
+            if self.scope.is_failed() or ta is T.ANY or tb is T.ANY:
+                return
+            if isinstance(ta, T.ExactMultivectorValueType) and isinstance(tb, T.ExactMultivectorValueType):
+                if ta.sig != tb.sig:
+                    e.fail_scope(self.scope, f"anticomm algebra mismatch: {ta.sig.display()} vs {tb.sig.display()}")
+                else:
+                    e.narrow(res_c, T.ExactMultivectorValueType(ta.sig, GA.ega_anticomm(ta.sig, ta.terms, tb.terms)), self.scope, "ega-anticomm")
+                self.done = True
+                return
+            if isinstance(ta, T.MultivectorValueType) and isinstance(tb, T.MultivectorValueType):
+                if ta.sig != tb.sig:
+                    e.fail_scope(self.scope, f"anticomm algebra mismatch: {ta.sig.display()} vs {tb.sig.display()}")
+                else:
+                    ab = GA.ga_gp(ta.sig, ta.terms, tb.terms)
+                    ba = GA.ga_gp(ta.sig, tb.terms, ta.terms)
+                    e.narrow(res_c, T.MultivectorValueType(ta.sig, GA.ga_add_sub(ta.sig, ["+"], [ab, ba])), self.scope, "ga-anticomm")
+                self.done = True
+    eng.spawn(_ACommProp(eng.next_prop_id(), scope, "anticomm"), [lc, rc, res_c])
+
+
+def _wire_conj(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Hermitian / complex-conjugate reverse `M^‡` on exact `ClC` multivectors, complex conjugate on `Q[i]`, reverse on float `Cl`."""
+    class _ConjProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.ExactMultivectorValueType):
+                e.narrow(res_c, T.ExactMultivectorValueType(t.sig, GA.ega_conj(t.sig, t.terms)), self.scope, "ega-conj")
+                self.done = True
+                return
+            if isinstance(t, T.ExactComplexValueType):
+                e.narrow(res_c, _cfrac_to_wtype(t.val.conj()), self.scope, "cfrac-conj")
+                self.done = True
+                return
+            if isinstance(t, T.MultivectorValueType):
+                e.narrow(res_c, T.MultivectorValueType(t.sig, GA.ga_reverse(t.terms)), self.scope, "ga-conj")
+                self.done = True
+                return
+            fr = _to_exact_frac(t)
+            if fr is not None:
+                e.narrow(res_c, T.make_number_singleton(fr), self.scope, "num-conj")
+                self.done = True
+    eng.spawn(_ConjProp(eng.next_prop_id(), scope, "conj"), [arg_c, res_c])
+
+
+def _wire_is_zero(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """Exact zero predicate `isZero(x)` for exact/float multivectors, complex numbers, tensors, scalars."""
+    class _IsZeroProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.ExactMultivectorValueType):
+                e.narrow(res_c, T.SingletonType(T.BOOL, len(t.terms) == 0), self.scope, "ega-isZero")
+                self.done = True
+                return
+            if isinstance(t, T.ExactComplexValueType):
+                e.narrow(res_c, T.SingletonType(T.BOOL, t.val.is_zero()), self.scope, "cfrac-isZero")
+                self.done = True
+                return
+            if isinstance(t, T.MultivectorValueType):
+                e.narrow(res_c, T.SingletonType(T.BOOL, len(t.terms) == 0), self.scope, "ga-isZero")
+                self.done = True
+                return
+            if isinstance(t, T.TensorValueType):
+                e.narrow(res_c, T.SingletonType(T.BOOL, all(abs(x) <= 1e-13 for x in t.data)), self.scope, "ten-isZero")
+                self.done = True
+                return
+            fr = _to_exact_frac(t)
+            if fr is not None:
+                e.narrow(res_c, T.SingletonType(T.BOOL, fr == 0), self.scope, "num-isZero")
+                self.done = True
+    eng.spawn(_IsZeroProp(eng.next_prop_id(), scope, "isZero"), [arg_c, res_c])
+
+
+def _wire_witt_pair(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`wittPair(eA, eB)` -> Witt raising/lowering pair `{plus, minus, H, v0}` in `ClC(p,q,r)`."""
+    ac, bc = _split_pair(eng, scope, arg_c, "wittA", "wittB")
+
+    class _WittProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ta = _deref_val(e, self.scope, e.read(ac, self.scope))
+            tb = _deref_val(e, self.scope, e.read(bc, self.scope))
+            if self.scope.is_failed() or ta is T.ANY or tb is T.ANY:
+                return
+            if isinstance(ta, T.ExactMultivectorValueType) and isinstance(tb, T.ExactMultivectorValueType):
+                if ta.sig != tb.sig:
+                    e.fail_scope(self.scope, f"wittPair algebra mismatch: {ta.sig.display()} vs {tb.sig.display()}")
+                    self.done = True
+                    return
+                res = GA.ega_witt_pair(ta.sig, ta.terms, tb.terms)
+                if res is None:
+                    e.fail_scope(self.scope, "wittPair requires two orthogonal unit basis vectors (e^2 = ±1)")
+                    self.done = True
+                    return
+                gp, gm, h_op, v0 = res
+                sv = T.StructureValueType(
+                    struct_type=_WITT_PAIR_STRUCT,
+                    values=(
+                        ("plus", T.ExactMultivectorValueType(ta.sig, gp)),
+                        ("minus", T.ExactMultivectorValueType(ta.sig, gm)),
+                        ("H", T.ExactMultivectorValueType(ta.sig, h_op)),
+                        ("v0", T.ExactMultivectorValueType(ta.sig, v0)),
+                    ),
+                )
+                e.narrow(res_c, sv, self.scope, "wittPair")
+                self.done = True
+    eng.spawn(_WittProp(eng.next_prop_id(), scope, "wittPair"), [ac, bc, res_c])
+
+
+def _wire_eigenval(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`eigenval(Op, state)` -> exact eigenvalue `λ ∈ Q[i]` such that `Op * state == λ * state`, or fails if not an eigenstate."""
+    oc, sc = _split_pair(eng, scope, arg_c, "eigOp", "eigState")
+
+    class _EigProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            to = _deref_val(e, self.scope, e.read(oc, self.scope))
+            ts = _deref_val(e, self.scope, e.read(sc, self.scope))
+            if self.scope.is_failed() or to is T.ANY or ts is T.ANY:
+                return
+            if isinstance(to, T.ExactMultivectorValueType) and isinstance(ts, T.ExactMultivectorValueType):
+                if to.sig != ts.sig:
+                    e.fail_scope(self.scope, f"eigenval algebra mismatch: {to.sig.display()} vs {ts.sig.display()}")
+                    self.done = True
+                    return
+                lam = GA.ega_eigenval(to.sig, to.terms, ts.terms)
+                if lam is None:
+                    e.fail_scope(self.scope, f"{ts.display()} is not an eigenstate of {to.display()}")
+                else:
+                    e.narrow(res_c, _cfrac_to_wtype(lam), self.scope, "eigenval")
+                self.done = True
+    eng.spawn(_EigProp(eng.next_prop_id(), scope, "eigenval"), [oc, sc, res_c])
+
+
+def _wire_spinor_basis(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`spinorBasis([pair0, pair1, ...])` -> generates all `2^m` minimal-left-ideal spinor eigenstates."""
+    class _SpinorBasisProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            if isinstance(at, T.SingletonType) and isinstance(at.base, T.ListType):
+                pairs = at.value
+                if not pairs:
+                    e.fail_scope(self.scope, "spinorBasis requires at least one WittPair")
+                    self.done = True
+                    return
+                sig: Optional[GA.CliffordSig] = None
+                pluses: List[GA.ExactTerms] = []
+                v0_acc: Optional[GA.ExactTerms] = None
+                for p in pairs:
+                    if not isinstance(p, T.StructureValueType):
+                        return
+                    pmap = dict(p.values)
+                    gp_w = pmap.get("plus")
+                    v0_w = pmap.get("v0")
+                    if not (isinstance(gp_w, T.ExactMultivectorValueType) and isinstance(v0_w, T.ExactMultivectorValueType)):
+                        e.fail_scope(self.scope, "spinorBasis expects a list of WittPair structures")
+                        self.done = True
+                        return
+                    if sig is None:
+                        sig = gp_w.sig
+                        v0_acc = v0_w.terms
+                    else:
+                        if gp_w.sig != sig or v0_w.sig != sig:
+                            e.fail_scope(self.scope, "spinorBasis WittPairs must belong to the same Clifford algebra")
+                            self.done = True
+                            return
+                        assert v0_acc is not None
+                        v0_acc = GA.ega_gp(sig, v0_acc, v0_w.terms)
+                    pluses.append(gp_w.terms)
+                assert sig is not None and v0_acc is not None
+                m = len(pluses)
+                if m > 12:
+                    e.fail_scope(self.scope, f"spinorBasis supports up to 12 Witt pairs (4096 spinors), got {m}")
+                    self.done = True
+                    return
+                states: List[T.ExactMultivectorValueType] = []
+                for bits in range(1 << m):
+                    st = v0_acc
+                    for k in reversed(range(m)):
+                        if (bits >> k) & 1:
+                            st = GA.ega_gp(sig, pluses[k], st)
+                    states.append(T.ExactMultivectorValueType(sig, st))
+                e.narrow(res_c, T.SingletonType(T.ListType(T.MULTIVECTOR), tuple(states)), self.scope, "spinorBasis")
+                self.done = True
+    eng.spawn(_SpinorBasisProp(eng.next_prop_id(), scope, "spinorBasis"), [arg_c, res_c])
+
+
+def _wire_brauer_weyl_outer(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`brauerWeylOuter(psi, phi)` -> exact Brauer-Weyl outer product `psi * conj(phi)`."""
+    pc, qc = _split_pair(eng, scope, arg_c, "bwPsi", "bwPhi")
+
+    class _BWProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tp = _deref_val(e, self.scope, e.read(pc, self.scope))
+            tq = _deref_val(e, self.scope, e.read(qc, self.scope))
+            if self.scope.is_failed() or tp is T.ANY or tq is T.ANY:
+                return
+            if isinstance(tp, T.ExactMultivectorValueType) and isinstance(tq, T.ExactMultivectorValueType):
+                if tp.sig != tq.sig:
+                    e.fail_scope(self.scope, f"brauerWeylOuter algebra mismatch: {tp.sig.display()} vs {tq.sig.display()}")
+                else:
+                    out = GA.ega_gp(tp.sig, tp.terms, GA.ega_conj(tq.sig, tq.terms))
+                    e.narrow(res_c, T.ExactMultivectorValueType(tp.sig, out), self.scope, "brauerWeylOuter")
+                self.done = True
+    eng.spawn(_BWProp(eng.next_prop_id(), scope, "brauerWeylOuter"), [pc, qc, res_c])
 
 
 # ---------------------------------------------------------------------------
@@ -4421,12 +4977,23 @@ def build_builtin_namespace() -> T.NamespaceType:
         # Geometric Algebra Cl(p, q, r) & Matrix/Tensor <-> GA Bridge
         "Multivector": T.TypeValueType(T.MULTIVECTOR),
         "Cl": _proc("Cl", _wire_cl_ctor),
+        "ClC": _proc("ClC", _wire_clc_ctor),
+        "Cl11_1": T.TypeValueType(T.CliffordAlgType(GA.CL11_1, exact=True)),
+        "im": T.ExactComplexValueType(GA.CFRAC_I),
         "VGA2": T.TypeValueType(T.CliffordAlgType(GA.VGA2)),
         "VGA3": T.TypeValueType(T.CliffordAlgType(GA.VGA3)),
         "STA": T.TypeValueType(T.CliffordAlgType(GA.STA)),
         "PGA2": T.TypeValueType(T.CliffordAlgType(GA.PGA2)),
         "PGA3": T.TypeValueType(T.CliffordAlgType(GA.PGA3)),
         "CGA3": T.TypeValueType(T.CliffordAlgType(GA.CGA3)),
+        "comm": _proc("comm", _wire_comm),
+        "anticomm": _proc("anticomm", _wire_anticomm),
+        "conj": _proc("conj", _wire_conj),
+        "isZero": _proc("isZero", _wire_is_zero),
+        "wittPair": _proc("wittPair", _wire_witt_pair),
+        "eigenval": _proc("eigenval", _wire_eigenval),
+        "spinorBasis": _proc("spinorBasis", _wire_spinor_basis),
+        "brauerWeylOuter": _proc("brauerWeylOuter", _wire_brauer_weyl_outer),
         "gaWedge": _proc("∧", _make_ga_chain_wire("∧", GA.ga_wedge)),
         "gaVee": _proc("∨", _make_ga_chain_wire("∨", GA.ga_vee)),
         "gaLContract": _proc("⌋", _make_ga_binary_wire("⌋", GA.ga_lcontract)),

@@ -72,12 +72,25 @@
 `Even = Multivector // { : $builtin.gaIsEven($) };
 `Rotor = Multivector // { : $builtin.gaIsRotor($) };
 `Cl = $builtin.Cl;
+`ClC = $builtin.ClC;
+`Cl11_1 = $builtin.Cl11_1;
+`im = $builtin.im;
 `VGA2 = $builtin.VGA2;
 `VGA3 = $builtin.VGA3;
 `STA = $builtin.STA;
 `PGA2 = $builtin.PGA2;
 `PGA3 = $builtin.PGA3;
 `CGA3 = $builtin.CGA3;
+
+# --- Exact Lie Brackets, Witt Pairs & Spinors ---
+`comm = $builtin.comm;
+`anticomm = $builtin.anticomm;
+`conj = $builtin.conj;
+`isZero = $builtin.isZero;
+`wittPair = $builtin.wittPair;
+`eigenval = $builtin.eigenval;
+`spinorBasis = $builtin.spinorBasis;
+`brauerWeylOuter = $builtin.brauerWeylOuter;
 
 # Default 3D Euclidean basis vectors (VGA3) for immediate ergonomics
 `e1 = VGA3.e1;

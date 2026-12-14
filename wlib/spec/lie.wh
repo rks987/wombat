@@ -1,0 +1,39 @@
+%/include ../wombat.wh
+# wlib/spec/lie.wh -- Exact Complexified Clifford Algebras C ⊗ Cl(p,q,r) over Q[i],
+#                     Lie Algebras, Witt Raising/Lowering Pairs & Spinors
+#
+# Provides exact, zero-floating-point-drift Clifford & Lie algebra computation
+# up to dimension 26 (`ClC(11, 1)` = `Cl11_1`, `ClC(13, 1)`, `ClC(25, 1)`):
+#   - `ClC(p, q, r)` exact Q[i] Clifford algebra constructor
+#   - `Cl11_1` = `ClC(11, 1, 0)` (Hamilton & McMaken's 12D spacetime+internal algebra)
+#   - `im` = exact imaginary unit `i` (`im * im == -1`)
+#   - `comm(A, B)` = `[A, B] = A*B - B*A` (Lie bracket)
+#   - `anticomm(A, B)` = `{A, B} = A*B + B*A` (CAR anticommutator)
+#   - `conj(M)` = Hermitian / complex-conjugate reverse `M^‡`
+#   - `isZero(M)` = exact zero check
+#   - `wittPair(eA, eB)` = Witt raising/lowering pair `{.plus, .minus, .H, .v0}`
+#   - `eigenval(Op, state)` = exact eigenvalue `λ ∈ Q[i]` of `Op * state == λ * state`
+#   - `spinorBasis(pairs)` = all `2^m` minimal-left-ideal spinor eigenstates
+#   - `brauerWeylOuter(psi, phi)` = `psi * conj(phi)`
+
+%^package wombat.spec.lie
+
+`LieAlgebra = < :
+  $base = `L : Type;
+  `bracket : L * L =>> L;
+  `antisym% : ∀%{ L`x * L`y =>> Prop : bracket(x, y) =% bracket(x, y) };
+>;
+
+`ClC = $builtin.ClC;
+`Cl11_1 = $builtin.Cl11_1;
+`im = $builtin.im;
+`comm = $builtin.comm;
+`anticomm = $builtin.anticomm;
+`conj = $builtin.conj;
+`isZero = $builtin.isZero;
+`wittPair = $builtin.wittPair;
+`eigenval = $builtin.eigenval;
+`spinorBasis = $builtin.spinorBasis;
+`brauerWeylOuter = $builtin.brauerWeylOuter;
+
+%^export all

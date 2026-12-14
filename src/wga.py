@@ -12,11 +12,90 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 import math
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
 _EPS = 1e-13
+
+
+@dataclass(frozen=True)
+class CFrac:
+    """Exact Gaussian rational `re + im * i` in Q[i] for drift-free Clifford/Lie/spinor algebra."""
+    re: Fraction
+    im: Fraction = Fraction(0)
+
+    def __add__(self, other: CFrac) -> CFrac:
+        return CFrac(self.re + other.re, self.im + other.im)
+
+    def __sub__(self, other: CFrac) -> CFrac:
+        return CFrac(self.re - other.re, self.im - other.im)
+
+    def __neg__(self) -> CFrac:
+        return CFrac(-self.re, -self.im)
+
+    def __mul__(self, other: CFrac) -> CFrac:
+        return CFrac(self.re * other.re - self.im * other.im, self.re * other.im + self.im * other.re)
+
+    def __truediv__(self, other: CFrac) -> CFrac:
+        denom = other.re * other.re + other.im * other.im
+        if denom == 0:
+            raise ZeroDivisionError("division by zero in Q[i]")
+        return CFrac(
+            (self.re * other.re + self.im * other.im) / denom,
+            (self.im * other.re - self.re * other.im) / denom,
+        )
+
+    def conj(self) -> CFrac:
+        return CFrac(self.re, -self.im)
+
+    def norm_sq(self) -> Fraction:
+        return self.re * self.re + self.im * self.im
+
+    def is_zero(self) -> bool:
+        return self.re == 0 and self.im == 0
+
+    def display(self) -> str:
+        def _f(x: Fraction) -> str:
+            return str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
+        if self.im == 0:
+            return _f(self.re)
+        if self.re == 0:
+            if self.im == 1:
+                return "i"
+            if self.im == -1:
+                return "-i"
+            return f"{_f(self.im)}i"
+        sign = "+" if self.im > 0 else "-"
+        ai = abs(self.im)
+        im_s = "i" if ai == 1 else f"{_f(ai)}i"
+        return f"({_f(self.re)} {sign} {im_s})"
+
+    def to_latex(self) -> str:
+        def _f(x: Fraction) -> str:
+            if x.denominator == 1:
+                return str(x.numerator)
+            if x < 0:
+                return f"-\\tfrac{{{-x.numerator}}}{{{x.denominator}}}"
+            return f"\\tfrac{{{x.numerator}}}{{{x.denominator}}}"
+        if self.im == 0:
+            return _f(self.re)
+        if self.re == 0:
+            if self.im == 1:
+                return "i"
+            if self.im == -1:
+                return "-i"
+            return f"{_f(self.im)} i"
+        sign = "+" if self.im > 0 else "-"
+        ai = abs(self.im)
+        im_s = "i" if ai == 1 else f"{_f(ai)} i"
+        return f"({_f(self.re)} {sign} {im_s})"
+
+
+CFRAC_ZERO = CFrac(Fraction(0), Fraction(0))
+CFRAC_ONE = CFrac(Fraction(1), Fraction(0))
+CFRAC_I = CFrac(Fraction(0), Fraction(1))
 
 
 @dataclass(frozen=True)
@@ -52,17 +131,24 @@ class CliffordSig:
         return (1 << self.dim) - 1
 
     def bit_label(self, bit: int) -> str:
-        if self.r == 1:
-            return str(bit)  # bit 0 -> '0', bit 1 -> '1', ...
-        if self.r > 1:
+        if self.r >= 1:
             return str(bit)
-        return str(bit + 1)  # 1-based: bit 0 -> '1', bit 1 -> '2', ...
+        return str(bit + 1)  # 1-based: bit 0 -> '1', ..., bit 11 -> '12'
 
     def blade_name(self, mask: int) -> str:
         if mask == 0:
             return "1"
         parts = [self.bit_label(i) for i in range(self.dim) if (mask >> i) & 1]
+        if self.dim >= 10:
+            return "e_{" + ",".join(parts) + "}"
         return "e" + "".join(parts)
+
+    def blade_latex(self, mask: int) -> str:
+        if mask == 0:
+            return "1"
+        parts = [self.bit_label(i) for i in range(self.dim) if (mask >> i) & 1]
+        sep = "," if self.dim >= 10 else ""
+        return "e_{" + sep.join(parts) + "}"
 
     def display(self) -> str:
         if self.name:
@@ -77,6 +163,7 @@ STA = CliffordSig(1, 3, 0, "STA")
 PGA2 = CliffordSig(2, 0, 1, "PGA2")
 PGA3 = CliffordSig(3, 0, 1, "PGA3")
 CGA3 = CliffordSig(4, 1, 0, "CGA3")
+CL11_1 = CliffordSig(11, 1, 0, "Cl(11,1)")
 
 
 def _clean_terms(terms: Dict[int, float]) -> Tuple[Tuple[int, float], ...]:
@@ -492,4 +579,298 @@ def ga_display(sig: CliffordSig, terms: Tuple[Tuple[int, float], ...]) -> str:
             parts.append(f"-{b}")
         else:
             parts.append(f"{c:.6g}*{b}")
+    return " + ".join(parts).replace("+ -", "- ")
+
+
+# ---------------------------------------------------------------------------
+# Exact Complexified Clifford Algebra C ⊗ Cl(p, q, r) over Q[i] (up to dim 26)
+# ---------------------------------------------------------------------------
+
+ExactTerms = Tuple[Tuple[int, CFrac], ...]
+
+
+def _clean_exact(terms: Dict[int, CFrac]) -> ExactTerms:
+    return tuple((m, c) for m, c in sorted(terms.items()) if not c.is_zero())
+
+
+def ega_add_sub(ops: Sequence[str], mvs: Sequence[ExactTerms]) -> ExactTerms:
+    acc: Dict[int, CFrac] = {}
+    for m, c in mvs[0]:
+        acc[m] = acc.get(m, CFRAC_ZERO) + c
+    for op_s, terms in zip(ops, mvs[1:]):
+        for m, c in terms:
+            prev = acc.get(m, CFRAC_ZERO)
+            acc[m] = (prev + c) if op_s == "+" else (prev - c)
+    return _clean_exact(acc)
+
+
+def ega_scale(terms: ExactTerms, s: CFrac) -> ExactTerms:
+    if s.is_zero():
+        return ()
+    return _clean_exact({m: c * s for m, c in terms})
+
+
+def ega_gp(sig: CliffordSig, a: ExactTerms, b: ExactTerms) -> ExactTerms:
+    acc: Dict[int, CFrac] = {}
+    for ma, ca in a:
+        for mb, cb in b:
+            s = blade_gp_sign(sig, ma, mb)
+            if s != 0:
+                prod = ca * cb if s == 1 else -(ca * cb)
+                mc = ma ^ mb
+                acc[mc] = acc.get(mc, CFRAC_ZERO) + prod
+    return _clean_exact(acc)
+
+
+def ega_wedge(sig: CliffordSig, a: ExactTerms, b: ExactTerms) -> ExactTerms:
+    acc: Dict[int, CFrac] = {}
+    dim = sig.dim
+    for ma, ca in a:
+        for mb, cb in b:
+            if (ma & mb) == 0:
+                s = _reorder_sign(ma, mb, dim)
+                prod = ca * cb if s == 1 else -(ca * cb)
+                mc = ma | mb
+                acc[mc] = acc.get(mc, CFRAC_ZERO) + prod
+    return _clean_exact(acc)
+
+
+def ega_lcontract(sig: CliffordSig, a: ExactTerms, b: ExactTerms) -> ExactTerms:
+    acc: Dict[int, CFrac] = {}
+    for ma, ca in a:
+        ga = ma.bit_count()
+        for mb, cb in b:
+            gb = mb.bit_count()
+            if ga <= gb and (ma & mb) == ma:
+                s = blade_gp_sign(sig, ma, mb)
+                if s != 0:
+                    prod = ca * cb if s == 1 else -(ca * cb)
+                    mc = ma ^ mb
+                    acc[mc] = acc.get(mc, CFRAC_ZERO) + prod
+    return _clean_exact(acc)
+
+
+def ega_rcontract(sig: CliffordSig, a: ExactTerms, b: ExactTerms) -> ExactTerms:
+    acc: Dict[int, CFrac] = {}
+    for ma, ca in a:
+        ga = ma.bit_count()
+        for mb, cb in b:
+            gb = mb.bit_count()
+            if gb <= ga and (ma & mb) == mb:
+                s = blade_gp_sign(sig, ma, mb)
+                if s != 0:
+                    prod = ca * cb if s == 1 else -(ca * cb)
+                    mc = ma ^ mb
+                    acc[mc] = acc.get(mc, CFRAC_ZERO) + prod
+    return _clean_exact(acc)
+
+
+def ega_inner(sig: CliffordSig, a: ExactTerms, b: ExactTerms) -> ExactTerms:
+    acc: Dict[int, CFrac] = {}
+    for ma, ca in a:
+        ga = ma.bit_count()
+        for mb, cb in b:
+            gb = mb.bit_count()
+            mc = ma ^ mb
+            if mc.bit_count() == abs(ga - gb):
+                s = blade_gp_sign(sig, ma, mb)
+                if s != 0:
+                    prod = ca * cb if s == 1 else -(ca * cb)
+                    acc[mc] = acc.get(mc, CFRAC_ZERO) + prod
+    return _clean_exact(acc)
+
+
+def ega_reverse(terms: ExactTerms) -> ExactTerms:
+    out: List[Tuple[int, CFrac]] = []
+    for m, c in terms:
+        k = m.bit_count()
+        out.append((m, -c if ((k * (k - 1) // 2) & 1) else c))
+    return tuple(out)
+
+
+def ega_conj(sig: CliffordSig, terms: ExactTerms) -> ExactTerms:
+    """Canonical Hermitian adjoint `M^†` in `C ⊗ Cl(p, q, r)`:
+    reverses blades, conjugates `Q[i]` scalars, and flips each timelike (`e^2 = -1`)
+    factor (`e_k^† = ε_k e_k`) so `(γ+)^† = γ-`, `H^† = H`, and `v0^† = v0` in all signatures!
+    """
+    out: List[Tuple[int, CFrac]] = []
+    p = sig.p
+    q_end = sig.p + sig.q
+    for m, c in terms:
+        k = m.bit_count()
+        neg_parity = (k * (k - 1) // 2) & 1
+        # Count timelike basis factors (indices in [p, p+q))
+        t_bits = 0
+        mm = m >> p
+        for _ in range(q_end - p):
+            t_bits += mm & 1
+            mm >>= 1
+        cc = c.conj()
+        if (neg_parity ^ (t_bits & 1)) != 0:
+            cc = -cc
+        out.append((m, cc))
+    return tuple(out)
+
+
+def ega_involute(terms: ExactTerms) -> ExactTerms:
+    return tuple((m, -c if (m.bit_count() & 1) else c) for m, c in terms)
+
+
+def ega_grade(terms: ExactTerms, k: int) -> ExactTerms:
+    return tuple((m, c) for m, c in terms if m.bit_count() == k)
+
+
+def ega_scalar(terms: ExactTerms) -> CFrac:
+    for m, c in terms:
+        if m == 0:
+            return c
+    return CFRAC_ZERO
+
+
+def ega_comm(sig: CliffordSig, a: ExactTerms, b: ExactTerms) -> ExactTerms:
+    """Associative Lie commutator `[A, B] = A*B - B*A`."""
+    ab = ega_gp(sig, a, b)
+    ba = ega_gp(sig, b, a)
+    return ega_add_sub(["-"], [ab, ba])
+
+
+def ega_anticomm(sig: CliffordSig, a: ExactTerms, b: ExactTerms) -> ExactTerms:
+    """Associative anticommutator `{A, B} = A*B + B*A` (CAR: `{γ+, γ-} = 1`)."""
+    ab = ega_gp(sig, a, b)
+    ba = ega_gp(sig, b, a)
+    return ega_add_sub(["+"], [ab, ba])
+
+
+def ega_pow(sig: CliffordSig, terms: ExactTerms, k: int) -> Optional[ExactTerms]:
+    one: ExactTerms = ((0, CFRAC_ONE),)
+    if k == 0:
+        return one
+    base = terms
+    exp_k = k
+    if k < 0:
+        inv_m = ega_inv(sig, terms)
+        if inv_m is None:
+            return None
+        base = inv_m
+        exp_k = -k
+    acc = one
+    cur = base
+    while exp_k > 0:
+        if exp_k & 1:
+            acc = ega_gp(sig, acc, cur)
+        exp_k >>= 1
+        if exp_k > 0:
+            cur = ega_gp(sig, cur, cur)
+    return acc
+
+
+def ega_inv(sig: CliffordSig, terms: ExactTerms) -> Optional[ExactTerms]:
+    """Exact versor/blade inverse `M† / (M M†)` over Q[i]."""
+    if not terms:
+        return None
+    rev = ega_reverse(terms)
+    prod = ega_gp(sig, terms, rev)
+    if len(prod) == 1 and prod[0][0] == 0 and not prod[0][1].is_zero():
+        return ega_scale(rev, CFRAC_ONE / prod[0][1])
+    return None
+
+
+def ega_eigenval(sig: CliffordSig, op: ExactTerms, state: ExactTerms) -> Optional[CFrac]:
+    """Check `op * state == λ * state` and return exact `λ ∈ Q[i]`, or `None` if not an eigenstate."""
+    if not state:
+        return None
+    lhs = ega_gp(sig, op, state)
+    if not lhs:
+        return CFRAC_ZERO
+    # Find ratio from first nonzero component of `state`
+    m0, c0 = state[0]
+    lhs_d = dict(lhs)
+    if m0 not in lhs_d:
+        return None
+    lam = lhs_d[m0] / c0
+    scaled = ega_scale(state, lam)
+    return lam if scaled == lhs else None
+
+
+def ega_witt_pair(
+    sig: CliffordSig,
+    ea: ExactTerms,
+    eb: ExactTerms,
+) -> Optional[Tuple[ExactTerms, ExactTerms, ExactTerms, ExactTerms]]:
+    """Given two orthogonal unit basis vectors `(eA, eB)`:
+    returns `(gamma_plus, gamma_minus, cartan_H, idempotent_v0)` satisfying:
+      - `gamma_plus^2 = gamma_minus^2 = 0`
+      - `{gamma_plus, gamma_minus} = gamma_plus*gamma_minus + gamma_minus*gamma_plus = 1`
+      - `v0 = gamma_minus * gamma_plus` satisfies `v0^2 = v0`
+      - `H * v0 = -1/2 * v0` and `H * (gamma_plus * v0) = +1/2 * (gamma_plus * v0)`.
+    """
+    if ega_anticomm(sig, ea, eb):
+        return None
+    a2 = ega_gp(sig, ea, ea)
+    b2 = ega_gp(sig, eb, eb)
+    if not (len(a2) == 1 and a2[0][0] == 0 and len(b2) == 1 and b2[0][0] == 0):
+        return None
+    sa, sb = a2[0][1], b2[0][1]
+    half = CFrac(Fraction(1, 2))
+    # Euclidean pair (+1, +1)
+    if sa == CFRAC_ONE and sb == CFRAC_ONE:
+        i_eb = ega_scale(eb, CFRAC_I)
+        gp_op = ega_scale(ega_add_sub(["+"], [ea, i_eb]), half)
+        gm_op = ega_scale(ega_add_sub(["-"], [ea, i_eb]), half)
+        eab = ega_gp(sig, ea, eb)
+        h_op = ega_scale(eab, CFrac(Fraction(0), Fraction(-1, 2)))  # -i/2 eA eB
+        v0 = ega_gp(sig, gm_op, gp_op)
+        return gp_op, gm_op, h_op, v0
+    # Lorentz pair (+1, -1) or (-1, +1)
+    if (sa == CFRAC_ONE and sb == -CFRAC_ONE) or (sa == -CFRAC_ONE and sb == CFRAC_ONE):
+        pos_v, neg_v = (ea, eb) if sa == CFRAC_ONE else (eb, ea)
+        gp_op = ega_scale(ega_add_sub(["+"], [pos_v, neg_v]), half)
+        gm_op = ega_scale(ega_add_sub(["-"], [pos_v, neg_v]), half)
+        epn = ega_gp(sig, pos_v, neg_v)
+        h_op = ega_scale(epn, CFrac(Fraction(-1, 2)))  # -1/2 e_+ e_-
+        v0 = ega_gp(sig, gm_op, gp_op)
+        return gp_op, gm_op, h_op, v0
+    # Negative Euclidean pair (-1, -1)
+    if sa == -CFRAC_ONE and sb == -CFRAC_ONE:
+        i_eb = ega_scale(eb, CFRAC_I)
+        gp_op = ega_scale(ega_add_sub(["+"], [ea, i_eb]), CFrac(Fraction(0), Fraction(1, 2)))
+        gm_op = ega_scale(ega_add_sub(["-"], [ea, i_eb]), CFrac(Fraction(0), Fraction(1, 2)))
+        eab = ega_gp(sig, ea, eb)
+        h_op = ega_scale(eab, CFrac(Fraction(0), Fraction(1, 2)))
+        v0 = ega_gp(sig, gm_op, gp_op)
+        return gp_op, gm_op, h_op, v0
+    return None
+
+
+def ega_display(sig: CliffordSig, terms: ExactTerms) -> str:
+    if not terms:
+        return f"0({sig.display()})"
+    parts: List[str] = []
+    for m, c in terms:
+        b = sig.blade_name(m)
+        if m == 0:
+            parts.append(c.display())
+        elif c == CFRAC_ONE:
+            parts.append(b)
+        elif c == -CFRAC_ONE:
+            parts.append(f"-{b}")
+        else:
+            parts.append(f"{c.display()}*{b}")
+    return " + ".join(parts).replace("+ -", "- ")
+
+
+def ega_to_latex(sig: CliffordSig, terms: ExactTerms) -> str:
+    if not terms:
+        return "0"
+    parts: List[str] = []
+    for m, c in terms:
+        b = sig.blade_latex(m)
+        if m == 0:
+            parts.append(c.to_latex())
+        elif c == CFRAC_ONE:
+            parts.append(b)
+        elif c == -CFRAC_ONE:
+            parts.append(f"-{b}")
+        else:
+            parts.append(f"{c.to_latex()} {b}")
     return " + ".join(parts).replace("+ -", "- ")

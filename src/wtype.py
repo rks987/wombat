@@ -364,11 +364,13 @@ class TensorValueType(WType):
 
 @dataclass(frozen=True)
 class CliffordAlgType(WType):
-    """First-class Clifford Algebra descriptor `Cl(p, q, r)` (e.g. `VGA3`, `PGA3`, `STA`, `CGA3`)."""
+    """First-class Clifford Algebra descriptor `Cl(p, q, r)` or exact `ClC(p, q, r)` over Q[i]."""
     sig: Any  # wga.CliffordSig
+    exact: bool = False
 
     def display(self) -> str:
-        return self.sig.display()
+        prefix = "C⊗" if self.exact else ""
+        return f"{prefix}{self.sig.display()}"
 
 
 @dataclass(frozen=True)
@@ -383,6 +385,29 @@ class MultivectorValueType(WType):
     def display(self) -> str:
         import wga as GA
         return GA.ga_display(self.sig, self.terms)
+
+
+@dataclass(frozen=True)
+class ExactComplexValueType(WType):
+    """Exact Gaussian rational `a + b*i ∈ Q[i]` for drift-free Clifford/Lie/spinor algebra."""
+    val: Any  # wga.CFrac
+
+    def display(self) -> str:
+        return self.val.display()
+
+
+@dataclass(frozen=True)
+class ExactMultivectorValueType(WType):
+    """Exact complexified sparse multivector over Q[i] in `C ⊗ Cl(p, q, r)` (up to dim 26)."""
+    sig: Any  # wga.CliffordSig
+    terms: Tuple[Tuple[int, Any], ...]  # canonically sorted (blade_mask, CFrac) pairs
+
+    def grades(self) -> FrozenSet[int]:
+        return frozenset(m.bit_count() for m, _ in self.terms)
+
+    def display(self) -> str:
+        import wga as GA
+        return GA.ega_display(self.sig, self.terms)
 
 
 # SI base dimension names: (L, M, T, I, Theta, N, J) -> (m, kg, s, A, K, mol, cd)
@@ -972,6 +997,14 @@ def is_subtype(a: WType, b: WType) -> bool:
         if isinstance(b, CliffordAlgType):
             return a.sig == b.sig
         return a == b
+    if isinstance(a, ExactMultivectorValueType):
+        if b is MULTIVECTOR or b is TYPE:
+            return True
+        if isinstance(b, CliffordAlgType):
+            return a.sig == b.sig
+        return a == b
+    if isinstance(a, ExactComplexValueType):
+        return b is TYPE or a == b
     if isinstance(a, CliffordAlgType):
         return b is TYPE or a == b
     if isinstance(a, PointValueType):
@@ -1142,7 +1175,7 @@ def meet(a: WType, b: WType) -> WType:
         new_base = meet(a.base, b)
         if new_base is EMPTY:
             return EMPTY
-        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, MultivectorValueType, PointValueType, AffineScalarValueType, QuantityValueType, IntervalValueType, DistValueType, StructureValueType)):
+        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, PointValueType, AffineScalarValueType, QuantityValueType, IntervalValueType, DistValueType, StructureValueType)):
             # Preserve SubsetType wrapper if predicate hasn't been checked yet;
             # the propagator engine evaluates predicates against singletons!
             return IntersectionType(frozenset({new_base, a}))
@@ -1458,7 +1491,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, CliffordAlgType, PointValueType, AffineScalarValueType, QuantityValueType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, PointValueType, AffineScalarValueType, QuantityValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True
