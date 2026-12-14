@@ -97,6 +97,17 @@
 `sum = $builtin.listSum;
 `allTrue = $builtin.listAllTrue;
 `range = $builtin.listRange;
+`concat = $builtin.listConcat;
+
+# --- Exact Symbolic Bosonic String Oscillators, Virasoro & Root Lattices ---
+`BosonicString = $builtin.BosonicString;
+`Virasoro = $builtin.Virasoro;
+`applyVac = $builtin.applyVac;
+`applyHW = $builtin.applyHW;
+`vev = $builtin.vev;
+`gradeBladesSub = $builtin.gradeBladesSub;
+`aCartan = $builtin.aCartan;
+`aRoots = $builtin.aRoots;
 
 # Default 3D Euclidean basis vectors (VGA3) for immediate ergonomics
 `e1 = VGA3.e1;

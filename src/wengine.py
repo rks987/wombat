@@ -875,7 +875,7 @@ class FieldAccessProp(Propagator):
             return
 
         # 3. TypeValueType holding a StructureType or PrimType (type property lookup like `Bool.true`, `String.fromConstant`)
-        if isinstance(t, T.TypeValueType) and not isinstance(t.target, T.CliffordAlgType):
+        if isinstance(t, T.TypeValueType) and not isinstance(t.target, (T.CliffordAlgType, T.OscAlgType, T.VirAlgType)):
             prop_val = eng.lookup_type_property(t.target, self.atom_name)
             if prop_val is not None:
                 eng.narrow(self.out, prop_val, self.scope, f"tprop:{self.atom_name}")
@@ -1474,6 +1474,138 @@ class FieldAccessProp(Propagator):
                     self.scope,
                     "list.at",
                 )
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        # 16. BosonicString oscillator algebra (`OscAlgType`) & `OscValueType`
+        osc_alg = (
+            t
+            if isinstance(t, T.OscAlgType)
+            else (t.target if isinstance(t, T.TypeValueType) and isinstance(t.target, T.OscAlgType) else None)
+        )
+        if osc_alg is not None:
+            import wsym as S
+            sig_o = osc_alg.sig
+            fn = self.field_name
+            if fn == "dim":
+                eng.narrow(self.out, T.make_number_singleton(sig_o.dim, T.NAT), self.scope, "osc.dim")
+                self.done = True
+                return
+            if fn == "one":
+                eng.narrow(self.out, T.OscValueType(sig_o, S.osc_scalar(S.CFRAC_ONE)), self.scope, "osc.one")
+                self.done = True
+                return
+            if fn in ("alpha", "L"):
+                helper_n = fn
+
+                def _wire_osc_helper(e2: Engine, sc2: Scope, ac2: Cell, rc2: Cell, rev: bool) -> None:
+                    class _OscHProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            av = e3.read(ac2, self.scope)
+                            if av is T.ANY:
+                                return
+                            def _ex_i(x: T.WType) -> Optional[int]:
+                                if isinstance(x, T.ConstantType):
+                                    p = T.parse_constant(T.INT, x.raw)
+                                    return p.value if isinstance(p, T.SingletonType) and isinstance(p.value, int) else None
+                                if isinstance(x, T.SingletonType) and isinstance(x.value, int) and x.base in (T.NAT, T.INT):
+                                    return x.value
+                                return None
+                            if isinstance(av, T.TupleType) and len(av.members) == 2:
+                                i1, i2 = _ex_i(av.members[0]), _ex_i(av.members[1])
+                                if i1 is None or i2 is None:
+                                    return
+                                if helper_n == "alpha":
+                                    if not (1 <= i1 <= sig_o.dim):
+                                        e3.fail_scope(self.scope, f"oscillator index mu={i1} out of range 1..{sig_o.dim}")
+                                    else:
+                                        e3.narrow(rc2, T.OscValueType(sig_o, S.osc_alpha(i1, i2)), self.scope, "osc.alpha")
+                                else:
+                                    e3.narrow(rc2, T.OscValueType(sig_o, S.osc_virasoro(sig_o, i1, i2)), self.scope, "osc.L")
+                                self.done = True
+                    e2.spawn(_OscHProp(e2.next_prop_id(), sc2, f"osc.{helper_n}"), [ac2, rc2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.ANY, "=>"), BuiltinProcImpl(f"osc.{helper_n}", _wire_osc_helper), f"osc.{helper_n}"),
+                    self.scope,
+                    f"osc.{helper_n}",
+                )
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        if isinstance(t, T.OscValueType):
+            import wsym as S
+            fn = self.field_name
+            if fn == "isZero":
+                eng.narrow(self.out, T.SingletonType(T.BOOL, len(t.terms) == 0), self.scope, "oscv.isZero")
+                self.done = True
+                return
+            if fn == "vev":
+                cf = S.osc_vev(t.terms)
+                out_w = T.make_number_singleton(cf.re) if cf.im == 0 else T.ExactComplexValueType(cf)
+                eng.narrow(self.out, out_w, self.scope, "oscv.vev")
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        # 17. Virasoro algebra (`VirAlgType`) & `VirValueType`
+        vir_alg = (
+            t
+            if isinstance(t, T.VirAlgType)
+            else (t.target if isinstance(t, T.TypeValueType) and isinstance(t.target, T.VirAlgType) else None)
+        )
+        if vir_alg is not None:
+            import wsym as S
+            c_ch = vir_alg.c_charge
+            fn = self.field_name
+            if fn == "c":
+                out_c = T.make_number_singleton(c_ch.re) if c_ch.im == 0 else T.ExactComplexValueType(c_ch)
+                eng.narrow(self.out, out_c, self.scope, "vir.c")
+                self.done = True
+                return
+            if fn == "one":
+                eng.narrow(self.out, T.VirValueType(c_ch, S.vir_scalar(S.CFRAC_ONE)), self.scope, "vir.one")
+                self.done = True
+                return
+            if fn == "L":
+                def _wire_vir_L(e2: Engine, sc2: Scope, ac2: Cell, rc2: Cell, rev: bool) -> None:
+                    class _VirLProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            av = e3.read(ac2, self.scope)
+                            if av is T.ANY:
+                                return
+                            m_val: Optional[int] = None
+                            if isinstance(av, T.ConstantType):
+                                p = T.parse_constant(T.INT, av.raw)
+                                if isinstance(p, T.SingletonType) and isinstance(p.value, int):
+                                    m_val = p.value
+                            elif isinstance(av, T.SingletonType) and isinstance(av.value, int) and av.base in (T.NAT, T.INT):
+                                m_val = av.value
+                            if m_val is not None:
+                                e3.narrow(rc2, T.VirValueType(c_ch, S.vir_gen(m_val)), self.scope, "vir.L")
+                                self.done = True
+                    e2.spawn(_VirLProp(e2.next_prop_id(), sc2, "vir.L"), [ac2, rc2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.INT, T.ANY, "=>"), BuiltinProcImpl("vir.L", _wire_vir_L), "vir.L"),
+                    self.scope,
+                    "vir.L",
+                )
+                self.done = True
+                return
+            eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")
+            return
+
+        if isinstance(t, T.VirValueType):
+            if self.field_name == "isZero":
+                eng.narrow(self.out, T.SingletonType(T.BOOL, len(t.terms) == 0), self.scope, "virv.isZero")
                 self.done = True
                 return
             eng.fail_scope(self.scope, f"no field '{self.atom_name}' on {t.display()}")

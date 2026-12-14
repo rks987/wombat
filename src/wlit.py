@@ -106,6 +106,12 @@ def wtype_to_latex(w: T.WType, *, in_table: bool = False) -> str:
         return w.val.to_latex()
     if isinstance(w, T.ExactMultivectorValueType):
         return GA.ega_to_latex(w.sig, w.terms)
+    if isinstance(w, T.OscValueType):
+        import wsym as SYM
+        return SYM.osc_to_latex(w.terms)
+    if isinstance(w, T.VirValueType):
+        import wsym as SYM
+        return SYM.vir_to_latex(w.terms)
     if isinstance(w, T.MultivectorValueType):
         return _mv_float_to_latex(w.sig, w.terms)
     if isinstance(w, T.TensorValueType):
@@ -449,7 +455,7 @@ def _fix_pandoc_typst_math(typ: str) -> str:
             out.append("$")
             i += 1
             continue
-        if in_math and typ[i] == "\\" and i + 1 < n and typ[i + 1] in ("(", ")", "[", "]", ","):
+        if in_math and typ[i] == "\\" and i + 1 < n and typ[i + 1] in ("(", ")", "[", "]", ",", "|"):
             out.append(typ[i + 1])
             i += 2
             continue
@@ -460,6 +466,14 @@ def _fix_pandoc_typst_math(typ: str) -> str:
         if in_math and typ.startswith("plus.circle", i):
             out.append("plus.o")
             i += len("plus.circle")
+            continue
+        if in_math and typ.startswith("angle.l", i):
+            out.append("chevron.l")
+            i += len("angle.l")
+            continue
+        if in_math and typ.startswith("angle.r", i):
+            out.append("chevron.r")
+            i += len("angle.r")
             continue
         out.append(typ[i])
         i += 1

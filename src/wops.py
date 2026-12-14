@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import os
 import tempfile
@@ -27,6 +28,7 @@ import wast as A
 import wtype as T
 import wengine as E
 import wga as GA
+import wsym as SYM
 
 
 # ---------------------------------------------------------------------------
@@ -988,6 +990,31 @@ def _cfrac_to_wtype(cf: GA.CFrac) -> T.WType:
 
 def _resolve_comparable_pair(lt: T.WType, rt: T.WType) -> Optional[Tuple[Any, Any]]:
     """Try to resolve two types to concrete Python values for comparison (resolving ConstantTypes)."""
+    # Exact BosonicString oscillators & Virasoro operators (lift exact scalars / Q[i] to empty monomial!)
+    if isinstance(lt, T.OscValueType) or isinstance(rt, T.OscValueType):
+        if isinstance(lt, T.OscValueType) and isinstance(rt, T.OscValueType):
+            return (lt.sig, lt.terms), (rt.sig, rt.terms)
+        if isinstance(lt, T.OscValueType):
+            cf = _extract_cfrac(rt)
+            if cf is not None:
+                return (lt.sig, lt.terms), (lt.sig, SYM.osc_scalar(cf))
+        elif isinstance(rt, T.OscValueType):
+            cf = _extract_cfrac(lt)
+            if cf is not None:
+                return (rt.sig, SYM.osc_scalar(cf)), (rt.sig, rt.terms)
+        return None
+    if isinstance(lt, T.VirValueType) or isinstance(rt, T.VirValueType):
+        if isinstance(lt, T.VirValueType) and isinstance(rt, T.VirValueType):
+            return (lt.c_charge, lt.terms), (rt.c_charge, rt.terms)
+        if isinstance(lt, T.VirValueType):
+            cf = _extract_cfrac(rt)
+            if cf is not None:
+                return (lt.c_charge, lt.terms), (lt.c_charge, SYM.vir_scalar(cf))
+        elif isinstance(rt, T.VirValueType):
+            cf = _extract_cfrac(lt)
+            if cf is not None:
+                return (rt.c_charge, SYM.vir_scalar(cf)), (rt.c_charge, rt.terms)
+        return None
     # Exact complexified Clifford multivectors (lift exact scalars / Q[i] to grade-0!)
     if isinstance(lt, T.ExactMultivectorValueType) or isinstance(rt, T.ExactMultivectorValueType):
         if isinstance(lt, T.ExactMultivectorValueType) and isinstance(rt, T.ExactMultivectorValueType):
@@ -1751,6 +1778,49 @@ def _wire_sciw_add_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                     e.narrow(res_c, res_t, self.scope, "sciw-tensor+-")
                 self.done = True
                 return
+            # 4c00. Exact BosonicString oscillators & Virasoro operators (`+` / `-`)
+            if any(isinstance(m, T.OscValueType) for m in deref_items):
+                oscs = [m for m in deref_items if isinstance(m, T.OscValueType)]
+                sig_o = oscs[0].sig
+                if any(m.sig != sig_o for m in oscs[1:]):
+                    e.fail_scope(self.scope, "Cannot add/subtract oscillators from different BosonicString signatures")
+                    self.done = True
+                    return
+                lifted_o: List[SYM.OscTerms] = []
+                for m in deref_items:
+                    if isinstance(m, T.OscValueType):
+                        lifted_o.append(m.terms)
+                    else:
+                        cf = _extract_cfrac(m)
+                        if cf is None:
+                            e.fail_scope(self.scope, f"cannot add/subtract oscillator with {m.display()}")
+                            self.done = True
+                            return
+                        lifted_o.append(SYM.osc_scalar(cf))
+                e.narrow(res_c, T.OscValueType(sig_o, SYM.osc_add_sub(op_strs, lifted_o)), self.scope, "sciw-osc+-")
+                self.done = True
+                return
+            if any(isinstance(m, T.VirValueType) for m in deref_items):
+                virs = [m for m in deref_items if isinstance(m, T.VirValueType)]
+                c_ch = virs[0].c_charge
+                if any(m.c_charge != c_ch for m in virs[1:]):
+                    e.fail_scope(self.scope, "Cannot add/subtract Virasoro operators with different central charges")
+                    self.done = True
+                    return
+                lifted_v: List[SYM.VirTerms] = []
+                for m in deref_items:
+                    if isinstance(m, T.VirValueType):
+                        lifted_v.append(m.terms)
+                    else:
+                        cf = _extract_cfrac(m)
+                        if cf is None:
+                            e.fail_scope(self.scope, f"cannot add/subtract Virasoro operator with {m.display()}")
+                            self.done = True
+                            return
+                        lifted_v.append(SYM.vir_scalar(cf))
+                e.narrow(res_c, T.VirValueType(c_ch, SYM.vir_add_sub(op_strs, lifted_v)), self.scope, "sciw-vir+-")
+                self.done = True
+                return
             # 4c0. Exact Complexified Clifford Algebra C ⊗ Cl(p,q,r) over Q[i]
             if any(isinstance(m, T.ExactMultivectorValueType) for m in deref_items):
                 emvs = [m for m in deref_items if isinstance(m, T.ExactMultivectorValueType)]
@@ -1916,6 +1986,71 @@ def _wire_sciw_mul_div(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Ce
                     e.narrow(res_c, res_t, self.scope, "sciw-tensor*/")
                 self.done = True
                 return
+            # 3c00. Exact BosonicString oscillators & Virasoro operators (`*` & scalar `/`)
+            if any(isinstance(m, T.OscValueType) for m in deref_items):
+                oscs = [m for m in deref_items if isinstance(m, T.OscValueType)]
+                sig_o = oscs[0].sig
+                if any(m.sig != sig_o for m in oscs[1:]):
+                    e.fail_scope(self.scope, "Cannot multiply oscillators from different BosonicString signatures")
+                    self.done = True
+                    return
+                lifted_om: List[SYM.OscTerms] = []
+                for m in deref_items:
+                    if isinstance(m, T.OscValueType):
+                        lifted_om.append(m.terms)
+                    else:
+                        cf = _extract_cfrac(m)
+                        if cf is None:
+                            e.fail_scope(self.scope, f"cannot multiply oscillator with {m.display()}")
+                            self.done = True
+                            return
+                        lifted_om.append(SYM.osc_scalar(cf))
+                acc_o = lifted_om[0]
+                for op_s, rhs_o in zip(op_strs, lifted_om[1:]):
+                    if op_s == "*":
+                        acc_o = SYM.osc_mul(sig_o, acc_o, rhs_o)
+                    else:
+                        if len(rhs_o) == 1 and rhs_o[0][0] == () and not rhs_o[0][1].is_zero():
+                            acc_o = SYM.osc_scale(acc_o, GA.CFRAC_ONE / rhs_o[0][1])
+                        else:
+                            e.fail_scope(self.scope, "Cannot divide oscillator by non-scalar operator")
+                            self.done = True
+                            return
+                e.narrow(res_c, T.OscValueType(sig_o, acc_o), self.scope, "sciw-osc*/")
+                self.done = True
+                return
+            if any(isinstance(m, T.VirValueType) for m in deref_items):
+                virs = [m for m in deref_items if isinstance(m, T.VirValueType)]
+                c_ch = virs[0].c_charge
+                if any(m.c_charge != c_ch for m in virs[1:]):
+                    e.fail_scope(self.scope, "Cannot multiply Virasoro operators with different central charges")
+                    self.done = True
+                    return
+                lifted_vm: List[SYM.VirTerms] = []
+                for m in deref_items:
+                    if isinstance(m, T.VirValueType):
+                        lifted_vm.append(m.terms)
+                    else:
+                        cf = _extract_cfrac(m)
+                        if cf is None:
+                            e.fail_scope(self.scope, f"cannot multiply Virasoro operator with {m.display()}")
+                            self.done = True
+                            return
+                        lifted_vm.append(SYM.vir_scalar(cf))
+                acc_v = lifted_vm[0]
+                for op_s, rhs_v in zip(op_strs, lifted_vm[1:]):
+                    if op_s == "*":
+                        acc_v = SYM.vir_mul(c_ch, acc_v, rhs_v)
+                    else:
+                        if len(rhs_v) == 1 and rhs_v[0][0] == () and not rhs_v[0][1].is_zero():
+                            acc_v = SYM.vir_scale(acc_v, GA.CFRAC_ONE / rhs_v[0][1])
+                        else:
+                            e.fail_scope(self.scope, "Cannot divide Virasoro operator by non-scalar operator")
+                            self.done = True
+                            return
+                e.narrow(res_c, T.VirValueType(c_ch, acc_v), self.scope, "sciw-vir*/")
+                self.done = True
+                return
             # 3c0. Exact Complexified Clifford Algebra C ⊗ Cl(p,q,r) over Q[i]
             if any(isinstance(m, T.ExactMultivectorValueType) for m in deref_items):
                 emvs = [m for m in deref_items if isinstance(m, T.ExactMultivectorValueType)]
@@ -2047,6 +2182,14 @@ def _wire_sciw_neg(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                 e.narrow(res_c, T.TensorValueType(t.shape, t.variance, tuple(-x for x in t.data)), self.scope, "sciw-neg-tensor")
                 self.done = True
                 return
+            if isinstance(t, T.OscValueType):
+                e.narrow(res_c, T.OscValueType(t.sig, SYM.osc_scale(t.terms, -GA.CFRAC_ONE)), self.scope, "sciw-neg-osc")
+                self.done = True
+                return
+            if isinstance(t, T.VirValueType):
+                e.narrow(res_c, T.VirValueType(t.c_charge, SYM.vir_scale(t.terms, -GA.CFRAC_ONE)), self.scope, "sciw-neg-vir")
+                self.done = True
+                return
             if isinstance(t, T.ExactMultivectorValueType):
                 e.narrow(res_c, T.ExactMultivectorValueType(t.sig, GA.ega_scale(t.terms, -GA.CFRAC_ONE)), self.scope, "sciw-neg-ega")
                 self.done = True
@@ -2114,6 +2257,38 @@ def _wire_sciw_pow(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, 
                     else:
                         assert res_p is not None
                         e.narrow(res_c, res_p, self.scope, "sciw-mat-pow")
+                    self.done = True
+                return
+            if isinstance(tl, T.OscValueType):
+                nr = _coerce_numeric(tr)
+                vr = _num_val(nr)
+                if vr is not None and isinstance(vr, int) and vr >= 0:
+                    acc_op = SYM.osc_scalar(GA.CFRAC_ONE)
+                    cur_op = tl.terms
+                    ek = vr
+                    while ek > 0:
+                        if ek & 1:
+                            acc_op = SYM.osc_mul(tl.sig, acc_op, cur_op)
+                        ek >>= 1
+                        if ek > 0:
+                            cur_op = SYM.osc_mul(tl.sig, cur_op, cur_op)
+                    e.narrow(res_c, T.OscValueType(tl.sig, acc_op), self.scope, "sciw-osc-pow")
+                    self.done = True
+                return
+            if isinstance(tl, T.VirValueType):
+                nr = _coerce_numeric(tr)
+                vr = _num_val(nr)
+                if vr is not None and isinstance(vr, int) and vr >= 0:
+                    acc_vp = SYM.vir_scalar(GA.CFRAC_ONE)
+                    cur_vp = tl.terms
+                    ek = vr
+                    while ek > 0:
+                        if ek & 1:
+                            acc_vp = SYM.vir_mul(tl.c_charge, acc_vp, cur_vp)
+                        ek >>= 1
+                        if ek > 0:
+                            cur_vp = SYM.vir_mul(tl.c_charge, cur_vp, cur_vp)
+                    e.narrow(res_c, T.VirValueType(tl.c_charge, acc_vp), self.scope, "sciw-vir-pow")
                     self.done = True
                 return
             if isinstance(tl, T.ExactMultivectorValueType):
@@ -3728,6 +3903,20 @@ def _wire_comm(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev:
             tb = _deref_val(e, self.scope, e.read(rc, self.scope))
             if self.scope.is_failed() or ta is T.ANY or tb is T.ANY:
                 return
+            if isinstance(ta, T.OscValueType) and isinstance(tb, T.OscValueType):
+                if ta.sig != tb.sig:
+                    e.fail_scope(self.scope, "comm oscillator signature mismatch")
+                else:
+                    e.narrow(res_c, T.OscValueType(ta.sig, SYM.osc_comm(ta.sig, ta.terms, tb.terms)), self.scope, "osc-comm")
+                self.done = True
+                return
+            if isinstance(ta, T.VirValueType) and isinstance(tb, T.VirValueType):
+                if ta.c_charge != tb.c_charge:
+                    e.fail_scope(self.scope, "comm Virasoro central charge mismatch")
+                else:
+                    e.narrow(res_c, T.VirValueType(ta.c_charge, SYM.vir_comm(ta.c_charge, ta.terms, tb.terms)), self.scope, "vir-comm")
+                self.done = True
+                return
             if isinstance(ta, T.ExactMultivectorValueType) and isinstance(tb, T.ExactMultivectorValueType):
                 if ta.sig != tb.sig:
                     e.fail_scope(self.scope, f"comm algebra mismatch: {ta.sig.display()} vs {tb.sig.display()}")
@@ -3819,6 +4008,14 @@ def _wire_is_zero(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, r
         def step(self, e: E.Engine) -> None:
             t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
             if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.OscValueType):
+                e.narrow(res_c, T.SingletonType(T.BOOL, len(t.terms) == 0), self.scope, "osc-isZero")
+                self.done = True
+                return
+            if isinstance(t, T.VirValueType):
+                e.narrow(res_c, T.SingletonType(T.BOOL, len(t.terms) == 0), self.scope, "vir-isZero")
+                self.done = True
                 return
             if isinstance(t, T.ExactMultivectorValueType):
                 e.narrow(res_c, T.SingletonType(T.BOOL, len(t.terms) == 0), self.scope, "ega-isZero")
@@ -4177,6 +4374,231 @@ def _wire_all_commute(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cel
                 e.narrow(res_c, T.SingletonType(T.BOOL, ok), self.scope, "allCommute")
                 self.done = True
     eng.spawn(_AllCommProp(eng.next_prop_id(), scope, "allCommute"), [ac, bc, res_c])
+
+
+# ---------------------------------------------------------------------------
+# Exact Symbolic Bosonic String Oscillators, Virasoro Algebra & Lie Root Lattices
+# ---------------------------------------------------------------------------
+
+def _wire_bosonic_string(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`BosonicString(p, q)` -> `TypeValueType(OscAlgType(OscSig(p, q)))`."""
+    pc, qc = _split_pair(eng, scope, arg_c, "bsP", "bsQ")
+
+    class _BSProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tp = _deref_val(e, self.scope, e.read(pc, self.scope))
+            tq = _deref_val(e, self.scope, e.read(qc, self.scope))
+            if self.scope.is_failed() or tp is T.ANY or tq is T.ANY:
+                return
+            p, q = _extract_int_val(tp), _extract_int_val(tq)
+            if p is not None and q is not None:
+                if p < 0 or q < 0 or (p + q) == 0:
+                    e.fail_scope(self.scope, f"Invalid BosonicString signature ({p}, {q})")
+                else:
+                    e.narrow(res_c, T.TypeValueType(T.OscAlgType(SYM.OscSig(p, q))), self.scope, "BosonicString")
+                self.done = True
+    eng.spawn(_BSProp(eng.next_prop_id(), scope, "BosonicString"), [pc, qc, res_c])
+
+
+def _wire_virasoro(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`Virasoro(c)` -> `TypeValueType(VirAlgType(c))`."""
+    class _VirCtorProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tc = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or tc is T.ANY:
+                return
+            cf = _extract_cfrac(tc)
+            if cf is not None:
+                e.narrow(res_c, T.TypeValueType(T.VirAlgType(cf)), self.scope, "Virasoro")
+                self.done = True
+    eng.spawn(_VirCtorProp(eng.next_prop_id(), scope, "Virasoro"), [arg_c, res_c])
+
+
+def _wire_apply_vac(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`applyVac(op, state)` -> normal-ordered action of `op` on Fock state `state |0>`."""
+    oc, sc = _split_pair(eng, scope, arg_c, "avOp", "avSt")
+
+    class _AVProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            to = _deref_val(e, self.scope, e.read(oc, self.scope))
+            ts = _deref_val(e, self.scope, e.read(sc, self.scope))
+            if self.scope.is_failed() or to is T.ANY or ts is T.ANY:
+                return
+            if isinstance(to, T.OscValueType) and isinstance(ts, T.OscValueType):
+                if to.sig != ts.sig:
+                    e.fail_scope(self.scope, "applyVac signature mismatch")
+                else:
+                    e.narrow(res_c, T.OscValueType(to.sig, SYM.osc_apply_vac(to.sig, to.terms, ts.terms)), self.scope, "applyVac")
+                self.done = True
+    eng.spawn(_AVProp(eng.next_prop_id(), scope, "applyVac"), [oc, sc, res_c])
+
+
+def _wire_apply_hw(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`applyHW(op, state, h)` -> exact Virasoro Verma-module action `op * state |h>`."""
+    class _AHWProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not (isinstance(at, T.TupleType) and len(at.members) == 3):
+                return
+            to = _deref_val(e, self.scope, at.members[0])
+            ts = _deref_val(e, self.scope, at.members[1])
+            th = _deref_val(e, self.scope, at.members[2])
+            if self.scope.is_failed() or to is T.ANY or ts is T.ANY or th is T.ANY:
+                return
+            if isinstance(to, T.VirValueType):
+                h_cf = _extract_cfrac(th)
+                if h_cf is None:
+                    return
+                if isinstance(ts, T.VirValueType):
+                    if ts.c_charge != to.c_charge:
+                        e.fail_scope(self.scope, "applyHW central charge mismatch")
+                        self.done = True
+                        return
+                    st_terms = ts.terms
+                else:
+                    s_cf = _extract_cfrac(ts)
+                    if s_cf is None:
+                        return
+                    st_terms = SYM.vir_scalar(s_cf)
+                res_v = SYM.vir_apply_hw(to.c_charge, to.terms, st_terms, h_cf)
+                e.narrow(res_c, T.VirValueType(to.c_charge, res_v), self.scope, "applyHW")
+                self.done = True
+    eng.spawn(_AHWProp(eng.next_prop_id(), scope, "applyHW"), [arg_c, res_c])
+
+
+def _wire_vev(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`vev(op)` -> exact vacuum expectation value `<0| op |0>`."""
+    class _VevProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.OscValueType):
+                e.narrow(res_c, _cfrac_to_wtype(SYM.osc_vev(t.terms)), self.scope, "osc-vev")
+                self.done = True
+                return
+            if isinstance(t, T.VirValueType):
+                v = SYM.vir_apply_hw(t.c_charge, t.terms, SYM.vir_scalar(GA.CFRAC_ONE), GA.CFRAC_ZERO)
+                val = GA.CFRAC_ZERO
+                for m, c in v:
+                    if m == ():
+                        val = c
+                e.narrow(res_c, _cfrac_to_wtype(val), self.scope, "vir-vev")
+                self.done = True
+    eng.spawn(_VevProp(eng.next_prop_id(), scope, "vev"), [arg_c, res_c])
+
+
+def _wire_grade_blades_sub(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`gradeBladesSub(vecsList, k)` -> all `C(n, k)` exact ordered products `v_{i1} * ... * v_{ik}`."""
+    vc, kc = _split_pair(eng, scope, arg_c, "gbVecs", "gbK")
+
+    class _GBProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tv = _deref_val(e, self.scope, e.read(vc, self.scope))
+            tk = _deref_val(e, self.scope, e.read(kc, self.scope))
+            if self.scope.is_failed() or tv is T.ANY or tk is T.ANY:
+                return
+            k = _extract_int_val(tk)
+            if isinstance(tv, T.SingletonType) and isinstance(tv.base, T.ListType) and k is not None:
+                vecs: List[T.ExactMultivectorValueType] = []
+                for el in tv.value:
+                    if not isinstance(el, T.ExactMultivectorValueType):
+                        return
+                    vecs.append(el)
+                if not vecs:
+                    e.fail_scope(self.scope, "gradeBladesSub requires a non-empty vector list")
+                    self.done = True
+                    return
+                sig = vecs[0].sig
+                if any(v.sig != sig for v in vecs[1:]):
+                    e.fail_scope(self.scope, "gradeBladesSub algebra mismatch")
+                    self.done = True
+                    return
+                if k < 0 or k > len(vecs):
+                    e.fail_scope(self.scope, f"grade {k} out of range for {len(vecs)} vectors")
+                    self.done = True
+                    return
+                out_blades: List[T.ExactMultivectorValueType] = []
+                for comb in itertools.combinations(vecs, k):
+                    acc: GA.ExactTerms = ((0, GA.CFRAC_ONE),)
+                    for v in comb:
+                        acc = GA.ega_gp(sig, acc, v.terms)
+                    out_blades.append(T.ExactMultivectorValueType(sig, acc))
+                e.narrow(res_c, T.SingletonType(T.ListType(T.MULTIVECTOR), tuple(out_blades)), self.scope, "gradeBladesSub")
+                self.done = True
+    eng.spawn(_GBProp(eng.next_prop_id(), scope, "gradeBladesSub"), [vc, kc, res_c])
+
+
+def _wire_list_concat(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`concat(listA, listB)` -> concatenates two Lists."""
+    ac, bc = _split_pair(eng, scope, arg_c, "catA", "catB")
+
+    class _CatProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            ta = _deref_val(e, self.scope, e.read(ac, self.scope))
+            tb = _deref_val(e, self.scope, e.read(bc, self.scope))
+            if self.scope.is_failed() or ta is T.ANY or tb is T.ANY:
+                return
+            if (
+                isinstance(ta, T.SingletonType)
+                and isinstance(ta.base, T.ListType)
+                and isinstance(tb, T.SingletonType)
+                and isinstance(tb.base, T.ListType)
+            ):
+                comb = ta.value + tb.value
+                elem_t = T.join_all(comb) if comb else T.EMPTY
+                e.narrow(res_c, T.SingletonType(T.ListType(elem_t), comb), self.scope, "concat")
+                self.done = True
+    eng.spawn(_CatProp(eng.next_prop_id(), scope, "concat"), [ac, bc, res_c])
+
+
+def _wire_a_cartan(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`aCartan(n)` -> `n x n` Cartan matrix of Lie algebra `A_n = su(n+1)`."""
+    class _ACartanProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tn = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or tn is T.ANY:
+                return
+            n = _extract_int_val(tn)
+            if n is not None:
+                if n <= 0:
+                    e.fail_scope(self.scope, f"aCartan requires n >= 1, got {n}")
+                else:
+                    flat = tuple(
+                        2.0 if i == j else (-1.0 if abs(i - j) == 1 else 0.0)
+                        for i in range(n)
+                        for j in range(n)
+                    )
+                    e.narrow(res_c, T.TensorValueType((n, n), ("up", "down"), flat), self.scope, "aCartan")
+                self.done = True
+    eng.spawn(_ACartanProp(eng.next_prop_id(), scope, "aCartan"), [arg_c, res_c])
+
+
+def _wire_a_roots(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`aRoots(n)` -> all `n(n+1)` exact roots `e_i - e_j` (`i != j`) of `A_n = su(n+1)` in `R^{n+1}`."""
+    class _ARootsProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tn = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or tn is T.ANY:
+                return
+            n = _extract_int_val(tn)
+            if n is not None:
+                if n <= 0:
+                    e.fail_scope(self.scope, f"aRoots requires n >= 1, got {n}")
+                else:
+                    m = n + 1
+                    roots: List[T.SingletonType] = []
+                    for i in range(m):
+                        for j in range(m):
+                            if i != j:
+                                coords = tuple(
+                                    T.make_number_singleton(1 if k == i else (-1 if k == j else 0))
+                                    for k in range(m)
+                                )
+                                roots.append(T.SingletonType(T.ListType(T.INT), coords))
+                    e.narrow(res_c, T.SingletonType(T.ListType(T.ListType(T.INT)), tuple(roots)), self.scope, "aRoots")
+                self.done = True
+    eng.spawn(_ARootsProp(eng.next_prop_id(), scope, "aRoots"), [arg_c, res_c])
 
 
 # ---------------------------------------------------------------------------
@@ -5204,6 +5626,15 @@ def build_builtin_namespace() -> T.NamespaceType:
         "listSum": _proc("sum", _wire_list_sum),
         "listAllTrue": _proc("allTrue", _wire_list_all_true),
         "listRange": _proc("range", _wire_range),
+        "listConcat": _proc("concat", _wire_list_concat),
+        "BosonicString": _proc("BosonicString", _wire_bosonic_string),
+        "Virasoro": _proc("Virasoro", _wire_virasoro),
+        "applyVac": _proc("applyVac", _wire_apply_vac),
+        "applyHW": _proc("applyHW", _wire_apply_hw),
+        "vev": _proc("vev", _wire_vev),
+        "gradeBladesSub": _proc("gradeBladesSub", _wire_grade_blades_sub),
+        "aCartan": _proc("aCartan", _wire_a_cartan),
+        "aRoots": _proc("aRoots", _wire_a_roots),
         "gaWedge": _proc("∧", _make_ga_chain_wire("∧", GA.ga_wedge)),
         "gaVee": _proc("∨", _make_ga_chain_wire("∨", GA.ga_vee)),
         "gaLContract": _proc("⌋", _make_ga_binary_wire("⌋", GA.ga_lcontract)),

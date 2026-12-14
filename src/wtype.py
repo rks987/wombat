@@ -410,6 +410,46 @@ class ExactMultivectorValueType(WType):
         return GA.ega_display(self.sig, self.terms)
 
 
+@dataclass(frozen=True)
+class OscAlgType(WType):
+    """First-class D-dimensional bosonic string oscillator algebra `BosonicString(p, q)`."""
+    sig: Any  # wsym.OscSig
+
+    def display(self) -> str:
+        return self.sig.display()
+
+
+@dataclass(frozen=True)
+class OscValueType(WType):
+    """Exact Wick-normal-ordered bosonic oscillator polynomial over Q[i]."""
+    sig: Any  # wsym.OscSig
+    terms: Tuple[Tuple[Any, Any], ...]  # wsym.OscTerms
+
+    def display(self) -> str:
+        import wsym as S
+        return S.osc_display(self.sig, self.terms)
+
+
+@dataclass(frozen=True)
+class VirAlgType(WType):
+    """First-class Virasoro universal enveloping algebra `Virasoro(c)`."""
+    c_charge: Any  # wga.CFrac
+
+    def display(self) -> str:
+        return f"Virasoro({self.c_charge.display()})"
+
+
+@dataclass(frozen=True)
+class VirValueType(WType):
+    """Exact PBW-ordered Virasoro operator polynomial over Q[i]."""
+    c_charge: Any  # wga.CFrac
+    terms: Tuple[Tuple[Tuple[int, ...], Any], ...]  # wsym.VirTerms
+
+    def display(self) -> str:
+        import wsym as S
+        return S.vir_display(self.c_charge, self.terms)
+
+
 # SI base dimension names: (L, M, T, I, Theta, N, J) -> (m, kg, s, A, K, mol, cd)
 SI_DIM_NAMES: Tuple[str, ...] = ("m", "kg", "s", "A", "K", "mol", "cd")
 DIM_ZERO: Tuple[int, ...] = (0, 0, 0, 0, 0, 0, 0)
@@ -1175,7 +1215,7 @@ def meet(a: WType, b: WType) -> WType:
         new_base = meet(a.base, b)
         if new_base is EMPTY:
             return EMPTY
-        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, PointValueType, AffineScalarValueType, QuantityValueType, IntervalValueType, DistValueType, StructureValueType)):
+        if isinstance(new_base, (SingletonType, FiniteSetType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, OscValueType, VirValueType, PointValueType, AffineScalarValueType, QuantityValueType, IntervalValueType, DistValueType, StructureValueType)):
             # Preserve SubsetType wrapper if predicate hasn't been checked yet;
             # the propagator engine evaluates predicates against singletons!
             return IntersectionType(frozenset({new_base, a}))
@@ -1491,7 +1531,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, PointValueType, AffineScalarValueType, QuantityValueType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, OscAlgType, OscValueType, VirAlgType, VirValueType, PointValueType, AffineScalarValueType, QuantityValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True
