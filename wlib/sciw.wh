@@ -109,6 +109,23 @@
 `aCartan = $builtin.aCartan;
 `aRoots = $builtin.aRoots;
 
+# --- STA-Octonions (Lasenby) & E7 Three-Generations (Baez) ---
+`STAC = $builtin.STAC;
+`staOctBasis = $builtin.staOctBasis;
+`octMul = $builtin.octMul;
+`octConj = $builtin.octConj;
+`diracJ0 = $builtin.diracJ0;
+`octAssoc = $builtin.octAssoc;
+`octFanoTriples = $builtin.octFanoTriples;
+`octG2Derivations = $builtin.octG2Derivations;
+`octSU3Derivations = $builtin.octSU3Derivations;
+`octG2Closed = $builtin.octG2Closed;
+`octSU3Closed = $builtin.octSU3Closed;
+`e7Roots = $builtin.e7Roots;
+`e7Cartan = $builtin.e7Cartan;
+`e7BranchSU8 = $builtin.e7BranchSU8;
+`e7Branch3Gen = $builtin.e7Branch3Gen;
+
 # Default 3D Euclidean basis vectors (VGA3) for immediate ergonomics
 `e1 = VGA3.e1;
 `e2 = VGA3.e2;

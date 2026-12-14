@@ -1,0 +1,20 @@
+%/include ../sciw.wh
+# wlib/spec/e7.wh -- Exact E7 Root System, SU(8) < E7 Branching, and
+#                    Three Generations of Standard Model Fermions in E7
+#                    (John C. Baez, arXiv:2608.06271)
+#
+# Provides:
+#   - `e7Roots(0)`      = all 126 exact roots of E7 in R^8 (all alpha^2 == 2)
+#   - `e7Cartan(0)`     = exact 7x7 Cartan matrix of E7 (det == 2)
+#   - `e7BranchSU8(0)`  = equal-rank branching E7 > SU(8): 126 = 56 (A7) + 70 (Lambda^4 C^8)
+#   - `e7Branch3Gen(0)` = Kugo-Yanagida / Baez branching E7 > SL(6) x SL(3)_gen:
+#                         133 = 37 + 32 (Gen 1) + 32 (Gen 2) + 32 (Gen 3)
+
+%^package wombat.spec.e7
+
+`e7Roots = $builtin.e7Roots;
+`e7Cartan = $builtin.e7Cartan;
+`e7BranchSU8 = $builtin.e7BranchSU8;
+`e7Branch3Gen = $builtin.e7Branch3Gen;
+
+%^export all

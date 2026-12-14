@@ -29,6 +29,7 @@ import wtype as T
 import wengine as E
 import wga as GA
 import wsym as SYM
+import woct_e7 as WOE
 
 
 # ---------------------------------------------------------------------------
@@ -4602,6 +4603,191 @@ def _wire_a_roots(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, r
 
 
 # ---------------------------------------------------------------------------
+# Exact STA-Octonion (Lasenby) & E7 Three-Generations (Baez) Builtins
+# ---------------------------------------------------------------------------
+
+def _wire_oct_mul(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    lc, rc = _split_pair(eng, scope, arg_c, "omL", "omR")
+
+    class _OMProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            tl = _deref_val(e, self.scope, e.read(lc, self.scope))
+            tr = _deref_val(e, self.scope, e.read(rc, self.scope))
+            if self.scope.is_failed() or tl is T.ANY or tr is T.ANY:
+                return
+            if isinstance(tl, T.ExactMultivectorValueType) and isinstance(tr, T.ExactMultivectorValueType):
+                if tl.sig != WOE.STA_EXACT or tr.sig != WOE.STA_EXACT:
+                    e.fail_scope(self.scope, "octMul requires exact STA (ClC(1,3,0)) even multivectors")
+                else:
+                    e.narrow(res_c, T.ExactMultivectorValueType(WOE.STA_EXACT, WOE.sta_oct_mul(tl.terms, tr.terms)), self.scope, "octMul")
+                self.done = True
+    eng.spawn(_OMProp(eng.next_prop_id(), scope, "octMul"), [lc, rc, res_c])
+
+
+def _wire_oct_conj(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _OCProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.ExactMultivectorValueType):
+                if t.sig != WOE.STA_EXACT:
+                    e.fail_scope(self.scope, "octConj requires exact STA multivector")
+                else:
+                    e.narrow(res_c, T.ExactMultivectorValueType(WOE.STA_EXACT, WOE.sta_oct_conj(t.terms)), self.scope, "octConj")
+                self.done = True
+    eng.spawn(_OCProp(eng.next_prop_id(), scope, "octConj"), [arg_c, res_c])
+
+
+def _wire_dirac_j0(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _J0Prop(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            t = _deref_val(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or t is T.ANY:
+                return
+            if isinstance(t, T.ExactMultivectorValueType):
+                if t.sig != WOE.STA_EXACT:
+                    e.fail_scope(self.scope, "diracJ0 requires exact STA multivector")
+                else:
+                    e.narrow(res_c, _cfrac_to_wtype(WOE.sta_dirac_j0(t.terms)), self.scope, "diracJ0")
+                self.done = True
+    eng.spawn(_J0Prop(eng.next_prop_id(), scope, "diracJ0"), [arg_c, res_c])
+
+
+def _wire_oct_assoc(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _OAProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if not (isinstance(at, T.TupleType) and len(at.members) == 3):
+                return
+            ts = [_deref_val(e, self.scope, m) for m in at.members]
+            if self.scope.is_failed() or any(m is T.ANY for m in ts):
+                return
+            if all(isinstance(m, T.ExactMultivectorValueType) for m in ts):
+                a, b, c = ts[0], ts[1], ts[2]
+                assert isinstance(a, T.ExactMultivectorValueType) and isinstance(b, T.ExactMultivectorValueType) and isinstance(c, T.ExactMultivectorValueType)
+                if a.sig != WOE.STA_EXACT or b.sig != WOE.STA_EXACT or c.sig != WOE.STA_EXACT:
+                    e.fail_scope(self.scope, "octAssoc requires exact STA multivectors")
+                else:
+                    e.narrow(res_c, T.ExactMultivectorValueType(WOE.STA_EXACT, WOE.sta_oct_assoc(a.terms, b.terms, c.terms)), self.scope, "octAssoc")
+                self.done = True
+    eng.spawn(_OAProp(eng.next_prop_id(), scope, "octAssoc"), [arg_c, res_c])
+
+
+def _mats7_to_wlist(mats: List[List[List[Fraction]]]) -> T.SingletonType:
+    out = tuple(
+        T.TensorValueType((7, 7), ("up", "down"), tuple(float(m[r][c]) for r in range(7) for c in range(7)))
+        for m in mats
+    )
+    return T.SingletonType(T.ListType(T.MATRIX), out)
+
+
+def _wire_e7_roots(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _E7RProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            roots_w = tuple(
+                T.SingletonType(T.ListType(T.RATIONAL), tuple(T.make_number_singleton(x) for x in r))
+                for r in WOE.E7_ROOTS
+            )
+            e.narrow(res_c, T.SingletonType(T.ListType(T.ListType(T.RATIONAL)), roots_w), self.scope, "e7Roots")
+            self.done = True
+    eng.spawn(_E7RProp(eng.next_prop_id(), scope, "e7Roots"), [arg_c, res_c])
+
+
+def _wire_e7_cartan(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _E7CProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            cm = WOE.e7_cartan_matrix()
+            flat = tuple(float(cm[i][j]) for i in range(7) for j in range(7))
+            e.narrow(res_c, T.TensorValueType((7, 7), ("up", "down"), flat), self.scope, "e7Cartan")
+            self.done = True
+    eng.spawn(_E7CProp(eng.next_prop_id(), scope, "e7Cartan"), [arg_c, res_c])
+
+
+_E7_SU8_STRUCT = T.StructureType(
+    name="E7BranchSU8",
+    lineage=("E7BranchSU8",),
+    fields=(
+        ("a7Roots", T.NAT),
+        ("rep70Roots", T.NAT),
+        ("totalRoots", T.NAT),
+        ("dimSU8", T.NAT),
+        ("dimE7", T.NAT),
+    ),
+)
+
+_E7_3GEN_STRUCT = T.StructureType(
+    name="E7Branch3Gen",
+    lineage=("E7Branch3Gen",),
+    fields=(
+        ("dimE7", T.NAT),
+        ("dimSubalg", T.NAT),
+        ("nGen", T.NAT),
+        ("dimPerGen", T.NAT),
+        ("gen1", T.ListType(T.ANY)),
+        ("gen2", T.ListType(T.ANY)),
+        ("gen3", T.ListType(T.ANY)),
+    ),
+)
+
+
+def _wire_e7_branch_su8(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _E7S8Prop(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            d = WOE.e7_branch_su8()
+            sv = T.StructureValueType(
+                struct_type=_E7_SU8_STRUCT,
+                values=(
+                    ("a7Roots", T.make_number_singleton(d["a7_roots"], T.NAT)),
+                    ("rep70Roots", T.make_number_singleton(d["rep70_roots"], T.NAT)),
+                    ("totalRoots", T.make_number_singleton(d["total_roots"], T.NAT)),
+                    ("dimSU8", T.make_number_singleton(d["dim_su8"], T.NAT)),
+                    ("dimE7", T.make_number_singleton(d["dim_e7"], T.NAT)),
+                ),
+            )
+            e.narrow(res_c, sv, self.scope, "e7BranchSU8")
+            self.done = True
+    eng.spawn(_E7S8Prop(eng.next_prop_id(), scope, "e7BranchSU8"), [arg_c, res_c])
+
+
+def _wire_e7_branch_3gen(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _E7G3Prop(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            d = WOE.e7_branch_three_generations()
+            gens = d["generations"]
+            assert isinstance(gens, list)
+
+            def _gen_list(gdict: Dict[str, Any]) -> T.SingletonType:
+                rows = tuple(
+                    T.TupleType((
+                        T.SingletonType(T.STRING, lbl),
+                        T.make_number_singleton(t3l),
+                        T.make_number_singleton(yv),
+                        T.make_number_singleton(qv),
+                        T.make_number_singleton(bl),
+                    ))
+                    for (t3l, yv, qv, bl, lbl) in gdict["states_16L"]
+                )
+                return T.SingletonType(T.ListType(T.ANY), rows)
+
+            sv = T.StructureValueType(
+                struct_type=_E7_3GEN_STRUCT,
+                values=(
+                    ("dimE7", T.make_number_singleton(int(d["dim_e7"]), T.NAT)),  # type: ignore[arg-type]
+                    ("dimSubalg", T.make_number_singleton(int(d["dim_subalg"]), T.NAT)),  # type: ignore[arg-type]
+                    ("nGen", T.make_number_singleton(int(d["n_generations"]), T.NAT)),  # type: ignore[arg-type]
+                    ("dimPerGen", T.make_number_singleton(int(d["dim_per_gen"]), T.NAT)),  # type: ignore[arg-type]
+                    ("gen1", _gen_list(gens[0])),
+                    ("gen2", _gen_list(gens[1])),
+                    ("gen3", _gen_list(gens[2])),
+                ),
+            )
+            e.narrow(res_c, sv, self.scope, "e7Branch3Gen")
+            self.done = True
+    eng.spawn(_E7G3Prop(eng.next_prop_id(), scope, "e7Branch3Gen"), [arg_c, res_c])
+
+
+# ---------------------------------------------------------------------------
 # Torsors (Affine Points, TempC, Epoch) & Multiplicative Dimensional Units
 # ---------------------------------------------------------------------------
 
@@ -5635,6 +5821,35 @@ def build_builtin_namespace() -> T.NamespaceType:
         "gradeBladesSub": _proc("gradeBladesSub", _wire_grade_blades_sub),
         "aCartan": _proc("aCartan", _wire_a_cartan),
         "aRoots": _proc("aRoots", _wire_a_roots),
+        # STA-Octonion (Lasenby) & E7 Three-Generations (Baez)
+        "STAC": T.TypeValueType(T.CliffordAlgType(WOE.STA_EXACT, exact=True)),
+        "staOctBasis": T.SingletonType(
+            T.ListType(T.MULTIVECTOR),
+            tuple(T.ExactMultivectorValueType(WOE.STA_EXACT, b) for b in WOE.STA_OCT_BASIS),
+        ),
+        "octMul": _proc("octMul", _wire_oct_mul),
+        "octConj": _proc("octConj", _wire_oct_conj),
+        "diracJ0": _proc("diracJ0", _wire_dirac_j0),
+        "octAssoc": _proc("octAssoc", _wire_oct_assoc),
+        "octFanoTriples": T.SingletonType(
+            T.ListType(T.ANY),
+            tuple(
+                T.TupleType((
+                    T.make_number_singleton(i, T.NAT),
+                    T.make_number_singleton(j, T.NAT),
+                    T.make_number_singleton(k, T.NAT),
+                ))
+                for (i, j, k) in WOE.fano_triples()
+            ),
+        ),
+        "octG2Derivations": _mats7_to_wlist(WOE._G2_MATS),
+        "octSU3Derivations": _mats7_to_wlist(WOE._SU3_MATS),
+        "octG2Closed": T.SingletonType(T.BOOL, WOE.verify_lie_closure_7x7(WOE._G2_MATS)),
+        "octSU3Closed": T.SingletonType(T.BOOL, WOE.verify_lie_closure_7x7(WOE._SU3_MATS)),
+        "e7Roots": _proc("e7Roots", _wire_e7_roots),
+        "e7Cartan": _proc("e7Cartan", _wire_e7_cartan),
+        "e7BranchSU8": _proc("e7BranchSU8", _wire_e7_branch_su8),
+        "e7Branch3Gen": _proc("e7Branch3Gen", _wire_e7_branch_3gen),
         "gaWedge": _proc("∧", _make_ga_chain_wire("∧", GA.ga_wedge)),
         "gaVee": _proc("∨", _make_ga_chain_wire("∨", GA.ga_vee)),
         "gaLContract": _proc("⌋", _make_ga_binary_wire("⌋", GA.ga_lcontract)),

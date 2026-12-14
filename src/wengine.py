@@ -632,7 +632,7 @@ class Engine:
                 self._wake_seq_watchers(found.scope)
         return ran
 
-    def run(self, max_steps: int = 50000) -> int:
+    def run(self, max_steps: int = 250000) -> int:
         """Run queued propagators until quiescence (empty queue) or `max_steps`."""
         ran = 0
         while ran < max_steps:
@@ -1972,13 +1972,20 @@ class ClosureCallProp(Propagator):
 
         # Recursion guard: count how many times this exact closure AST is already
         # active on the current scope lineage. If >= 1 and neither in_cell nor
-        # out_cell has narrowed to a concrete singleton, WAIT instead of diverging!
+        # out_cell has narrowed to a concrete value/literal, WAIT instead of diverging!
         node_id = id(self.impl.node)
         active_depth = _active_closure_depth(self.scope, node_id)
         in_t = eng.read(self.in_cell, self.scope)
         out_t = eng.read(self.out_cell, self.scope)
 
-        if active_depth >= 1 and not (T.is_singleton(in_t) or T.is_singleton(out_t)):
+        def _is_concrete_arg(x: T.WType) -> bool:
+            if isinstance(x, T.ConstantType):
+                return True
+            if isinstance(x, T.TupleType):
+                return all(_is_concrete_arg(m) for m in x.members)
+            return T.is_singleton(x)
+
+        if active_depth >= 1 and not (_is_concrete_arg(in_t) or _is_concrete_arg(out_t)):
             # Wait for either in_cell or out_cell to narrow before unfolding recursion!
             return
         if active_depth >= 64:

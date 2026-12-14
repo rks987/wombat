@@ -1,0 +1,30 @@
+%/include ../sciw.wh
+# wlib/spec/octonion.wh -- Exact Octonions inside 4D Spacetime Algebra Cl^+(1, 3)
+#                          (Anthony Lasenby, arXiv:2202.06733)
+#
+# Provides:
+#   - `STAC` = exact Q[i] Spacetime Algebra `ClC(1, 3, 0)` (g0^2 = +1, g1^2 = g2^2 = g3^2 = -1)
+#   - `staOctBasis` = 8 even STA basis multivectors `[1, I*sig1, I*sig2, I*sig3, I, -sig1, -sig2, -sig3]`
+#   - `octMul(psi, phi)` = exact Cayley-Dickson octonion product directly in Cl^+(1, 3)
+#   - `octConj(psi)`     = exact octonion conjugate
+#   - `diracJ0(psi)`     = exact timelike Dirac current J^0 = <psi g0 rev(psi) g0>_0 == |psi|^2_O
+#   - `octAssoc(a, b, c)` = exact associator `(a *O b) *O c - a *O (b *O c)`
+#   - `octFanoTriples`   = 7 oriented Fano-plane multiplication triples `(i, j, k)`
+#   - `octG2Derivations` = 14 exact 7x7 derivation matrices spanning `g2 = Der(O)`
+#   - `octSU3Derivations` = 8 exact 7x7 derivation matrices spanning `su(3)_c = Stab_{g2}(I)`
+
+%^package wombat.spec.octonion
+
+`STAC = $builtin.STAC;
+`staOctBasis = $builtin.staOctBasis;
+`octMul = $builtin.octMul;
+`octConj = $builtin.octConj;
+`diracJ0 = $builtin.diracJ0;
+`octAssoc = $builtin.octAssoc;
+`octFanoTriples = $builtin.octFanoTriples;
+`octG2Derivations = $builtin.octG2Derivations;
+`octSU3Derivations = $builtin.octSU3Derivations;
+`octG2Closed = $builtin.octG2Closed;
+`octSU3Closed = $builtin.octSU3Closed;
+
+%^export all
