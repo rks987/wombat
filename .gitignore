@@ -15,6 +15,7 @@ env/
 docs/*.pdf
 !docs/techSpec.pdf
 !docs/sciw.pdf
+!docs/futurePlans.pdf
 *.wi
 *.wo
 
