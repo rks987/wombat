@@ -26,6 +26,9 @@ docs/
   sciw.typ                Scientific Wombat (`sciw`) design: Matrices, Tensors,
                           Geometric Algebra Cl(p,q,r), Torsors, and Units (Typst)
   sciw.pdf                Compiled PDF of Scientific Wombat design
+  futurePlans.typ         Long-term architecture & verification roadmap (Typst)
+  futurePlans.pdf         Compiled PDF of Future Plans
+.agents/skills/wombat4/   Cross-agent AI programming skill (`SKILL.md` + `references/`)
 src/
   lexer.py                Configurable lexer (with optional uniform size suffixes)
   woperator.py            Mixfix & repeating operator table
@@ -34,7 +37,10 @@ src/
   wuniverse.py            mugen size-stratification solver (Type / Class / paradox detection)
   wtype.py                Adhesive `isa` type lattice (Union/Intersection, subsets, Assignable)
   wengine.py              Outer-inwards actor/propagator engine, TimeOrder store & rollback
-  wga.py                  Pure-Python Geometric Algebra Cl(p,q,r) engine (VGA, STA, PGA, CGA)
+  wga.py                  Pure-Python Geometric Algebra Cl(p,q,r) & exact Q[i] ClC/Lie engine
+  wsym.py                 Exact symbolic 26D BosonicString oscillator & Virasoro engine
+  woct_e7.py              Exact STA-Octonion (Lasenby) & E7 3-generation (Baez) engine
+  wlit.py                 Literate Wombat (`#%` LaTeX comments + `@eval`/`@verify`/`@table` -> PDF)
   wops.py                 Bidirectional arithmetic, comparisons, NewType/Assignable/sciw ops
   wproof.py               Mitchell-Bénabou `Prop` & TLA+ formal proof checker
   wimpl.py                Multi-implementation registry, fastOverride/fastConvert & adaptive migration
@@ -116,6 +122,13 @@ typst compile docs/techSpec.typ docs/techSpec.pdf
   command = "python3"
   args = ["src/wlsp.py"]
   ```
+
+## AI Assistant Skill (`wombat4`)
+
+This repository includes a cross-agent [Agent Skill](.agents/skills/wombat4/SKILL.md) (`.agents/skills/wombat4/`) teaching AI coding assistants Wombat4's exact syntax, constraint-narrowing semantics, Topos/TLA+ proofs, Scientific Wombat (`sciw.wh`), Literate PDFs (`--literate`), and common pitfalls:
+
+- **Automatic in this repo:** Antigravity, Codex, Cursor, and Claude Code automatically discover `.agents/skills/wombat4/SKILL.md` when working inside a clone of this repository.
+- **Install into another project / globally:** Copy `.agents/skills/wombat4/` into your target workspace's `.agents/skills/` (or `~/.agents/skills/` / `~/.gemini/config/skills/`), or install directly from GitHub with `npx skills add <owner>/wombat --skill wombat4`.
 
 ## License
 

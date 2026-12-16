@@ -1,0 +1,152 @@
+---
+name: wombat4
+description: >-
+  Write, debug, verify, and compile Wombat4 (.w and .wh) programs, proofs, TLA+
+  specs, Scientific Wombat (sciw) calculations, and Literate Wombat PDFs. Use
+  whenever authoring, editing, explaining, or reviewing Wombat4 code, custom
+  operator environments, or Topos/Prop/TLA+ specifications, to avoid syntax and
+  semantic misconceptions from Haskell, Rust, Python, or ML.
+---
+
+# Wombat4 Programming Skill
+
+Wombat4 is a declarative, constraint-narrowing programming language whose pure
+core is the internal (Mitchell--Bénabou) language of an **Elementary Topos**
+with adhesive subtyping, bidirectional embeddings, explicit time-ordered
+`Action`s, and user-defined mixfix/repeating operators.
+
+## 1. Choose the Right Header First
+
+Every `.w` file **must** begin with an include (except `#%` literate comment
+lines, which may appear before `%/include`):
+
+- **Strict mathematical core** (exact arithmetic, proofs, Topos/Class, TLA+):
+  ```wombat
+  %/include wlib/wombat.wh
+  ```
+  (Use the relative path from the `.w` file, e.g. `%/include ../wlib/wombat.wh`
+  from `examples/`.)
+- **Scientific Wombat** (Julia/Fortran ergonomics, `Float64` `+`/`*`, Matrices,
+  Tensors, Geometric Algebra `Cl(p,q,r)`, Torsors, SI Units, exact `ClC`/`Cl11_1`,
+  `BosonicString`/`Virasoro`, STA-Octonions, $E_7$):
+  ```wombat
+  %/include wlib/sciw.wh
+  ```
+
+## 2. Core Syntax & Mental Model
+
+1. **Declarations use backticks:**
+   - `` `x = expr; `` binds a new identifier `x` in the current scope.
+   - `` ``x `` introduces a free/pattern variable (e.g. type parameter `` `Torsor(``G:Group) ``).
+   - No `let`, `var`, `def`, or `fn` keywords.
+2. **Everything is a declarative constraint / type-lattice narrowing:**
+   - Writing `` `x = 5; `` or `x = 5` narrows `x` to `Nat//[5]`. Re-binding the
+     same identifier in the same scope *intersects* its constraints (failing if
+     incompatible!).
+   - Statements are separated by `;`; the last expression in a block or file is
+     its result value.
+3. **Closures & implicit `$`:**
+   - `{ : body }` is a closure taking implicit parameter `$` (`$in` / `$out`).
+   - Typed closure: `` { Nat`n =>> Nat : ... } `` or `{ Nat =>> Nat : ... }`.
+   - Tuple destructuring inside a closure: `` { : (`a, `b) = $; a + b } ``.
+   - Calling a procedure uses juxtaposition/space `f(x)` or `f x` — they are
+     the **same** operator `[" "]` (`2+3` and `2 + 3` are identical).
+4. **No `if`/`else` — use guarded combine (`+`) and fallback (`~`):**
+   - `=` is **fail-or-left** unification/equality (`(x = 0)` succeeds and returns
+     `0` if `x` unifies with `0`, otherwise fails the branch!).
+   - Combine (`+`) and fallback (`~`) combine **closures/procedures** (`{ : ... } + { : ... }`),
+     *not* bare parenthesized expressions! Each branch runs in its own forked scope:
+     with `+`, if one branch fails, the surviving branch wins (and if both succeed,
+     their outputs must agree); with `~`, the right closure runs only if the left fails.
+   ```wombat
+   `fact =
+     { Nat =>> Nat : $ = 0; 1 } ~
+     { Nat =>> Nat : `n = $; n × fact(n - 1) };
+   ```
+   Or with commutative combine (`+`) over disjoint guards:
+   ```wombat
+   `signName =
+     { : `v = $; v = 1; "pos" } +
+     { : `v = $; v = 0; "zero" };
+   ```
+5. **Three distinct comparison operator families:**
+   - **Fail-or-left** (control flow / guards): `=`, `≠`, `<`, `<=`, `>`, `>=`
+   - **Boolean (`Bool`)**: `==`, `=?`, `≠?`, `<?`, `<=?`, `>?`, `>=?`
+   - **Proposition (`Prop`)**: `=%`, `≠%`, `<%`, `<=%`, `>%`, `>=%`
+   - Note: Wombat has **no** `&`/`&&`/`||` Boolean operators — use `allTrue([c1, c2])`
+     (in `sciw.wh`) or `And%`/`Or%` (in `Prop`).
+
+## 3. Arrow Kinds, Types, Structures & References
+
+- **Arrow kinds (never write `->` for function types! `->` is `namedValue`):**
+  - `=>` partial procedure | `=>>` total procedure
+  - `<=>>` bidirectional embedding (invertible via `.rev` or `⁻¹`) | `<<=>>` isomorphism
+  - `~>` partial `Action` | `~>>` total `Action` (time-ordered, may use `:=` / `new`)
+  - `🕱=>`, `🕱=>>`, `🕱~>`, `🕱~>>` unchecked ("evil") fast overrides requiring a proof obligation
+- **Subtyping & refinements:**
+  - `Nat isa Int isa Rational isa Real`; `Empty` is bottom, `Any` is top.
+  - Subtypes/refinements: `Nat // { : $ > 0 }` or singleton `Nat//[42]`.
+  - Tuple type product: `A * B` (preserved even in `sciw.wh` when operands are types!).
+- **Structures & instances:**
+  - Definition: `` `Complex = < : `re : Real; `im : Real; >; ``
+  - Value instantiation: `` `i = @<Complex : re = 0; im = 1;>; ``
+  - Anonymous record value: `` `rec = @< : `a = 1; `b = 2; >; ``
+- **Mutable references (`Assignable` vs `Pointer`):**
+  - `Assignable(X)` **convertsTo** `X` (auto-dereferences in value position; Algol-68 style).
+  - `Pointer(X)` does **not** auto-dereference — use `.get` / `.set(v)` / `.asAssignable` / `.asPointer`.
+  - Allocation & mutation (inside `Action` / top-level): `` `r = new(Nat, 0); r := 1; r +:= 2; ``
+- **Lists:**
+  - Literals `[1, 2, 3]`, cons `[h | t]` (also works backwards for destructuring!),
+    fields `.length` and `.at(i)`.
+  - In `sciw.wh`: `map(f, xs)`, `filter(pred, xs)`, `sum(xs)`, `allTrue(xs)`,
+    `range(n)`, `concat(a, b)`.
+
+## 4. Top 10 AI Misconceptions (Don't vs. Do)
+
+| Mistake | Why It Fails | Write Instead |
+|---|---|---|
+| `let x = 5` / `x = 5` (first use) | Missing backtick declaration | `` `x = 5; `` |
+| `Nat -> Nat` | `->` is `namedValue`, not function arrow | `Nat =>> Nat` |
+| `if x == 0 then 1 else 2` | No `if/then/else`; `+`/`~` combine closures | `` ({ : `v = $; v = 0; 1 } ~ { : 2 })(x) `` |
+| `a == 1 & b == 2` | `&` is not a token | `allTrue([a == 1, b == 2])` (or `And%` in `Prop`) |
+| `0.1 + 0.2` in `wombat.wh` | `Float64` is non-associative, has no exact `+` | `0.1 +' 0.2` in `wombat.wh`, or use `sciw.wh` |
+| `` `e1 = ... `` / `` `s = ... `` in `sciw.wh` | `sciw.wh` binds `e1..e3`, `m`, `kg`, `s`, `Hz` | Use distinct names (`g1..g12`, `dp`, `H_z`) |
+| `a * b` in `wombat.wh` | `*` is tuple type product in `wombat.wh` | `a × b` in `wombat.wh`, or `a * b` in `sciw.wh` |
+| `Point([1,2]) + Point([3,4])` | Points are an affine `Torsor`, not vectors | `P2 - P1` (`Disp`), `P1 + d` (`Point`), `lerp` |
+| `a < b && b < c` | Comparisons are repeating chains natively | `a < b < c` (fail) or `a <? b <? c` (`Bool`) |
+| Writing code without running CLI | Parser precedence / narrowing bugs go unseen | Always run `python3 src/wombat.py ...`! |
+
+## 5. Mandatory Verification Workflow
+
+Always validate any Wombat4 file you create or edit before presenting it:
+
+```bash
+# 1. Execute & check types/narrowing
+python3 src/wombat.py path/to/file.w
+
+# 2. Run precedence/bracketing linter + Topos/Class size stratification check
+python3 src/wombat.py --lint --check-sizes path/to/file.w
+
+# 3. Check Prop proofs (use --strict-proofs to forbid $TBS holes)
+python3 src/wombat.py --check-proofs path/to/file.w
+
+# 4. Run Mini-TLC TLA+ temporal model checker (for TlaSpec files)
+python3 src/wombat.py --check-tla path/to/file.w
+
+# 5. Invoke a compiled procedure forwards or backwards (--rev)
+python3 src/wombat.py path/to/file.w --call fact 5
+python3 src/wombat.py path/to/file.w --call double 10 --rev
+
+# 6. Build a live-verified Literate Wombat PDF (from #% LaTeX comments)
+python3 src/wombat.py path/to/file.w --literate -o path/to/file.pdf
+```
+
+## 6. Deeper References (Load Only When Needed)
+
+- **Scientific Wombat, Tensors, Geometric Algebra, Exact `ClC`/Lie/Spinors,
+  `BosonicString`/`Virasoro`, STA-Octonions, $E_7$, and Literate `--literate`:**
+  see [references/sciw_and_physics.md](./references/sciw_and_physics.md)
+- **Topos `Prop` Proofs, `$TBS`, `Action`/`TimeOrder`, and TLA+ Model Checking:**
+  see [references/proofs_and_tla.md](./references/proofs_and_tla.md)
+- **User-Defined Mixfix/Repeating Operators & Custom `.wh` Environments:**
+  see [references/operators_and_envs.md](./references/operators_and_envs.md)
