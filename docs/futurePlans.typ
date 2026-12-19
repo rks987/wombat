@@ -153,8 +153,8 @@ Paradoxically, Wombat4 gives an optimizing native compiler (targeting LLVM IR, C
    - Dimensional SI units (`Quantity`), affine torsor wrappers (`Point` vs. `Disp`, `TempC`, `Epoch`), and tensor index variances (`up`/`down`) are verified statically and erased completely before code generation — zero runtime tag overhead.
    - Subset refinements (`Fin(n)`, `Nat // { : $ > 0 }`) discharge array bounds checks and division-by-zero checks at compile time; unreachable `Empty` branches are deleted outright.
    - Sparse Geometric Algebra (`Cl(p, q, r)`) products and rotors unroll into straight-line register arithmetic (matching dedicated GA code generators such as GAALOP), while `Float64` repeating chains (`+'`/`×'`) lower directly to FMA/SIMD or Shewchuk compensated loops only where requested.
-4. *Explicit Memory Ownership (`Assignable` / `Pointer`):*
-   Pure immutable values combined with explicit reference capabilities fit cleanly with *Perceus-style reuse/reference counting* (as in Lean 4 and Koka) and region/arena allocation — enabling in-place destructive updates of uniquely owned pure values without a stop-the-world garbage collector.
+4. *Explicit Memory Ownership & Four-Tier Lifetimes (`static`, `local`, `withRegion`, `new`/`delete`):*
+   Pure immutable values fit cleanly with *Perceus-style reuse/reference counting* (as in Lean 4 and Koka), enabling in-place destructive updates of uniquely owned pure values without a stop-the-world garbage collector. For explicit mutable references, Wombat4's four-tier lifetime system (already enforced in `src/wengine.py`) maps directly onto zero-cost native memory layout without a borrow checker: `static` lowers to `.data`/`.bss` globals, non-escaping `local` lowers directly to CPU stack slots (`alloca` / registers), `withRegion` lowers to fast bump-allocated arenas freed in $O(1)$ at block exit, and manual heap `new`/`delete` lowers to Vale-style generational references (a single integer generation comparison per dereference, hoisted out of loops by LLVM).
 
 == The Key Compiler Challenge: Compiling Away the Propagator Runtime
 

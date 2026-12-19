@@ -77,6 +77,9 @@ class Scope:
         self.name = name or f"s{scope_id}"
         self.values: Dict[Cell, T.WType] = {}
         self.store: Dict[int, Any] = {}
+        self.slot_gen: Dict[int, int] = {}
+        self.owner_refs: Dict[int, List[int]] = {}
+        self.local_owner_id: int = parent.local_owner_id if parent is not None else 0
         self.action_trace: List[StateSnapshot] = []
         self.failed: bool = False
         self.fail_reason: str = ""
@@ -113,6 +116,15 @@ class Scope:
                 return True
         for ch in self.children:
             if not ch.failed and ch.has_active_propagators():
+                return True
+        return False
+
+    def has_pending_seq(self) -> bool:
+        for p in self.propagators:
+            if isinstance(p, SeqStepProp) and not p.done:
+                return True
+        for ch in self.children:
+            if not ch.failed and ch.has_pending_seq():
                 return True
         return False
 
@@ -212,9 +224,14 @@ class Engine:
         self._next_prop_id = 1
         self._next_struct_id = 1
         self._next_ref_id = 1
+        self._next_owner_id = 1
         self._time_clock = 0
         self.ref_elem_types: Dict[int, T.WType] = {}
         self.ref_labels: Dict[int, str] = {}
+        self.ref_lifetimes: Dict[int, str] = {}
+        self.ref_owners: Dict[int, int] = {}
+        self.owner_parents: Dict[int, int] = {}
+        self.owner_kinds: Dict[int, str] = {}
         self.root_scope = self.new_scope(None, name="root")
         self.queue: Deque[Propagator] = deque()
         self.trace_enabled = trace_enabled
@@ -253,6 +270,181 @@ class Engine:
             cur = cur.parent
         return None
 
+    # --- Ownership Tree, Generational Liveness & Lexical Escape Checking ---
+
+    def new_owner(self, kind: str, parent_owner: int = 0) -> int:
+        """Allocate a fresh lexical frame (`"local"`) or arena (`"region"`) owner ID."""
+        oid = self._next_owner_id
+        self._next_owner_id += 1
+        self.owner_parents[oid] = parent_owner
+        self.owner_kinds[oid] = kind
+        return oid
+
+    def owner_outlives(self, outer_owner: int, inner_owner: int) -> bool:
+        """Return True iff `outer_owner` lives at least as long as `inner_owner`.
+
+        Owner `0` represents global/heap/static lifetime (outermost).
+        """
+        if outer_owner == 0:
+            return True
+        if inner_owner == 0:
+            return False
+        cur = inner_owner
+        while cur != 0:
+            if cur == outer_owner:
+                return True
+            cur = self.owner_parents.get(cur, 0)
+        return False
+
+    def get_slot_gen(self, ref_id: int, scope: Scope) -> int:
+        """Read current generation counter of slot `ref_id` walking the copy-on-write Scope chain."""
+        cur: Optional[Scope] = scope
+        while cur is not None:
+            if ref_id in cur.slot_gen:
+                return cur.slot_gen[ref_id]
+            cur = cur.parent
+        return 1 if ref_id in self.ref_elem_types else 0
+
+    def is_ref_alive(self, ref: Union[T.AssignableRefType, T.PointerRefType], scope: Scope) -> bool:
+        """Return True iff handle `ref`'s generation matches the slot's live generation in `scope`."""
+        return self.get_slot_gen(ref.ref_id, scope) == ref.gen
+
+    @staticmethod
+    def _iter_contained_refs(val: Any) -> Iterable[T.WType]:
+        """Yield all `AssignableRefType`, `PointerRefType`, and `RegionHandleType` reachable in `val`."""
+        if isinstance(val, (T.AssignableRefType, T.PointerRefType, T.RegionHandleType)):
+            yield val
+            return
+        if isinstance(val, T.TupleType):
+            for m in val.members:
+                yield from Engine._iter_contained_refs(m)
+            return
+        if isinstance(val, T.SingletonType) and isinstance(val.base, T.ListType) and isinstance(val.value, tuple):
+            for item in val.value:
+                yield from Engine._iter_contained_refs(item)
+            return
+        if isinstance(val, T.StructureValueType):
+            for _, fv in val.fields:
+                yield from Engine._iter_contained_refs(fv)
+            return
+
+    def check_no_escape_into_owner(self, val: Any, dst_owner: int, scope: Scope, dst_desc: str = "") -> bool:
+        """Verify that no `local`/`region` reference inside `val` has shorter lifetime than `dst_owner`."""
+        for r in self._iter_contained_refs(val):
+            if isinstance(r, (T.AssignableRefType, T.PointerRefType)) and r.owner_id != 0:
+                if not self.owner_outlives(r.owner_id, dst_owner):
+                    self.fail_scope(
+                        scope,
+                        f"escape error: cannot store {r.lifetime} reference {r.display()} into longer-lived slot {dst_desc}",
+                    )
+                    return False
+            elif isinstance(r, T.RegionHandleType):
+                if not self.owner_outlives(r.region_id, dst_owner):
+                    self.fail_scope(
+                        scope,
+                        f"escape error: cannot store region handle {r.display()} into longer-lived slot {dst_desc}",
+                    )
+                    return False
+        return True
+
+    def check_no_escape_from_owner(self, val: Any, closed_owner: int, scope: Scope) -> bool:
+        """Verify that no reference owned by `closed_owner` (or its descendants) escapes in `val`."""
+        kind = self.owner_kinds.get(closed_owner, "block")
+        for r in self._iter_contained_refs(val):
+            if isinstance(r, (T.AssignableRefType, T.PointerRefType)) and r.owner_id != 0:
+                if self.owner_outlives(closed_owner, r.owner_id):
+                    self.fail_scope(
+                        scope,
+                        f"escape error: {r.lifetime} reference {r.display()} cannot escape its enclosing {kind}",
+                    )
+                    return False
+            elif isinstance(r, T.RegionHandleType):
+                if self.owner_outlives(closed_owner, r.region_id):
+                    self.fail_scope(
+                        scope,
+                        f"escape error: region handle {r.display()} cannot escape its enclosing withRegion block",
+                    )
+                    return False
+        return True
+
+    def read_ref(self, ref: Union[T.AssignableRefType, T.PointerRefType], scope: Scope) -> Any:
+        """Generation-checked read of an `Assignable` or `Pointer` handle."""
+        if not self.is_ref_alive(ref, scope):
+            self.fail_scope(
+                scope,
+                f"use-after-free: {ref.lifetime} reference {ref.display()} is no longer alive",
+            )
+            return None
+        return self.read_store(ref.ref_id, scope)
+
+    def write_ref(
+        self,
+        ref: Union[T.AssignableRefType, T.PointerRefType],
+        val: Any,
+        scope: Scope,
+        action_label: str = "",
+    ) -> Optional[Any]:
+        """Generation-checked and escape-checked write to an `Assignable` or `Pointer` handle."""
+        if not self.is_ref_alive(ref, scope):
+            self.fail_scope(
+                scope,
+                f"use-after-free: cannot write to freed {ref.lifetime} reference {ref.display()}",
+            )
+            return None
+        if not self.check_no_escape_into_owner(val, ref.owner_id, scope, ref.display()):
+            return None
+        return self.write_store(ref.ref_id, val, scope, action_label=action_label)
+
+    def delete_ref(self, ref: Union[T.AssignableRefType, T.PointerRefType], scope: Scope) -> bool:
+        """Safely free a heap-allocated handle by bumping its generation counter (transactional)."""
+        if ref.lifetime == "static":
+            self.fail_scope(scope, f"cannot delete static reference {ref.display()} (program lifetime)")
+            return False
+        if ref.lifetime == "local":
+            self.fail_scope(scope, f"cannot delete local reference {ref.display()} (automatically freed at block exit)")
+            return False
+        if ref.lifetime == "region":
+            self.fail_scope(scope, f"cannot delete region reference {ref.display()} (freed automatically when withRegion exits)")
+            return False
+        cur_gen = self.get_slot_gen(ref.ref_id, scope)
+        if cur_gen != ref.gen:
+            self.fail_scope(scope, f"double-delete: heap reference {ref.display()} was already deleted")
+            return False
+        scope.slot_gen[ref.ref_id] = cur_gen + 1
+        t_start, t_end = self.tick_time()
+        lbl = self.ref_labels.get(ref.ref_id) or f"#{ref.ref_id}"
+        act = f"delete {lbl}"
+        snap = StateSnapshot(t_start, t_end, act, self.snapshot_store(scope))
+        scope.action_trace.append(snap)
+        if self.trace_enabled:
+            self.trace.append(f"[{scope.name}@{t_start}..{t_end}] {act}")
+        return True
+
+    def close_owner(self, owner_id: int, scope: Scope) -> int:
+        """Invalidate all slots owned by `owner_id` (and descendants) in $O(k)$ via generation bump."""
+        rids: List[int] = []
+        seen: Set[int] = set()
+        cur: Optional[Scope] = scope
+        while cur is not None:
+            for oid, refs in cur.owner_refs.items():
+                if self.owner_outlives(owner_id, oid):
+                    for rid in refs:
+                        if rid not in seen:
+                            seen.add(rid)
+                            rids.append(rid)
+            cur = cur.parent
+        for rid in rids:
+            scope.slot_gen[rid] = self.get_slot_gen(rid, scope) + 1
+        if rids:
+            t_start, t_end = self.tick_time()
+            kind = self.owner_kinds.get(owner_id, "block")
+            act = f"close {kind} #{owner_id} ({len(rids)} slots)"
+            snap = StateSnapshot(t_start, t_end, act, self.snapshot_store(scope))
+            scope.action_trace.append(snap)
+            if self.trace_enabled:
+                self.trace.append(f"[{scope.name}@{t_start}..{t_end}] {act}")
+        return len(rids)
+
     def snapshot_store(self, scope: Scope) -> Tuple[Tuple[int, str, Any], ...]:
         """Materialize full store snapshot visible in `scope` (ordered by `ref_id`)."""
         chain: List[Scope] = []
@@ -290,32 +482,67 @@ class Engine:
             return None
         return narrowed
 
+    def _alloc_slot(
+        self,
+        elem_type: T.WType,
+        init_val: Any,
+        scope: Scope,
+        label: str = "",
+        lifetime: str = "heap",
+        owner_id: int = 0,
+        as_pointer: bool = False,
+    ) -> Optional[Union[T.AssignableRefType, T.PointerRefType]]:
+        """Allocate a mutable slot with generational tracking, lifetime, and escape validation."""
+        if not as_pointer and isinstance(elem_type, (T.AssignableType, T.AssignableRefType)):
+            self.fail_scope(
+                scope,
+                "Assignable(Assignable(X)) is forbidden (ambiguous double dereference); "
+                "use Assignable(Pointer(X)) or Pointer(Pointer(X)) instead",
+            )
+            return None
+        checked: Any = None
+        if init_val is not None:
+            checked = self._validate_store_value(elem_type, init_val, scope)
+            if scope.is_failed():
+                return None
+            if not self.check_no_escape_into_owner(checked, owner_id, scope, label or elem_type.display()):
+                return None
+        ref_id = self._next_ref_id
+        self._next_ref_id += 1
+        self.ref_elem_types[ref_id] = elem_type
+        self.ref_labels[ref_id] = label
+        self.ref_lifetimes[ref_id] = lifetime
+        self.ref_owners[ref_id] = owner_id
+        scope.store[ref_id] = checked
+        scope.slot_gen[ref_id] = 1
+        if owner_id != 0:
+            scope.owner_refs.setdefault(owner_id, []).append(ref_id)
+        t_start, t_end = self.tick_time()
+        lbl = label or f"#{ref_id}"
+        init_desc = "" if checked is None else f" = {checked.display() if hasattr(checked, 'display') else checked}"
+        kw = "new" if lifetime == "heap" else lifetime
+        snap = StateSnapshot(t_start, t_end, f"{kw} {lbl}:{elem_type.display()}{init_desc}", self.snapshot_store(scope))
+        scope.action_trace.append(snap)
+        if self.trace_enabled:
+            self.trace.append(f"[{scope.name}@{t_start}..{t_end}] {snap.action}")
+        if as_pointer:
+            return T.PointerRefType(ref_id, elem_type, label=label, gen=1, lifetime=lifetime, owner_id=owner_id)
+        return T.AssignableRefType(ref_id, elem_type, label=label, gen=1, lifetime=lifetime, owner_id=owner_id)
+
     def alloc_assignable(
         self,
         elem_type: T.WType,
         init_val: Any,
         scope: Scope,
         label: str = "",
+        lifetime: str = "heap",
+        owner_id: int = 0,
     ) -> Optional[T.AssignableRefType]:
-        """Allocate a fresh heap `Assignable(elem_type)` handle at a new `TimeOrder` step."""
-        checked: Any = None
-        if init_val is not None:
-            checked = self._validate_store_value(elem_type, init_val, scope)
-            if scope.is_failed():
-                return None
-        ref_id = self._next_ref_id
-        self._next_ref_id += 1
-        self.ref_elem_types[ref_id] = elem_type
-        self.ref_labels[ref_id] = label
-        scope.store[ref_id] = checked
-        t_start, t_end = self.tick_time()
-        lbl = label or f"#{ref_id}"
-        init_desc = "" if checked is None else f" = {checked.display() if hasattr(checked, 'display') else checked}"
-        snap = StateSnapshot(t_start, t_end, f"new {lbl}:{elem_type.display()}{init_desc}", self.snapshot_store(scope))
-        scope.action_trace.append(snap)
-        if self.trace_enabled:
-            self.trace.append(f"[{scope.name}@{t_start}..{t_end}] {snap.action}")
-        return T.AssignableRefType(ref_id, elem_type, label=label)
+        """Allocate a fresh `Assignable(elem_type)` handle at a new `TimeOrder` step."""
+        res = self._alloc_slot(
+            elem_type, init_val, scope, label=label, lifetime=lifetime, owner_id=owner_id, as_pointer=False
+        )
+        return res if isinstance(res, T.AssignableRefType) else None
 
     def alloc_pointer(
         self,
@@ -323,11 +550,14 @@ class Engine:
         init_val: Optional[Any],
         scope: Scope,
         label: str = "",
+        lifetime: str = "heap",
+        owner_id: int = 0,
     ) -> Optional[T.PointerRefType]:
-        ref = self.alloc_assignable(elem_type, init_val, scope, label=label)
-        if ref is None:
-            return None
-        return T.PointerRefType(ref.ref_id, ref.elem, label=ref.label)
+        """Allocate a fresh `Pointer(elem_type)` handle at a new `TimeOrder` step."""
+        res = self._alloc_slot(
+            elem_type, init_val, scope, label=label, lifetime=lifetime, owner_id=owner_id, as_pointer=True
+        )
+        return res if isinstance(res, T.PointerRefType) else None
 
     def write_store(
         self,
@@ -575,6 +805,14 @@ class Engine:
                 self.narrow(c, child.values[c], target, reason=f"commit:{child.name}")
         if child.store:
             target.store.update(child.store)
+        if child.slot_gen:
+            target.slot_gen.update(child.slot_gen)
+        if child.owner_refs:
+            for oid, refs in child.owner_refs.items():
+                dst_list = target.owner_refs.setdefault(oid, [])
+                for rid in refs:
+                    if rid not in dst_list:
+                        dst_list.append(rid)
         if child.action_trace:
             target.action_trace.extend(child.action_trace)
             child.action_trace.clear()
@@ -588,19 +826,32 @@ class Engine:
             cur = cur.parent
 
     def _wake_quiesced_seq_watchers(self, root: Scope) -> bool:
-        """If queue emptied while a SeqStepProp is waiting on a quiesced pure statement, advance it."""
-        woke = False
-        stack = [root]
+        """If queue emptied while a SeqStepProp / FrameExitProp is waiting on a quiesced pure
+        statement, wake the deepest non-failed scope(s) first so inner frames/regions finish
+        before outer action sequences advance."""
+        candidates: List[Tuple[int, Scope, List[Propagator]]] = []
+        stack: List[Tuple[int, Scope]] = [(0, root)]
         while stack:
-            sc = stack.pop()
+            depth, sc = stack.pop()
             if sc.failed:
                 continue
-            for w in list(sc.seq_watchers):
-                if not w.done and not w.scope.is_failed():
+            active = [w for w in list(sc.seq_watchers) if not w.done and not w.scope.is_failed()]
+            if active:
+                candidates.append((depth, sc, active))
+            for ch in sc.children:
+                stack.append((depth + 1, ch))
+        if not candidates:
+            return False
+        max_depth = max(d for d, _, _ in candidates)
+        woke = False
+        for d, _, active in candidates:
+            if d == max_depth:
+                non_exit = [w for w in active if not isinstance(w, FrameExitProp)]
+                to_wake = non_exit if non_exit else active
+                for w in to_wake:
                     setattr(w, "_quiesced", True)
                     self.enqueue(w)
                     woke = True
-            stack.extend(sc.children)
         return woke
 
     def run_only(self, target_scope: Scope, max_steps: int = 5000) -> int:
@@ -679,9 +930,10 @@ class EquateProp(Propagator):
         if isinstance(ta, T.AssignableRefType) and tb is not T.ANY and not isinstance(
             tb, (T.AssignableType, T.AssignableRefType, T.SymbolicType)
         ):
-            val = eng.read_store(ta.ref_id, self.scope)
+            val = eng.read_ref(ta, self.scope)
             if val is None:
-                eng.fail_scope(self.scope, f"read of uninitialized Assignable {ta.display()}")
+                if not self.scope.is_failed():
+                    eng.fail_scope(self.scope, f"read of uninitialized Assignable {ta.display()}")
                 self.done = True
                 return
             if not isinstance(val, T.WType):
@@ -699,9 +951,10 @@ class EquateProp(Propagator):
         if isinstance(tb, T.AssignableRefType) and ta is not T.ANY and not isinstance(
             ta, (T.AssignableType, T.AssignableRefType, T.SymbolicType)
         ):
-            val = eng.read_store(tb.ref_id, self.scope)
+            val = eng.read_ref(tb, self.scope)
             if val is None:
-                eng.fail_scope(self.scope, f"read of uninitialized Assignable {tb.display()}")
+                if not self.scope.is_failed():
+                    eng.fail_scope(self.scope, f"read of uninitialized Assignable {tb.display()}")
                 self.done = True
                 return
             if not isinstance(val, T.WType):
@@ -930,20 +1183,57 @@ class FieldAccessProp(Propagator):
             self.done = True
             return
 
-        # 7. Assignable & Pointer handle properties (`.get`, `.set`, `.asPointer`, `.asAssignable`)
+        # 7. Assignable & Pointer handle properties (`.get`, `.set`, `.asPointer`, `.asAssignable`, `.isAlive`, `.lifetime`)
         if isinstance(t, (T.AssignableRefType, T.PointerRefType)):
             if self.atom_name == ".asPointer":
-                eng.narrow(self.out, T.PointerRefType(t.ref_id, t.elem, t.label), self.scope, "handle.asPointer")
+                eng.narrow(
+                    self.out,
+                    T.PointerRefType(t.ref_id, t.elem, t.label, t.gen, t.lifetime, t.owner_id),
+                    self.scope,
+                    "handle.asPointer",
+                )
                 self.done = True
                 return
             if self.atom_name == ".asAssignable":
-                eng.narrow(self.out, T.AssignableRefType(t.ref_id, t.elem, t.label), self.scope, "handle.asAssignable")
+                if isinstance(t.elem, (T.AssignableType, T.AssignableRefType)):
+                    eng.fail_scope(
+                        self.scope,
+                        "Assignable(Assignable(X)) is forbidden (ambiguous double dereference); "
+                        "use Assignable(Pointer(X)) or Pointer(Pointer(X)) instead",
+                    )
+                    self.done = True
+                    return
+                eng.narrow(
+                    self.out,
+                    T.AssignableRefType(t.ref_id, t.elem, t.label, t.gen, t.lifetime, t.owner_id),
+                    self.scope,
+                    "handle.asAssignable",
+                )
+                self.done = True
+                return
+            if self.atom_name == ".isAlive":
+                eng.narrow(
+                    self.out,
+                    T.SingletonType(T.BOOL, eng.is_ref_alive(t, self.scope)),
+                    self.scope,
+                    "handle.isAlive",
+                )
+                self.done = True
+                return
+            if self.atom_name == ".lifetime":
+                eng.narrow(
+                    self.out,
+                    T.SingletonType(T.STRING, t.lifetime),
+                    self.scope,
+                    "handle.lifetime",
+                )
                 self.done = True
                 return
             if self.atom_name == ".get":
-                val = eng.read_store(t.ref_id, self.scope)
+                val = eng.read_ref(t, self.scope)
                 if val is None:
-                    eng.fail_scope(self.scope, f"read of uninitialized handle {t.display()}")
+                    if not self.scope.is_failed():
+                        eng.fail_scope(self.scope, f"read of uninitialized handle {t.display()}")
                 else:
                     wval = val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
                     eng.narrow(self.out, wval, self.scope, "handle.get")
@@ -957,12 +1247,13 @@ class FieldAccessProp(Propagator):
                             if vt is T.ANY:
                                 return
                             if isinstance(vt, T.AssignableRefType) and not isinstance(t.elem, T.AssignableType):
-                                vt = e3.read_store(vt.ref_id, self.scope)
+                                vt = e3.read_ref(vt, self.scope)
                                 if vt is None:
-                                    e3.fail_scope(self.scope, "read of uninitialized Assignable")
+                                    if not self.scope.is_failed():
+                                        e3.fail_scope(self.scope, "read of uninitialized Assignable")
                                     self.done = True
                                     return
-                            written = e3.write_store(t.ref_id, vt, self.scope)
+                            written = e3.write_ref(t, vt, self.scope)
                             if written is not None and isinstance(written, T.WType):
                                 e3.narrow(res2, written, self.scope, "handle.set")
                             self.done = True
@@ -973,6 +1264,98 @@ class FieldAccessProp(Propagator):
                     T.ProcValueType(T.ArrowType(t.elem, t.elem, "~>>"), BuiltinProcImpl("Handle.set", _wire_bound_set), "set"),
                     self.scope,
                     "handle.set-proc",
+                )
+                self.done = True
+                return
+
+        # 7b. Region handle properties (`r.new(T, init)`, `r.new(Pointer(T), init)`, `r.new(init)`)
+        if isinstance(t, T.RegionHandleType):
+            if self.atom_name == ".new":
+                reg_id = t.region_id
+
+                def _wire_region_new_bound(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    class _RegionNewProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            at = e3.read(arg2, self.scope)
+                            if at is T.ANY:
+                                return
+                            if isinstance(at, T.TupleType) and len(at.members) == 2 and isinstance(at.members[0], T.TypeValueType):
+                                elem_t = at.members[0].target
+                                init_v = at.members[1]
+                                if init_v is T.ANY:
+                                    return
+                                if isinstance(init_v, T.AssignableRefType) and not isinstance(elem_t, T.AssignableType):
+                                    init_v = e3.read_ref(init_v, self.scope)
+                                    if init_v is None:
+                                        if not self.scope.is_failed():
+                                            e3.fail_scope(self.scope, "read of uninitialized Assignable in region.new")
+                                        self.done = True
+                                        return
+                                ref: Optional[T.WType] = (
+                                    e3.alloc_pointer(elem_t.elem, init_v, self.scope, lifetime="region", owner_id=reg_id)
+                                    if isinstance(elem_t, T.PointerType)
+                                    else e3.alloc_assignable(elem_t, init_v, self.scope, lifetime="region", owner_id=reg_id)
+                                )
+                                if ref is not None:
+                                    e3.narrow(res2, ref, self.scope, "region.new-pair")
+                                self.done = True
+                                return
+                            if isinstance(at, T.TypeValueType):
+                                ref2: Optional[T.WType] = (
+                                    e3.alloc_pointer(at.target.elem, None, self.scope, lifetime="region", owner_id=reg_id)
+                                    if isinstance(at.target, T.PointerType)
+                                    else e3.alloc_assignable(at.target, None, self.scope, lifetime="region", owner_id=reg_id)
+                                )
+                                if ref2 is not None:
+                                    e3.narrow(res2, ref2, self.scope, "region.new-type")
+                                self.done = True
+                                return
+                            if isinstance(at, T.PointerRefType):
+                                ref3 = e3.alloc_assignable(
+                                    T.PointerType(at.elem), at, self.scope, lifetime="region", owner_id=reg_id
+                                )
+                                if ref3 is not None:
+                                    e3.narrow(res2, ref3, self.scope, "region.new-ptr")
+                                self.done = True
+                                return
+                            if isinstance(at, T.ConstantType):
+                                parsed = T.parse_constant(T.NAT, at.raw)
+                                if parsed is T.EMPTY:
+                                    parsed = T.parse_constant(T.INT, at.raw)
+                                if parsed is T.EMPTY:
+                                    parsed = T.parse_constant(T.REAL, at.raw)
+                                if parsed is T.EMPTY:
+                                    parsed = T.parse_constant(T.STRING, at.raw)
+                                if parsed is T.EMPTY:
+                                    e3.fail_scope(self.scope, f"cannot infer type for region.new {at.raw}")
+                                    self.done = True
+                                    return
+                                elem_t2 = parsed.base if isinstance(parsed, T.SingletonType) else parsed
+                                ref4 = e3.alloc_assignable(elem_t2, parsed, self.scope, lifetime="region", owner_id=reg_id)
+                                if ref4 is not None:
+                                    e3.narrow(res2, ref4, self.scope, "region.new-lit")
+                                self.done = True
+                                return
+                            if isinstance(at, T.SingletonType):
+                                ref5 = e3.alloc_assignable(at.base, at, self.scope, lifetime="region", owner_id=reg_id)
+                                if ref5 is not None:
+                                    e3.narrow(res2, ref5, self.scope, "region.new-val")
+                                self.done = True
+                                return
+                            if isinstance(at, T.StructureValueType):
+                                ref6 = e3.alloc_assignable(at.struct_type, at, self.scope, lifetime="region", owner_id=reg_id)
+                                if ref6 is not None:
+                                    e3.narrow(res2, ref6, self.scope, "region.new-struct")
+                                self.done = True
+                                return
+
+                    e2.spawn(_RegionNewProp(e2.next_prop_id(), sc2, "Region.new"), [arg2, res2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.ANY, "~>>"), BuiltinProcImpl("Region.new", _wire_region_new_bound), "Region.new"),
+                    self.scope,
+                    "region.new-proc",
                 )
                 self.done = True
                 return
@@ -1867,17 +2250,34 @@ class CallProp(Propagator):
             wire_call_known(eng, self.scope, fn_t, self.arg_cell, self.res_cell, self.reversed_dir)
             return
 
-        # TypeConstructorType (List(X), Tuple[...], Set(X), Assignable(X))
+        # TypeConstructorType (List(X), Tuple[...], Set(X), Assignable(X), Pointer(X)),
+        # including when intersected with its kind signature (`Assignable : Type <=>> Type`)
+        tc_fn: Optional[T.TypeConstructorType] = None
         if isinstance(fn_t, T.TypeConstructorType):
+            tc_fn = fn_t
+        elif isinstance(fn_t, T.IntersectionType):
+            for m in fn_t.members:
+                if isinstance(m, T.TypeConstructorType):
+                    tc_fn = m
+                    break
+        if tc_fn is not None:
             if arg_t is T.ANY:
                 return  # Wait for type argument!
             if isinstance(arg_t, T.TypeValueType):
-                constructed = fn_t.ctor(arg_t.target)
-                eng.narrow(self.res_cell, T.TypeValueType(constructed), self.scope, f"ctor:{fn_t.name}")
+                if tc_fn.name == "Assignable" and isinstance(arg_t.target, (T.AssignableType, T.AssignableRefType)):
+                    eng.fail_scope(
+                        self.scope,
+                        "Assignable(Assignable(X)) is forbidden (ambiguous double dereference); "
+                        "use Assignable(Pointer(X)) or Pointer(Pointer(X)) instead",
+                    )
+                    self.done = True
+                    return
+                constructed = tc_fn.ctor(arg_t.target)
+                eng.narrow(self.res_cell, T.TypeValueType(constructed), self.scope, f"ctor:{tc_fn.name}")
                 self.done = True
                 return
             if isinstance(arg_t, T.SymbolicType):
-                eng.narrow(self.res_cell, T.TypeValueType(T.SymbolicType(f"{fn_t.name}({arg_t.name})")), self.scope)
+                eng.narrow(self.res_cell, T.TypeValueType(T.SymbolicType(f"{tc_fn.name}({arg_t.name})")), self.scope)
                 self.done = True
                 return
             # List of types for Tuple[...]
@@ -1886,8 +2286,8 @@ class CallProp(Propagator):
                     e.target if isinstance(e, T.TypeValueType) else e
                     for e in arg_t.value
                 ]
-                constructed = fn_t.ctor(T.make_tuple_type(elem_types))
-                eng.narrow(self.res_cell, T.TypeValueType(constructed), self.scope, f"ctor:{fn_t.name}")
+                constructed = tc_fn.ctor(T.make_tuple_type(elem_types))
+                eng.narrow(self.res_cell, T.TypeValueType(constructed), self.scope, f"ctor:{tc_fn.name}")
                 self.done = True
                 return
             return
@@ -1962,9 +2362,10 @@ class ClosureCallProp(Propagator):
                 and not isinstance(dom, (T.AssignableType, T.AssignableRefType, T.SymbolicType))
                 and T.meet(in_t.elem, dom) is not T.EMPTY
             ):
-                val = eng.read_store(in_t.ref_id, self.scope)
+                val = eng.read_ref(in_t, self.scope)
                 if val is None:
-                    eng.fail_scope(self.scope, f"read of uninitialized Assignable {in_t.display()}")
+                    if not self.scope.is_failed():
+                        eng.fail_scope(self.scope, f"read of uninitialized Assignable {in_t.display()}")
                     self.done = True
                     return
                 wval = val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
@@ -2154,6 +2555,8 @@ OP_UNIT = '{["("] [")"]}'
 OP_REV = '{(95)["⁻¹"]}'
 OP_NAMED_VAL = '{(72)["->"](71)}'
 OP_NEW = '{["new"](95)}'
+OP_LOCAL = '{["local"](95)}'
+OP_STATIC = '{["static"](95)}'
 OP_ASSIGN = '{(19)[":="](18)}'
 OP_ADD_ASSIGN = '{(19)["+:="](18)}'
 OP_SUB_ASSIGN = '{(19)["-:="](18)}'
@@ -2161,6 +2564,8 @@ OP_MUL_ASSIGN = '{(19)["×:="](18)}'
 
 ACTION_OP_IDS: Set[str] = {
     OP_NEW,
+    OP_LOCAL,
+    OP_STATIC,
     OP_ASSIGN,
     OP_ADD_ASSIGN,
     OP_SUB_ASSIGN,
@@ -2202,7 +2607,7 @@ def _extract_product_members(node: Optional[A.AstNode]) -> Optional[Tuple[A.AstN
 
 def _extract_header_type(node: Optional[A.AstNode], env: Dict[str, Cell], eng: Engine, scope: Scope) -> T.WType:
     """Compute the static outer WType of a closure domain or codomain AST (ignoring binder names)."""
-    if node is None:
+    if node is None or isinstance(node, (A.AstNewIdentifier, A.AstUnderscoreId)):
         return T.ANY
     # Product `A * B * ...`
     prod_members = _extract_product_members(node)
@@ -2240,7 +2645,7 @@ def _looks_like_type_pattern(node: A.AstCall) -> bool:
     # Operator calls like `List(X)`, `Nat//[0,1]`, `A =>> B`, `A * B` are type expressions, NOT bindings!
     if isinstance(fn, A.AstIdentifier):
         if fn.identifier.startswith("{") or fn.identifier in (
-            "List", "Set", "MultiSet", "Tuple", "Vector", "Assignable",
+            "List", "Set", "MultiSet", "Tuple", "Vector", "Assignable", "Pointer",
             "Union", "Intersection", "DisjointUnion", "Total", "NamedValue",
             "Relation", "Equivalence", "Decidable", "Distinguishable",
             "StructureHom", "StructureIso", "Unique%", "Eq%", "Neq%", "Not%",
@@ -2273,7 +2678,10 @@ def _bind_header_pattern(
     scope: Scope,
 ) -> None:
     """Wire a closure's domain or codomain pattern AST against `target_cell`."""
-    if node is None:
+    if node is None or isinstance(node, A.AstUnderscoreId):
+        return
+    if isinstance(node, A.AstNewIdentifier):
+        local_env[node.identifier] = target_cell
         return
 
     # Tuple product pattern `P1 * P2 * ...`
@@ -2372,6 +2780,81 @@ def _predeclare_pattern_vars(
         _predeclare_pattern_vars(node.param(), hint_type, env, eng, scope)
 
 
+def _ast_uses_local(node: A.AstNode) -> bool:
+    """Return True if `node` allocates a `local` reference directly (not inside a nested closure literal)."""
+    if isinstance(node, A.AstClosure):
+        return False
+    if isinstance(node, A.AstCall):
+        if _is_op_call(node, OP_LOCAL):
+            return True
+        return _ast_uses_local(node.funct()) or _ast_uses_local(node.param())
+    if isinstance(node, A.AstEqual):
+        return _ast_uses_local(node.lhs) or _ast_uses_local(node.rhs)
+    if isinstance(node, A.AstTuple):
+        return any(_ast_uses_local(m) for m in node.members)
+    if isinstance(node, A.AstSemicolon):
+        return any(_ast_uses_local(s) for s in node.stmts)
+    if isinstance(node, A.AstSuccessTarget):
+        return _ast_uses_local(node.expr)
+    return False
+
+
+class FrameExitProp(Propagator):
+    """Waits for a lexical `local` frame or `withRegion` arena scope to finish, enforces
+    non-escape of owned references in the return value, frees all owned slots via
+    generation bump, and commits outer mutations to the parent scope."""
+
+    def __init__(
+        self,
+        pid: int,
+        parent_scope: Scope,
+        child_scope: Scope,
+        owner_id: int,
+        body_out: Cell,
+        outer_out: Cell,
+        label: str = "FrameExit",
+    ) -> None:
+        super().__init__(pid, parent_scope, name=f"{label}(#{owner_id})")
+        self.child_scope = child_scope
+        self.owner_id = owner_id
+        self.body_out = body_out
+        self.outer_out = outer_out
+        self._quiesced = False
+        child_scope.watch_failure(self)
+        child_scope.seq_watchers.append(self)
+
+    def step(self, eng: Engine) -> None:
+        if self.scope.is_failed():
+            self.done = True
+            return
+        if self.child_scope.failed:
+            if self in self.child_scope.seq_watchers:
+                self.child_scope.seq_watchers.remove(self)
+            eng.fail_scope(self.scope, self.child_scope.fail_reason)
+            self.done = True
+            return
+        if self.child_scope.has_active_propagators():
+            has_queued = any(
+                self.child_scope.is_ancestor_of(p.scope) and not p.done
+                for p in eng.queue
+            )
+            if has_queued or not (self._quiesced and not self.child_scope.has_pending_seq()):
+                self._quiesced = False
+                return
+        self._quiesced = False
+        if self in self.child_scope.seq_watchers:
+            self.child_scope.seq_watchers.remove(self)
+        res_val = eng.read(self.body_out, self.child_scope)
+        if not eng.check_no_escape_from_owner(res_val, self.owner_id, self.child_scope):
+            eng.fail_scope(self.scope, self.child_scope.fail_reason)
+            self.done = True
+            return
+        eng.close_owner(self.owner_id, self.child_scope)
+        eng.commit_scope(self.child_scope, self.scope)
+        eng.narrow(self.outer_out, res_val, self.scope, f"exit:{self.name}")
+        self.done = True
+
+
 def _instantiate_closure_body(
     eng: Engine,
     scope: Scope,
@@ -2379,17 +2862,31 @@ def _instantiate_closure_body(
     in_cell: Cell,
     out_cell: Cell,
 ) -> None:
-    # Use a tracking wrapper scope only for recursion depth metadata on the same scope
-    _record_active_closure(scope, id(impl.node))
+    uses_local = _ast_uses_local(impl.node.expr)
+    if uses_local:
+        frame_owner = eng.new_owner("local", scope.local_owner_id)
+        exec_scope = eng.new_scope(scope, name=f"local_frame({impl.name})")
+        exec_scope.local_owner_id = frame_owner
+        cur_out = eng.read(out_cell, scope)
+        exec_out = eng.new_cell("frame_out", cur_out, exec_scope)
+    else:
+        frame_owner = 0
+        exec_scope = scope
+        exec_out = out_cell
+
+    # Use a tracking wrapper scope only for recursion depth metadata on the execution scope
+    _record_active_closure(exec_scope, id(impl.node))
     local_env = impl.env_dict()
     local_env["$in"] = in_cell
     local_env["$"] = in_cell
-    local_env["$out"] = out_cell
+    local_env["$out"] = exec_out
 
     # Bind domain & codomain header patterns (`Complex`z * Complex`w`, `Nat`fn`, `Nat(`m+1)`)
-    _bind_header_pattern(impl.node.domain, in_cell, local_env, eng, scope)
-    _bind_header_pattern(impl.node.codomain, out_cell, local_env, eng, scope)
-    if scope.is_failed():
+    _bind_header_pattern(impl.node.domain, in_cell, local_env, eng, exec_scope)
+    _bind_header_pattern(impl.node.codomain, exec_out, local_env, eng, exec_scope)
+    if exec_scope.is_failed():
+        if uses_local:
+            eng.fail_scope(scope, exec_scope.fail_reason)
         return
 
     # If the body explicitly mentions `$out` or codomain bound an identifier (like `Nat`fn`),
@@ -2399,13 +2896,20 @@ def _instantiate_closure_body(
 
     # Pre-declare any top-level new identifiers introduced in the body so mutually/recursively
     # referenced local helpers (like `f2n` in `factorial`!) are visible across the block!
-    _predeclare_block_idents(impl.node.expr, local_env, eng, scope, shadow=True)
+    _predeclare_block_idents(impl.node.expr, local_env, eng, exec_scope, shadow=True)
 
     if explicit_out:
         sink = eng.new_cell("body_sink")
-        compile_expr(impl.node.expr, local_env, eng, scope, sink)
+        compile_expr(impl.node.expr, local_env, eng, exec_scope, sink)
     else:
-        compile_expr(impl.node.expr, local_env, eng, scope, out_cell)
+        compile_expr(impl.node.expr, local_env, eng, exec_scope, exec_out)
+
+    if uses_local:
+        exit_prop = FrameExitProp(
+            eng.next_prop_id(), scope, exec_scope, frame_owner, exec_out, out_cell, label="LocalFrameExit"
+        )
+        if exec_scope.failed or not exec_scope.has_active_propagators():
+            eng.enqueue(exit_prop)
 
 
 def _predeclare_block_idents(
@@ -2767,9 +3271,15 @@ def compile_expr(
 
     # 14. Procedure Call `fn(arg)`
     if isinstance(node, A.AstCall):
-        # Special two-form support for `new T` / `new T initVal` / `new(T, initVal)` / `new initVal`
+        # Special two-form support for `new`/`local`/`static` (e.g. `new T init`, `local(T, init)`, `static T init`)
         if _is_op_call(node, OP_NEW):
-            _compile_new_assignable(node.param(), env, eng, scope, out_cell, label=name_hint)
+            _compile_alloc_assignable(node.param(), env, eng, scope, out_cell, label=name_hint, lifetime="heap")
+            return
+        if _is_op_call(node, OP_LOCAL):
+            _compile_alloc_assignable(node.param(), env, eng, scope, out_cell, label=name_hint, lifetime="local")
+            return
+        if _is_op_call(node, OP_STATIC):
+            _compile_alloc_assignable(node.param(), env, eng, scope, out_cell, label=name_hint, lifetime="static")
             return
         fn_cell = eng.new_cell(f"fn({str(node.funct())[:20]})")
         arg_cell = eng.new_cell("arg")
@@ -3261,16 +3771,18 @@ def synthesize_combinable_struct(
                 tl = e.read(lc, self.scope)
                 tr = e.read(rc, self.scope)
                 if isinstance(tl, T.AssignableRefType):
-                    sv = e.read_store(tl.ref_id, self.scope)
+                    sv = e.read_ref(tl, self.scope)
                     if sv is None:
-                        e.fail_scope(self.scope, "read of uninitialized Assignable")
+                        if not self.scope.is_failed():
+                            e.fail_scope(self.scope, "read of uninitialized Assignable")
                         self.done = True
                         return
                     tl = sv if isinstance(sv, T.WType) else getattr(sv, "abstract_type", T.ANY)
                 if isinstance(tr, T.AssignableRefType):
-                    sv = e.read_store(tr.ref_id, self.scope)
+                    sv = e.read_ref(tr, self.scope)
                     if sv is None:
-                        e.fail_scope(self.scope, "read of uninitialized Assignable")
+                        if not self.scope.is_failed():
+                            e.fail_scope(self.scope, "read of uninitialized Assignable")
                         self.done = True
                         return
                     tr = sv if isinstance(sv, T.WType) else getattr(sv, "abstract_type", T.ANY)
@@ -3401,7 +3913,7 @@ def _ast_has_action(node: A.AstNode, env: Dict[str, Cell], eng: Engine, scope: S
     if isinstance(node, A.AstCall):
         fn = node.funct()
         if isinstance(fn, A.AstIdentifier):
-            if fn.identifier in ACTION_OP_IDS:
+            if fn.identifier in ACTION_OP_IDS or fn.identifier in ("delete", "isAlive", "withRegion", "regionNew"):
                 return True
             c = env.get(fn.identifier)
             if c is not None:
@@ -3411,7 +3923,11 @@ def _ast_has_action(node: A.AstNode, env: Dict[str, Cell], eng: Engine, scope: S
                     return True
                 if isinstance(ft, (T.AssignableType, T.AssignableRefType)):
                     return True
-        if isinstance(node.param(), A.AstLiteral) and node.param().const in (".get", ".set"):
+        if (
+            isinstance(node.param(), A.AstLiteral)
+            and node.param().const in (".get", ".set", ".new", ".isAlive")
+            and not (isinstance(fn, A.AstIdentifier) and fn.identifier == "$builtin")
+        ):
             return True
         return _ast_has_action(fn, env, eng, scope) or _ast_has_action(node.param(), env, eng, scope)
     if isinstance(node, A.AstEqual):
@@ -3497,93 +4013,122 @@ def _compile_action_sequence(
     eng.enqueue(prop)
 
 
-def _compile_new_assignable(
+def _compile_alloc_assignable(
     arg_node: A.AstNode,
     env: Dict[str, Cell],
     eng: Engine,
     scope: Scope,
     out_cell: Cell,
     label: str = "",
+    lifetime: str = "heap",
 ) -> None:
-    """Compile `new T`, `new T initVal`, `new(T, initVal)`, or `new initVal`."""
-    # Check for two-arg space/juxtaposition form `new Nat 0` or `new List(Nat) [1, 2]`!
+    """Compile `new`/`local`/`static` in all forms: `kw T`, `kw T initVal`, `kw(T, initVal)`, or `kw initVal`."""
+    owner_id = scope.local_owner_id if lifetime == "local" else 0
+    kw = "new" if lifetime == "heap" else lifetime
+
+    # Check for two-arg space/juxtaposition form `new Nat 0` or `local List(Nat) [1, 2]`!
     if isinstance(arg_node, A.AstCall) and not _is_op_call(arg_node, OP_COMMA):
         fn_ast = arg_node.funct()
         val_ast = arg_node.param()
         if not (isinstance(val_ast, A.AstLiteral) and T.is_atom_literal(val_ast.const)):
             # Probe whether `fn_ast` evaluates to a concrete `TypeValueType` (e.g. `Nat`, `List(Nat)`),
             # as opposed to a `TypeConstructorType` like `List` in `new List(Nat)`!
-            tmp_sc = eng.new_scope(scope, name="new_probe")
-            fn_c = eng.new_cell("new_fn")
+            tmp_sc = eng.new_scope(scope, name=f"{kw}_probe")
+            fn_c = eng.new_cell(f"{kw}_fn")
             compile_expr(fn_ast, env, eng, tmp_sc, fn_c)
             eng.run_only(tmp_sc)
             ft = eng.read(fn_c, tmp_sc)
             if isinstance(ft, T.TypeValueType):
-                val_c = eng.new_cell("new_init")
+                val_c = eng.new_cell(f"{kw}_init")
                 compile_expr(val_ast, env, eng, scope, val_c)
 
-                class _NewTwoArgProp(Propagator):
+                class _AllocTwoArgProp(Propagator):
                     def step(self, e: Engine) -> None:
                         vt = e.read(val_c, self.scope)
                         if vt is T.ANY:
                             return
-                        if isinstance(vt, T.AssignableRefType) and not isinstance(ft.target, T.AssignableType):
-                            vt = e.read_store(vt.ref_id, self.scope)
+                        elem_check = ft.target.elem if isinstance(ft.target, T.PointerType) else ft.target
+                        if isinstance(vt, T.AssignableRefType) and not isinstance(elem_check, T.AssignableType):
+                            vt = e.read_ref(vt, self.scope)
                             if vt is None:
-                                e.fail_scope(self.scope, "read of uninitialized Assignable in new")
+                                if not self.scope.is_failed():
+                                    e.fail_scope(self.scope, f"read of uninitialized Assignable in {kw}")
                                 self.done = True
                                 return
                         if isinstance(ft.target, T.PointerType):
-                            ref: Optional[T.WType] = e.alloc_pointer(ft.target.elem, vt, self.scope, label=label)
+                            ref: Optional[T.WType] = e.alloc_pointer(
+                                ft.target.elem, vt, self.scope, label=label, lifetime=lifetime, owner_id=owner_id
+                            )
                         else:
-                            ref = e.alloc_assignable(ft.target, vt, self.scope, label=label)
+                            ref = e.alloc_assignable(
+                                ft.target, vt, self.scope, label=label, lifetime=lifetime, owner_id=owner_id
+                            )
                         if ref is not None:
-                            e.narrow(out_cell, ref, self.scope, "new-init")
+                            e.narrow(out_cell, ref, self.scope, f"{kw}-init")
                         self.done = True
 
-                eng.spawn(_NewTwoArgProp(eng.next_prop_id(), scope, f"New({ft.target.display()})"), [val_c])
+                eng.spawn(_AllocTwoArgProp(eng.next_prop_id(), scope, f"{kw}({ft.target.display()})"), [val_c])
                 return
 
-    # Single-argument form: `new T`, `new(T, v)`, or `new v`
-    arg_c = eng.new_cell("new_arg")
+    # Single-argument form: `kw T`, `kw(T, v)`, or `kw v`
+    arg_c = eng.new_cell(f"{kw}_arg")
     compile_expr(arg_node, env, eng, scope, arg_c)
 
-    class _NewSingleProp(Propagator):
+    class _AllocSingleProp(Propagator):
         def step(self, e: Engine) -> None:
             at = e.read(arg_c, self.scope)
             if at is T.ANY:
                 return
-            # `new(T, v)`
+            # `kw(T, v)`
             if isinstance(at, T.TupleType) and len(at.members) == 2 and isinstance(at.members[0], T.TypeValueType):
                 elem_t = at.members[0].target
                 init_v = at.members[1]
                 if init_v is T.ANY:
                     return
-                if isinstance(init_v, T.AssignableRefType) and not isinstance(elem_t, T.AssignableType):
-                    init_v = e.read_store(init_v.ref_id, self.scope)
+                elem_check2 = elem_t.elem if isinstance(elem_t, T.PointerType) else elem_t
+                if isinstance(init_v, T.AssignableRefType) and not isinstance(elem_check2, T.AssignableType):
+                    init_v = e.read_ref(init_v, self.scope)
                     if init_v is None:
-                        e.fail_scope(self.scope, "read of uninitialized Assignable in new")
+                        if not self.scope.is_failed():
+                            e.fail_scope(self.scope, f"read of uninitialized Assignable in {kw}")
                         self.done = True
                         return
                 if isinstance(elem_t, T.PointerType):
-                    ref_p: Optional[T.WType] = e.alloc_pointer(elem_t.elem, init_v, self.scope, label=label)
+                    ref_p: Optional[T.WType] = e.alloc_pointer(
+                        elem_t.elem, init_v, self.scope, label=label, lifetime=lifetime, owner_id=owner_id
+                    )
                 else:
-                    ref_p = e.alloc_assignable(elem_t, init_v, self.scope, label=label)
+                    ref_p = e.alloc_assignable(
+                        elem_t, init_v, self.scope, label=label, lifetime=lifetime, owner_id=owner_id
+                    )
                 if ref_p is not None:
-                    e.narrow(out_cell, ref_p, self.scope, "new-pair")
+                    e.narrow(out_cell, ref_p, self.scope, f"{kw}-pair")
                 self.done = True
                 return
-            # `new T` or `new Pointer(T)` (uninitialized)
+            # `kw T` or `kw Pointer(T)` (uninitialized)
             if isinstance(at, T.TypeValueType):
                 if isinstance(at.target, T.PointerType):
-                    ref_u: Optional[T.WType] = e.alloc_pointer(at.target.elem, None, self.scope, label=label)
+                    ref_u: Optional[T.WType] = e.alloc_pointer(
+                        at.target.elem, None, self.scope, label=label, lifetime=lifetime, owner_id=owner_id
+                    )
                 else:
-                    ref_u = e.alloc_assignable(at.target, None, self.scope, label=label)
+                    ref_u = e.alloc_assignable(
+                        at.target, None, self.scope, label=label, lifetime=lifetime, owner_id=owner_id
+                    )
                 if ref_u is not None:
-                    e.narrow(out_cell, ref_u, self.scope, "new-type")
+                    e.narrow(out_cell, ref_u, self.scope, f"{kw}-type")
                 self.done = True
                 return
-            # `new v` (infer element type from initial value!)
+            # `kw p` where `p : Pointer(T)` -> allocates `Assignable(Pointer(T))` initialized to `p`!
+            if isinstance(at, T.PointerRefType):
+                ref_ptr = e.alloc_assignable(
+                    T.PointerType(at.elem), at, self.scope, label=label, lifetime=lifetime, owner_id=owner_id
+                )
+                if ref_ptr is not None:
+                    e.narrow(out_cell, ref_ptr, self.scope, f"{kw}-ptr")
+                self.done = True
+                return
+            # `kw v` (infer element type from initial value!)
             if isinstance(at, T.ConstantType):
                 parsed = T.parse_constant(T.NAT, at.raw)
                 if parsed is T.EMPTY:
@@ -3593,29 +4138,31 @@ def _compile_new_assignable(
                 if parsed is T.EMPTY:
                     parsed = T.parse_constant(T.STRING, at.raw)
                 if parsed is T.EMPTY:
-                    e.fail_scope(self.scope, f"cannot infer type for new {at.raw}")
+                    e.fail_scope(self.scope, f"cannot infer type for {kw} {at.raw}")
                     self.done = True
                     return
                 elem_t = parsed.base if isinstance(parsed, T.SingletonType) else parsed
-                ref = e.alloc_assignable(elem_t, parsed, self.scope, label=label)
+                ref = e.alloc_assignable(elem_t, parsed, self.scope, label=label, lifetime=lifetime, owner_id=owner_id)
                 if ref is not None:
-                    e.narrow(out_cell, ref, self.scope, "new-lit")
+                    e.narrow(out_cell, ref, self.scope, f"{kw}-lit")
                 self.done = True
                 return
             if isinstance(at, T.SingletonType):
-                ref = e.alloc_assignable(at.base, at, self.scope, label=label)
+                ref = e.alloc_assignable(at.base, at, self.scope, label=label, lifetime=lifetime, owner_id=owner_id)
                 if ref is not None:
-                    e.narrow(out_cell, ref, self.scope, "new-val")
+                    e.narrow(out_cell, ref, self.scope, f"{kw}-val")
                 self.done = True
                 return
             if isinstance(at, T.StructureValueType):
-                ref = e.alloc_assignable(at.struct_type, at, self.scope, label=label)
+                ref = e.alloc_assignable(
+                    at.struct_type, at, self.scope, label=label, lifetime=lifetime, owner_id=owner_id
+                )
                 if ref is not None:
-                    e.narrow(out_cell, ref, self.scope, "new-struct")
+                    e.narrow(out_cell, ref, self.scope, f"{kw}-struct")
                 self.done = True
                 return
 
-    eng.spawn(_NewSingleProp(eng.next_prop_id(), scope, "NewAssignable"), [arg_c])
+    eng.spawn(_AllocSingleProp(eng.next_prop_id(), scope, f"Alloc({kw})"), [arg_c])
 
 
 def make_assignable_get_proc(elem: T.WType) -> T.ProcValueType:
@@ -3627,9 +4174,10 @@ def make_assignable_get_proc(elem: T.WType) -> T.ProcValueType:
                 if at is T.ANY:
                     return
                 if isinstance(at, T.AssignableRefType):
-                    val = e.read_store(at.ref_id, self.scope)
+                    val = e.read_ref(at, self.scope)
                     if val is None:
-                        e.fail_scope(self.scope, f"read of uninitialized Assignable {at.display()}")
+                        if not self.scope.is_failed():
+                            e.fail_scope(self.scope, f"read of uninitialized Assignable {at.display()}")
                     else:
                         wval = val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
                         e.narrow(res_c, wval, self.scope, "Assignable.get")
@@ -3668,12 +4216,13 @@ def make_assignable_set_proc(elem: T.WType) -> T.ProcValueType:
                     self.done = True
                     return
                 if isinstance(rt, T.AssignableRefType):
-                    rt = e.read_store(rt.ref_id, self.scope)
+                    rt = e.read_ref(rt, self.scope)
                     if rt is None:
-                        e.fail_scope(self.scope, "read of uninitialized Assignable")
+                        if not self.scope.is_failed():
+                            e.fail_scope(self.scope, "read of uninitialized Assignable")
                         self.done = True
                         return
-                written = e.write_store(lt.ref_id, rt, self.scope)
+                written = e.write_ref(lt, rt, self.scope)
                 if written is not None and isinstance(written, T.WType):
                     e.narrow(res_c, written, self.scope, "Assignable.set")
                 self.done = True

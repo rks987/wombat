@@ -65,7 +65,14 @@
 # --- Collection & State Constructors (Class-level functors Type <=>> Type) ---
 `Assignable = $builtin.Assignable : Type <=>> Type;
 `Pointer = $builtin.Pointer : Type <=>> Type;
+`Region = $builtin.Region : Type;
 `{["new"](95)} = $builtin.newAssignable;
+`{["local"](95)} = $builtin.localAssignable;
+`{["static"](95)} = $builtin.staticAssignable;
+`delete = $builtin.deleteRef;
+`isAlive = $builtin.isAlive;
+`withRegion = $builtin.withRegion;
+`regionNew = $builtin.regionNew;
 `{(19)[":="](18)} = $builtin.assign;
 `{(19)["+:="](18)} = $builtin.addAssign;
 `{(19)["-:="](18)} = $builtin.subAssign;

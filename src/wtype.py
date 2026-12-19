@@ -104,6 +104,7 @@ MULTIVECTOR = PrimType("Multivector")
 POINT = PrimType("Point")
 QUANTITY = PrimType("Quantity")
 TIME_ORDER = PrimType("TimeOrder")
+REGION = PrimType("Region")
 
 # Direct `isa` parent edges among ground/kind types (transitive closure computed below)
 _PRIM_SUPERS: Dict[WType, Tuple[WType, ...]] = {
@@ -127,6 +128,7 @@ _PRIM_SUPERS: Dict[WType, Tuple[WType, ...]] = {
     STRING: (TYPE,),
     REAL: (TYPE,),
     TIME_ORDER: (TYPE,),
+    REGION: (TYPE,),
     STRUCTURE_TYPE_KIND: (CLASS,),
     QUOTIENT_TYPE_KIND: (CLASS,),
     TYPE: (CLASS,),
@@ -155,6 +157,7 @@ _DISJOINT_FAMILIES: Dict[WType, str] = {
     POINT: "point",
     QUANTITY: "quantity",
     TIME_ORDER: "time",
+    REGION: "region",
 }
 
 
@@ -252,19 +255,28 @@ class AssignableType(WType):
 
 @dataclass(frozen=True)
 class AssignableRefType(WType):
-    """Concrete heap handle singleton pointing to mutable slot `ref_id` of element type `elem`."""
+    """Concrete mutable handle singleton pointing to slot `ref_id` of element type `elem`.
+
+    Carries generational counter `gen` (incremented on `delete` or block/region exit),
+    `lifetime` (`"heap" | "local" | "static" | "region"`), and `owner_id` (lexical frame
+    or region arena ID; `0` for `"heap"` and `"static"`).
+    """
     ref_id: int
     elem: WType
     label: str = ""
+    gen: int = 1
+    lifetime: str = "heap"
+    owner_id: int = 0
 
     def display(self) -> str:
         tag = self.label or f"#{self.ref_id}"
-        return f"Assignable({self.elem.display()})//[@{tag}]"
+        lt = "" if self.lifetime == "heap" else f":{self.lifetime}"
+        return f"Assignable({self.elem.display()})//[@{tag}{lt}]"
 
 
 @dataclass(frozen=True)
 class PointerType(WType):
-    """Heap-allocated mutable handle `Pointer(elem)` — identical to `Assignable(elem)`
+    """Mutable handle `Pointer(elem)` — identical to `Assignable(elem)`
     except it does NOT implicitly convert/dereference (`no Pointer(X) convertsTo X`),
     so pointer values can be passed, stored, and moved around safely without Algol-68
     over-eager dereferencing."""
@@ -276,14 +288,29 @@ class PointerType(WType):
 
 @dataclass(frozen=True)
 class PointerRefType(WType):
-    """Concrete heap handle singleton for `Pointer(elem)` (never auto-dereferenced)."""
+    """Concrete mutable handle singleton for `Pointer(elem)` (never auto-dereferenced)."""
     ref_id: int
     elem: WType
     label: str = ""
+    gen: int = 1
+    lifetime: str = "heap"
+    owner_id: int = 0
 
     def display(self) -> str:
         tag = self.label or f"#{self.ref_id}"
-        return f"Pointer({self.elem.display()})//[@{tag}]"
+        lt = "" if self.lifetime == "heap" else f":{self.lifetime}"
+        return f"Pointer({self.elem.display()})//[@{tag}{lt}]"
+
+
+@dataclass(frozen=True)
+class RegionHandleType(WType):
+    """Scoped arena handle passed into `withRegion { `r : ... }`."""
+    region_id: int
+    label: str = ""
+
+    def display(self) -> str:
+        tag = self.label or f"#{self.region_id}"
+        return f"Region//[@{tag}]"
 
 
 @dataclass(frozen=True)
@@ -1002,7 +1029,7 @@ def is_subtype(a: WType, b: WType) -> bool:
         if isinstance(b, AssignableType):
             return is_subtype(a.elem, b.elem)
         if isinstance(b, AssignableRefType):
-            return a.ref_id == b.ref_id
+            return a.ref_id == b.ref_id and a.gen == b.gen
         return False
     # Pointers: identical subtyping to Assignables, disjoint from elem & Assignable
     if isinstance(a, PointerType) and isinstance(b, PointerType):
@@ -1011,7 +1038,14 @@ def is_subtype(a: WType, b: WType) -> bool:
         if isinstance(b, PointerType):
             return is_subtype(a.elem, b.elem)
         if isinstance(b, PointerRefType):
-            return a.ref_id == b.ref_id
+            return a.ref_id == b.ref_id and a.gen == b.gen
+        return False
+    # Region handles
+    if isinstance(a, RegionHandleType):
+        if b is REGION:
+            return True
+        if isinstance(b, RegionHandleType):
+            return a.region_id == b.region_id
         return False
 
     # Intervals & Probability Distributions
@@ -1139,6 +1173,10 @@ def _known_disjoint(a: WType, b: WType) -> bool:
         return True
     if isinstance(b, (PointerType, PointerRefType)) and not isinstance(a, (PointerType, PointerRefType, AnyType, SymbolicType, UnionType, IntersectionType)):
         return True
+    if isinstance(a, RegionHandleType) and not isinstance(b, (RegionHandleType, AnyType, SymbolicType, UnionType, IntersectionType)) and b is not REGION:
+        return True
+    if isinstance(b, RegionHandleType) and not isinstance(a, (RegionHandleType, AnyType, SymbolicType, UnionType, IntersectionType)) and a is not REGION:
+        return True
     return False
 
 
@@ -1242,27 +1280,33 @@ def meet(a: WType, b: WType) -> WType:
         return EMPTY if m is EMPTY else AssignableType(m)
     if isinstance(a, AssignableRefType) and isinstance(b, AssignableType):
         m = meet(a.elem, b.elem)
-        return EMPTY if m is EMPTY else AssignableRefType(a.ref_id, m, a.label)
+        return EMPTY if m is EMPTY else AssignableRefType(a.ref_id, m, a.label, a.gen, a.lifetime, a.owner_id)
     if isinstance(b, AssignableRefType) and isinstance(a, AssignableType):
         return meet(b, a)
     if isinstance(a, AssignableRefType) and isinstance(b, AssignableRefType):
-        if a.ref_id != b.ref_id:
+        if a.ref_id != b.ref_id or a.gen != b.gen:
             return EMPTY
         m = meet(a.elem, b.elem)
-        return EMPTY if m is EMPTY else AssignableRefType(a.ref_id, m, a.label or b.label)
+        return EMPTY if m is EMPTY else AssignableRefType(a.ref_id, m, a.label or b.label, a.gen, a.lifetime, a.owner_id)
     if isinstance(a, PointerType) and isinstance(b, PointerType):
         m = meet(a.elem, b.elem)
         return EMPTY if m is EMPTY else PointerType(m)
     if isinstance(a, PointerRefType) and isinstance(b, PointerType):
         m = meet(a.elem, b.elem)
-        return EMPTY if m is EMPTY else PointerRefType(a.ref_id, m, a.label)
+        return EMPTY if m is EMPTY else PointerRefType(a.ref_id, m, a.label, a.gen, a.lifetime, a.owner_id)
     if isinstance(b, PointerRefType) and isinstance(a, PointerType):
         return meet(b, a)
     if isinstance(a, PointerRefType) and isinstance(b, PointerRefType):
-        if a.ref_id != b.ref_id:
+        if a.ref_id != b.ref_id or a.gen != b.gen:
             return EMPTY
         m = meet(a.elem, b.elem)
-        return EMPTY if m is EMPTY else PointerRefType(a.ref_id, m, a.label or b.label)
+        return EMPTY if m is EMPTY else PointerRefType(a.ref_id, m, a.label or b.label, a.gen, a.lifetime, a.owner_id)
+    if isinstance(a, RegionHandleType) and b is REGION:
+        return a
+    if isinstance(b, RegionHandleType) and a is REGION:
+        return b
+    if isinstance(a, RegionHandleType) and isinstance(b, RegionHandleType):
+        return a if a.region_id == b.region_id else EMPTY
 
     # StructureType meets (same lineage -> fieldwise meet!)
     if isinstance(a, StructureType) and isinstance(b, StructureType):
@@ -1399,6 +1443,15 @@ def _meet_singleton(s: SingletonType, other: WType) -> WType:
         if _value_fits_numeric(s.value, other):
             return make_number_singleton(s.value, other)
         return EMPTY
+    if isinstance(s.base, ListType) and isinstance(other, ListType) and isinstance(s.value, tuple):
+        narrowed_items: List[WType] = []
+        for item in s.value:
+            mi = meet(item, other.elem) if isinstance(item, WType) else item
+            if mi is EMPTY:
+                return EMPTY
+            narrowed_items.append(mi)
+        elem_t = join_all(narrowed_items) if narrowed_items else EMPTY
+        return SingletonType(ListType(elem_t), tuple(narrowed_items))
     if isinstance(other, IntersectionType):
         acc: WType = s
         for m in other.members:
@@ -1534,7 +1587,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, OscAlgType, OscValueType, VirAlgType, VirValueType, PointValueType, AffineScalarValueType, QuantityValueType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, RegionHandleType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, OscAlgType, OscValueType, VirAlgType, VirValueType, PointValueType, AffineScalarValueType, QuantityValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True

@@ -47,9 +47,10 @@ def _split_pair(eng: E.Engine, scope: E.Scope, arg_cell: E.Cell, name_l: str = "
 def _deref_val(eng: E.Engine, scope: E.Scope, t: T.WType) -> T.WType:
     """Implicit Algol 68 dereferencing (`Assignable(X) convertsTo X`) for value-consuming ops."""
     if isinstance(t, T.AssignableRefType):
-        val = eng.read_store(t.ref_id, scope)
+        val = eng.read_ref(t, scope)
         if val is None:
-            eng.fail_scope(scope, f"read of uninitialized Assignable {t.display()}")
+            if not scope.is_failed():
+                eng.fail_scope(scope, f"read of uninitialized Assignable {t.display()}")
             return T.EMPTY
         return val if isinstance(val, T.WType) else getattr(val, "abstract_type", T.ANY)
     return t
@@ -1137,48 +1138,195 @@ def _make_compare_wire(mode: str):
 
 
 # ---------------------------------------------------------------------------
-# Mutable State Actions (`new`, `:=`, `+:=`, `-:=`, `×:=`)
+# Mutable State Actions (`new`, `local`, `static`, `delete`, `isAlive`, `withRegion`, `:=`, `+:=`, `-:=`, `×:=`)
 # ---------------------------------------------------------------------------
 
-def _wire_new_assignable(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
-    """First-class `$builtin.newAssignable` supporting `T`, `(T, init)`, or `init`."""
-    class _NewProp(E.Propagator):
+def _make_alloc_wire(lifetime: str):
+    """First-class `$builtin.newAssignable`/`localAssignable`/`staticAssignable`."""
+    kw = "new" if lifetime == "heap" else lifetime
+
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        owner_id = scope.local_owner_id if lifetime == "local" else 0
+
+        class _AllocProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                at = e.read(arg_c, self.scope)
+                if at is T.ANY:
+                    return
+                if isinstance(at, T.TupleType) and len(at.members) == 2 and isinstance(at.members[0], T.TypeValueType):
+                    elem_t = at.members[0].target
+                    init_v = _deref_val(e, self.scope, at.members[1])
+                    if self.scope.is_failed() or init_v is T.ANY:
+                        return
+                    ref: Optional[T.WType] = (
+                        e.alloc_pointer(elem_t.elem, init_v, self.scope, lifetime=lifetime, owner_id=owner_id)
+                        if isinstance(elem_t, T.PointerType)
+                        else e.alloc_assignable(elem_t, init_v, self.scope, lifetime=lifetime, owner_id=owner_id)
+                    )
+                    if ref is not None:
+                        e.narrow(res_c, ref, self.scope, f"{kw}-pair")
+                    self.done = True
+                    return
+                if isinstance(at, T.TypeValueType):
+                    ref2: Optional[T.WType] = (
+                        e.alloc_pointer(at.target.elem, None, self.scope, lifetime=lifetime, owner_id=owner_id)
+                        if isinstance(at.target, T.PointerType)
+                        else e.alloc_assignable(at.target, None, self.scope, lifetime=lifetime, owner_id=owner_id)
+                    )
+                    if ref2 is not None:
+                        e.narrow(res_c, ref2, self.scope, f"{kw}-type")
+                    self.done = True
+                    return
+                if isinstance(at, T.PointerRefType):
+                    ref_p = e.alloc_assignable(
+                        T.PointerType(at.elem), at, self.scope, lifetime=lifetime, owner_id=owner_id
+                    )
+                    if ref_p is not None:
+                        e.narrow(res_c, ref_p, self.scope, f"{kw}-ptr")
+                    self.done = True
+                    return
+                if isinstance(at, T.SingletonType):
+                    ref = e.alloc_assignable(at.base, at, self.scope, lifetime=lifetime, owner_id=owner_id)
+                    if ref is not None:
+                        e.narrow(res_c, ref, self.scope, f"{kw}-val")
+                    self.done = True
+                    return
+
+        eng.spawn(_AllocProp(eng.next_prop_id(), scope, f"{kw}Assignable"), [arg_c, res_c])
+
+    return _wire
+
+
+def _wire_delete_ref(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.deleteRef`: safely frees a heap `Assignable`/`Pointer` via generation bump."""
+    class _DeleteProp(E.Propagator):
         def step(self, e: E.Engine) -> None:
             at = e.read(arg_c, self.scope)
             if at is T.ANY:
                 return
-            if isinstance(at, T.TupleType) and len(at.members) == 2 and isinstance(at.members[0], T.TypeValueType):
-                elem_t = at.members[0].target
-                init_v = _deref_val(e, self.scope, at.members[1])
-                if self.scope.is_failed() or init_v is T.ANY:
-                    return
-                ref: Optional[T.WType] = (
-                    e.alloc_pointer(elem_t.elem, init_v, self.scope)
-                    if isinstance(elem_t, T.PointerType)
-                    else e.alloc_assignable(elem_t, init_v, self.scope)
-                )
-                if ref is not None:
-                    e.narrow(res_c, ref, self.scope, "new-pair")
+            if not isinstance(at, (T.AssignableRefType, T.PointerRefType)):
+                e.fail_scope(self.scope, f"delete requires a heap Assignable or Pointer handle, got {at.display()}")
                 self.done = True
                 return
-            if isinstance(at, T.TypeValueType):
-                ref2: Optional[T.WType] = (
-                    e.alloc_pointer(at.target.elem, None, self.scope)
-                    if isinstance(at.target, T.PointerType)
-                    else e.alloc_assignable(at.target, None, self.scope)
-                )
-                if ref2 is not None:
-                    e.narrow(res_c, ref2, self.scope, "new-type")
-                self.done = True
-                return
-            if isinstance(at, T.SingletonType):
-                ref = e.alloc_assignable(at.base, at, self.scope)
-                if ref is not None:
-                    e.narrow(res_c, ref, self.scope, "new-val")
-                self.done = True
-                return
+            if e.delete_ref(at, self.scope):
+                e.narrow(res_c, T.UNIT, self.scope, "delete-ok")
+            self.done = True
 
-    eng.spawn(_NewProp(eng.next_prop_id(), scope, "newAssignable"), [arg_c, res_c])
+    eng.spawn(_DeleteProp(eng.next_prop_id(), scope, "delete"), [arg_c, res_c])
+
+
+def _wire_is_alive(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.isAlive`: returns `Bool` indicating whether a handle's slot is still live."""
+    class _IsAliveProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY:
+                return
+            if not isinstance(at, (T.AssignableRefType, T.PointerRefType)):
+                e.fail_scope(self.scope, f"isAlive requires an Assignable or Pointer handle, got {at.display()}")
+                self.done = True
+                return
+            e.narrow(res_c, T.SingletonType(T.BOOL, e.is_ref_alive(at, self.scope)), self.scope, "isAlive")
+            self.done = True
+
+    eng.spawn(_IsAliveProp(eng.next_prop_id(), scope, "isAlive"), [arg_c, res_c])
+
+
+def _wire_with_region(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.withRegion`: executes `{ `r : ... }` inside a scoped arena, allows cyclic/aliased
+    region pointers inside the block, enforces non-escape on exit, and frees the arena in $O(1)$."""
+    class _WithRegionProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            fn_t = e.read(arg_c, self.scope)
+            if fn_t is T.ANY:
+                return
+            if not isinstance(fn_t, T.ProcValueType):
+                e.fail_scope(self.scope, f"withRegion expects a closure taking a Region handle, got {fn_t.display()}")
+                self.done = True
+                return
+            self.done = True
+            reg_id = e.new_owner("region", self.scope.local_owner_id)
+            reg_scope = e.new_scope(self.scope, name=f"region#{reg_id}")
+            reg_scope.local_owner_id = reg_id
+            cur_out = e.read(res_c, self.scope)
+            reg_in = e.new_cell("region_handle", T.RegionHandleType(reg_id), reg_scope)
+            body_out = e.new_cell("region_out", cur_out, reg_scope)
+            E.wire_call_known(e, reg_scope, fn_t, reg_in, body_out)
+            exit_prop = E.FrameExitProp(
+                e.next_prop_id(), self.scope, reg_scope, reg_id, body_out, res_c, label="RegionExit"
+            )
+            if reg_scope.failed or not reg_scope.has_active_propagators():
+                e.enqueue(exit_prop)
+
+    eng.spawn(_WithRegionProp(eng.next_prop_id(), scope, "withRegion"), [arg_c, res_c])
+
+
+def _wire_region_new(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.regionNew`: allocates a region-owned slot `regionNew(r, T, init)` or `regionNew(r, T)`."""
+    class _RegionNewFnProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            at = e.read(arg_c, self.scope)
+            if at is T.ANY or not isinstance(at, T.TupleType) or len(at.members) < 2:
+                return
+            r_t = at.members[0]
+            if r_t is T.ANY:
+                return
+            if not isinstance(r_t, T.RegionHandleType):
+                e.fail_scope(self.scope, f"regionNew expects a Region handle first, got {r_t.display()}")
+                self.done = True
+                return
+            reg_id = r_t.region_id
+            if len(at.members) == 3 and isinstance(at.members[1], T.TypeValueType):
+                elem_t = at.members[1].target
+                init_v = at.members[2]
+                if init_v is T.ANY:
+                    return
+                if isinstance(init_v, T.AssignableRefType) and not isinstance(elem_t, T.AssignableType):
+                    init_v = e.read_ref(init_v, self.scope)
+                    if init_v is None:
+                        if not self.scope.is_failed():
+                            e.fail_scope(self.scope, "read of uninitialized Assignable in regionNew")
+                        self.done = True
+                        return
+                ref: Optional[T.WType] = (
+                    e.alloc_pointer(elem_t.elem, init_v, self.scope, lifetime="region", owner_id=reg_id)
+                    if isinstance(elem_t, T.PointerType)
+                    else e.alloc_assignable(elem_t, init_v, self.scope, lifetime="region", owner_id=reg_id)
+                )
+                if ref is not None:
+                    e.narrow(res_c, ref, self.scope, "regionNew-3")
+                self.done = True
+                return
+            if len(at.members) == 2:
+                second = at.members[1]
+                if second is T.ANY:
+                    return
+                if isinstance(second, T.TypeValueType):
+                    ref2: Optional[T.WType] = (
+                        e.alloc_pointer(second.target.elem, None, self.scope, lifetime="region", owner_id=reg_id)
+                        if isinstance(second.target, T.PointerType)
+                        else e.alloc_assignable(second.target, None, self.scope, lifetime="region", owner_id=reg_id)
+                    )
+                    if ref2 is not None:
+                        e.narrow(res_c, ref2, self.scope, "regionNew-type")
+                    self.done = True
+                    return
+                if isinstance(second, T.PointerRefType):
+                    ref_p = e.alloc_assignable(
+                        T.PointerType(second.elem), second, self.scope, lifetime="region", owner_id=reg_id
+                    )
+                    if ref_p is not None:
+                        e.narrow(res_c, ref_p, self.scope, "regionNew-ptr")
+                    self.done = True
+                    return
+                if isinstance(second, T.SingletonType):
+                    ref3 = e.alloc_assignable(second.base, second, self.scope, lifetime="region", owner_id=reg_id)
+                    if ref3 is not None:
+                        e.narrow(res_c, ref3, self.scope, "regionNew-val")
+                    self.done = True
+                    return
+
+    eng.spawn(_RegionNewFnProp(eng.next_prop_id(), scope, "regionNew"), [arg_c, res_c])
 
 
 def _wire_assign(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
@@ -1201,12 +1349,13 @@ def _wire_assign(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, re
             # Dereference RHS ONLY if assigning from an Assignable (never auto-deref a Pointer!)
             val: Any = rt
             if isinstance(rt, T.AssignableRefType) and not isinstance(lt.elem, T.AssignableType):
-                val = e.read_store(rt.ref_id, self.scope)
+                val = e.read_ref(rt, self.scope)
                 if val is None:
-                    e.fail_scope(self.scope, f"read of uninitialized Assignable {rt.display()}")
+                    if not self.scope.is_failed():
+                        e.fail_scope(self.scope, f"read of uninitialized Assignable {rt.display()}")
                     self.done = True
                     return
-            written = e.write_store(lt.ref_id, val, self.scope)
+            written = e.write_ref(lt, val, self.scope)
             if written is not None:
                 wout = written if isinstance(written, T.WType) else getattr(written, "abstract_type", T.ANY)
                 e.narrow(res_c, wout, self.scope, "assign-ok")
@@ -1233,9 +1382,10 @@ def _make_compound_assign_wire(op_sym: str):
                     e.fail_scope(self.scope, f"'{op_sym}:=' requires Assignable or Pointer on left, got {lt.display()}")
                     self.done = True
                     return
-                cur_val = e.read_store(lt.ref_id, self.scope)
+                cur_val = e.read_ref(lt, self.scope)
                 if cur_val is None:
-                    e.fail_scope(self.scope, f"'{op_sym}:=' on uninitialized Assignable {lt.display()}")
+                    if not self.scope.is_failed():
+                        e.fail_scope(self.scope, f"'{op_sym}:=' on uninitialized Assignable {lt.display()}")
                     self.done = True
                     return
                 rhs_val = _deref_val(e, self.scope, rt)
@@ -1249,8 +1399,8 @@ def _make_compound_assign_wire(op_sym: str):
                     if isinstance(sl, T.SingletonType) and isinstance(sr, T.SingletonType):
                         new_val = T.SingletonType(T.STRING, sl.value + sr.value)
                         lbl = e.ref_labels.get(lt.ref_id) or f"#{lt.ref_id}"
-                        written = e.write_store(
-                            lt.ref_id, new_val, self.scope, action_label=f"{lbl} +:= {sr.display()}"
+                        written = e.write_ref(
+                            lt, new_val, self.scope, action_label=f"{lbl} +:= {sr.display()}"
                         )
                         if written is not None:
                             e.narrow(res_c, written, self.scope, "str+:=")
@@ -1280,8 +1430,8 @@ def _make_compound_assign_wire(op_sym: str):
                     return
                 new_val = T.make_number_singleton(res_num)
                 lbl = e.ref_labels.get(lt.ref_id) or f"#{lt.ref_id}"
-                written = e.write_store(
-                    lt.ref_id, new_val, self.scope, action_label=f"{lbl} {op_sym}:= {nr.display()}"
+                written = e.write_ref(
+                    lt, new_val, self.scope, action_label=f"{lbl} {op_sym}:= {nr.display()}"
                 )
                 if written is not None:
                     e.narrow(res_c, written, self.scope, f"{op_sym}:=")
@@ -5716,7 +5866,14 @@ def build_builtin_namespace() -> T.NamespaceType:
         "Dist": T.TypeConstructorType("Dist", lambda elem: T.DistType(elem)),
         "Assignable": T.TypeConstructorType("Assignable", lambda elem: T.AssignableType(elem)),
         "Pointer": T.TypeConstructorType("Pointer", lambda elem: T.PointerType(elem)),
-        "newAssignable": _proc("new", _wire_new_assignable, T.ANY, T.ANY, "~>>"),
+        "Region": T.TypeValueType(T.REGION),
+        "newAssignable": _proc("new", _make_alloc_wire("heap"), T.ANY, T.ANY, "~>>"),
+        "localAssignable": _proc("local", _make_alloc_wire("local"), T.ANY, T.ANY, "~>>"),
+        "staticAssignable": _proc("static", _make_alloc_wire("static"), T.ANY, T.ANY, "~>>"),
+        "deleteRef": _proc("delete", _wire_delete_ref, T.ANY, T.UNIT, "~>"),
+        "isAlive": _proc("isAlive", _wire_is_alive, T.ANY, T.BOOL, "~>>"),
+        "withRegion": _proc("withRegion", _wire_with_region, T.ANY, T.ANY, "~>"),
+        "regionNew": _proc("regionNew", _wire_region_new, T.ANY, T.ANY, "~>>"),
         "assign": _proc(":=", _wire_assign, T.ANY, T.ANY, "~>>"),
         "addAssign": _proc("+:=", _make_compound_assign_wire("+"), T.ANY, T.ANY, "~>>"),
         "subAssign": _proc("-:=", _make_compound_assign_wire("-"), T.ANY, T.ANY, "~>>"),
@@ -6006,6 +6163,14 @@ def invoke_proc(
     if not call_scope.is_failed():
         if call_scope.store:
             run.scope.store.update(call_scope.store)
+        if call_scope.slot_gen:
+            run.scope.slot_gen.update(call_scope.slot_gen)
+        if call_scope.owner_refs:
+            for oid, refs in call_scope.owner_refs.items():
+                dst_list = run.scope.owner_refs.setdefault(oid, [])
+                for rid in refs:
+                    if rid not in dst_list:
+                        dst_list.append(rid)
         if call_scope.action_trace:
             run.scope.action_trace.extend(call_scope.action_trace)
             call_scope.action_trace.clear()

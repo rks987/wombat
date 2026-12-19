@@ -91,10 +91,14 @@ lines, which may appear before `%/include`):
   - Definition: `` `Complex = < : `re : Real; `im : Real; >; ``
   - Value instantiation: `` `i = @<Complex : re = 0; im = 1;>; ``
   - Anonymous record value: `` `rec = @< : `a = 1; `b = 2; >; ``
-- **Mutable references (`Assignable` vs `Pointer`):**
-  - `Assignable(X)` **convertsTo** `X` (auto-dereferences in value position; Algol-68 style).
-  - `Pointer(X)` does **not** auto-dereference — use `.get` / `.set(v)` / `.asAssignable` / `.asPointer`.
-  - Allocation & mutation (inside `Action` / top-level): `` `r = new(Nat, 0); r := 1; r +:= 2; ``
+- **Mutable references (`Assignable` vs `Pointer`) & 4 lifetimes:**
+  - `Assignable(X)` **convertsTo** `X` (auto-dereferences in value position; Algol-68 style). `Assignable(Assignable(X))` is **forbidden**; use `Assignable(Pointer(X))` or `Pointer(Pointer(X))`.
+  - `Pointer(X)` does **not** auto-dereference — use `.get` / `.set(v)` / `.asAssignable` / `.asPointer` / `.isAlive` / `.lifetime`.
+  - Four lifetimes (no borrow checker):
+    - `new(T, init)` / `new T init` + `delete(p)` + `isAlive(p)` (generational heap handles; safe UAF/double-delete failure; transactional rollback on `~`).
+    - `local(T, init)` / `local T init` (lexical block-scoped; non-escaping; auto-freed at block exit).
+    - `static(T, init)` / `static T init` (program lifetime; cannot be deleted).
+    - `` withRegion { `r : `a = r.new(Pointer(Nat), 1); ... } `` (scoped arena allowing cyclic/aliased `Pointer` graphs inside `r`, non-escaping, bulk-freed at exit).
 - **Lists:**
   - Literals `[1, 2, 3]`, cons `[h | t]` (also works backwards for destructuring!),
     fields `.length` and `.at(i)`.
