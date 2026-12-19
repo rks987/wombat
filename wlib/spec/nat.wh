@@ -76,18 +76,16 @@
   `addMonoid = @< CommutativeMonoid :
     T = Nat;
     op = addNat;
-    unit = zero;
     assoc = $TBS;
-    twoSidedUnit = $TBS;
+    hasUnit% = $TBS;
     comm = $TBS;
   >;
 
   `mulMonoid = @< CommutativeMonoid :
     T = Nat;
     op = mulNat;
-    unit = succ zero;
     assoc = $TBS;
-    twoSidedUnit = $TBS;
+    hasUnit% = $TBS;
     comm = $TBS;
   >;
 

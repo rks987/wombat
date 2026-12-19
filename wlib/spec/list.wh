@@ -90,9 +90,8 @@ foreach X:Type do
     `addMonoid = @< Monoid :
       T = List(X);
       op = append;
-      unit = nil;
       assoc = $TBS;
-      twoSidedUnit = $TBS;
+      hasUnit% = $TBS;
     >;
   >;
 

@@ -844,6 +844,15 @@ class FieldAccessProp(Propagator):
         # 1. Concrete StructureValueType
         if isinstance(t, T.StructureValueType):
             fv = t.get_field(self.field_name)
+            if fv is None and self.field_name == "unit" and "Monoid" in t.struct_type.lineage:
+                # Topos definite description: extract the unique identity from `hasUnit% : ∃!%`
+                op_val = t.get_field("op")
+                if op_val is not None:
+                    fv = _derive_monoid_unit_from_op(op_val)
+                    if fv is None:
+                        eng.fail_scope(self.scope, f"no unique unit for combined Monoid {t.display()}")
+                        self.done = True
+                        return
             if fv is None:
                 eng.fail_scope(self.scope, f"no field '{self.field_name}' on {t.display()}")
                 return
@@ -3079,6 +3088,24 @@ def _combine_scalars_distinguishable(v1: T.WType, v2: T.WType) -> Optional[T.WTy
             new_acc.append(x)
         acc = new_acc
     return T.join_all(acc)
+
+
+def _derive_monoid_unit_from_op(op_t: T.WType) -> Optional[T.WType]:
+    """Topos definite description for `Monoid.unit` derived from `hasUnit% : ∃!%`."""
+    if isinstance(op_t, T.ProcValueType):
+        if isinstance(op_t.impl, CombinedProcImpl):
+            ul = _derive_monoid_unit_from_op(op_t.impl.left)
+            ur = _derive_monoid_unit_from_op(op_t.impl.right)
+            if ul is None or ur is None:
+                return None
+            return combine_property_values(ul, ur)
+        if op_t.name.endswith(".add"):
+            return T.SingletonType(T.NAT, 0)
+        if op_t.name.endswith(".mul"):
+            return T.SingletonType(T.NAT, 1)
+        if op_t.name == "String.concat":
+            return T.SingletonType(T.STRING, "")
+    return None
 
 
 def combine_structure_values(

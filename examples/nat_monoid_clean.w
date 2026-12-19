@@ -79,13 +79,25 @@
   }
 );
 
+# Lemma 2b: Unique identity (∃!% witness: if u is any two-sided unit, u =% zero)
+`addHasUnit% : ∃!%{ Nat`u =>> Prop : ∀%{ Nat`n =>> Prop : add(n, u) =% n =% add(u, n) } } = (
+  `onlyZero = toForAll% { Nat`u =>>
+      ((∀%{ Nat`n =>> Prop : add(n, u) =% n =% add(u, n) }) Implies% (u =% zero)) :
+    toImplies% { (∀%{ Nat`n =>> Prop : add(n, u) =% n =% add(u, n) })`hu =>> (u =% zero) :
+      `s1 : u =% add(zero, u) = addZeroLeft.at(u).sym;
+      `s2 : add(zero, u) =% zero = hu.at(zero).left;
+      s1.trans(s2)
+    }
+  };
+  toExists%(zero, addTwoSidedUnit and% onlyZero)
+);
+
 # Assemble the verified Monoid witness (works identically for ANY Nat implementation!)
 `NatAddMonoid : Monoid = @< Monoid :
   T = Nat;
   op = add;
-  unit = zero;
   assoc = addAssoc;
-  twoSidedUnit = addTwoSidedUnit;
+  hasUnit% = addHasUnit%;
 >;
 
-%^export addZeroLeft, addSuccLeft, addZeroRight, addTwoSidedUnit, addAssoc, NatAddMonoid
+%^export addZeroLeft, addSuccLeft, addZeroRight, addTwoSidedUnit, addHasUnit%, addAssoc, NatAddMonoid

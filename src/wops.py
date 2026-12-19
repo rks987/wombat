@@ -5553,8 +5553,10 @@ def _register_all_type_properties() -> None:
     # --- Builtin Algebraic Structure Properties (`.addMonoid`, `.mulMonoid`) ---
     # Exact types expose `.addMonoid` / `.mulMonoid` as concrete `StructureValueType`s;
     # approximate types (`Float64`, `Interval`, `Dist`) deliberately do NOT.
-    # Combining them (`Nat.addMonoid + String.addMonoid` or `Empty.addMonoid`) merges
-    # `.T` by Union, `.op` by commutative `+`, `.unit` by lattice Union, and Props by And%.
+    # Because `Monoid` specifies identity via `hasUnit% : ∃!%` (a property, not a data
+    # field), combining `Nat.addMonoid + String.addMonoid` or `Empty.addMonoid` merges
+    # `.T` by Union, `.op` by commutative `+`, and Props (`assoc`, `hasUnit%`) by `And%`
+    # with zero scalar `.unit` field collision (while `.unit` is derived by definite description).
     _monoid_lineage = ("Magma", "Semigroup", "Monoid")
     _cmonoid_lineage = ("Magma", "Semigroup", "Monoid", "CommutativeMonoid")
 
@@ -5625,23 +5627,20 @@ def _register_all_type_properties() -> None:
     def _make_monoid_struct(
         carrier: T.WType,
         op_proc: T.ProcValueType,
-        unit_val: T.WType,
         commutative: bool,
     ) -> T.StructureValueType:
         op_arrow = T.ArrowType(T.TupleType((carrier, carrier)), carrier, "=>>")
         fields: List[Tuple[str, T.WType]] = [
             ("T", T.TYPE),
             ("op", op_arrow),
-            ("unit", carrier),
             ("assoc", T.PROP),
-            ("twoSidedUnit", T.PROP),
+            ("hasUnit%", T.PROP),
         ]
         vals: List[Tuple[str, T.WType]] = [
             ("T", T.TypeValueType(carrier)),
             ("op", op_proc),
-            ("unit", unit_val),
             ("assoc", T.TOP_PROP),
-            ("twoSidedUnit", T.TOP_PROP),
+            ("hasUnit%", T.TOP_PROP),
         ]
         if commutative:
             fields.append(("comm", T.PROP))
@@ -5658,17 +5657,17 @@ def _register_all_type_properties() -> None:
         E.register_type_property(
             num_t,
             ".addMonoid",
-            _make_monoid_struct(num_t, _make_num_monoid_op(num_t, True), T.SingletonType(T.NAT, 0), commutative=True),
+            _make_monoid_struct(num_t, _make_num_monoid_op(num_t, True), commutative=True),
         )
         E.register_type_property(
             num_t,
             ".mulMonoid",
-            _make_monoid_struct(num_t, _make_num_monoid_op(num_t, False), T.SingletonType(T.NAT, 1), commutative=True),
+            _make_monoid_struct(num_t, _make_num_monoid_op(num_t, False), commutative=True),
         )
     E.register_type_property(
         T.STRING,
         ".addMonoid",
-        _make_monoid_struct(T.STRING, _make_str_concat_op(), T.SingletonType(T.STRING, ""), commutative=False),
+        _make_monoid_struct(T.STRING, _make_str_concat_op(), commutative=False),
     )
 
 

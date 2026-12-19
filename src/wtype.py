@@ -1181,7 +1181,10 @@ def meet(a: WType, b: WType) -> WType:
             return b
         return parse_constant(a, b.raw)
 
-    # Symbolic types act permissively when meeting concrete types
+    # Symbolic types act permissively when meeting concrete types;
+    # when BOTH are SymbolicType, pick canonically so meet is commutative & monotone!
+    if isinstance(a, SymbolicType) and isinstance(b, SymbolicType):
+        return a if a.name <= b.name else b
     if isinstance(a, SymbolicType):
         return b
     if isinstance(b, SymbolicType):

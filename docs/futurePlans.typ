@@ -134,6 +134,64 @@ To realize this chapter incrementally inside Wombat4, we break the work into fiv
 5. *Milestone V5 — SMT Discharge Backend for Unbounded Inductive Proofs:*
    Bridge Wombat4 `Prop` verification conditions (`Init Implies% Inv`, `Inv And% Next Implies% Inv'`, ranking-function decrease) to an external SMT solver (e.g. Z3) while recording machine-checkable proof certificates back into `--strict-proofs`.
 
+= Native & LLVM Compilation: Turning Rich Information into Machine Speed
+
+Wombat4's current Python engine (`src/wengine.py`) executes programs as a general outer-inward propagator / actor network with copy-on-write child scopes. That architecture is ideal for prototyping, bidirectional narrowing, and proof exploration, but it is orders of magnitude slower than native machine code.
+
+Paradoxically, Wombat4 gives an optimizing native compiler (targeting LLVM IR, Cranelift, or direct x86\_64/AArch64/GPU assembly) *far more* static semantic information — and *far more* implementation freedom — than C, C++, or even Rust. When that information is exploited properly, Wombat4 programs can match or exceed hand-tuned native code without sacrificing mathematical honesty.
+
+== Why Wombat4 Gives LLVM Unusually Strong Optimization Leverage
+
+1. *Guaranteed Purity (`=>>`, `<=>>`, `<<=>>`):*
+   Pure Wombat procedures cannot alias mutable memory, read global state, or trigger external I/O. To LLVM, this unlocks unrestricted common-subexpression elimination, loop-invariant code motion, fusion (deforestation), auto-vectorization (SIMD), safe memoization, and automatic multi-core or GPU parallelization without pointer-aliasing hazards (`noalias` everywhere by construction).
+2. *Representation Freedom via Rigidity (`∃!%`):*
+   Because every rigid `NewType` specification characterizes its type up to *unique* isomorphism (`Unique%(StructureIso(s1, s2))`), the compiler is mathematically permitted to select *different* concrete layouts at different call sites — and to migrate between them with zero semantic drift:
+   - `Nat` lowers to unboxed machine `i64` (`Nat64`) in bounded loops, automatically widening to big-integer limbs only when range narrowing cannot prove a 64-bit bound.
+   - `List(T)` specializes to a contiguous unboxed array (SIMD-friendly), an intrusive linked list, or a balanced rope depending on the profiled/inferred frequency of indexing vs. concatenation.
+   - Small `Structure`s (`Complex`, `Point`, `Interval`) scalarize completely into CPU/SIMD registers (SROA).
+3. *Zero-Cost Erasure of Physics, Units, and Refinements:*
+   - Dimensional SI units (`Quantity`), affine torsor wrappers (`Point` vs. `Disp`, `TempC`, `Epoch`), and tensor index variances (`up`/`down`) are verified statically and erased completely before code generation — zero runtime tag overhead.
+   - Subset refinements (`Fin(n)`, `Nat // { : $ > 0 }`) discharge array bounds checks and division-by-zero checks at compile time; unreachable `Empty` branches are deleted outright.
+   - Sparse Geometric Algebra (`Cl(p, q, r)`) products and rotors unroll into straight-line register arithmetic (matching dedicated GA code generators such as GAALOP), while `Float64` repeating chains (`+'`/`×'`) lower directly to FMA/SIMD or Shewchuk compensated loops only where requested.
+4. *Explicit Memory Ownership (`Assignable` / `Pointer`):*
+   Pure immutable values combined with explicit reference capabilities fit cleanly with *Perceus-style reuse/reference counting* (as in Lean 4 and Koka) and region/arena allocation — enabling in-place destructive updates of uniquely owned pure values without a stop-the-world garbage collector.
+
+== The Key Compiler Challenge: Compiling Away the Propagator Runtime
+
+The main obstacle to native speed is eliminating dynamic propagator cells and forked child scopes whenever execution is statically deterministic. Here Wombat4 directly follows *Mercury*'s proven compiler architecture:
+
+#table(
+  columns: (auto, 1fr, 1fr),
+  inset: 5pt,
+  [*Analysis Pass*], [*What It Infers*], [*LLVM / Native Lowering*],
+  [*1. Mode Analysis*],
+  [Dataflow direction (`in` vs. `out`) at every call site, including backwards calls `f⁻¹` / `<=>>`],
+  [Generates specialized directional LLVM functions (`f_fwd`, `f_bwd`) passing unboxed values in registers instead of dynamic cells],
+  [*2. Determinism Analysis*],
+  [Classifies each expression as `det` (exact 1 result), `semidet` (0 or 1, may fail), or `nondet` / `concurrent`],
+  [`det` compiles to direct calls; `semidet` lowers to a register value + 1-bit fail flag (`cmp`/`jcc`), eliminating child-scope heap allocation!],
+  [*3. Switch & Guard Indexing*],
+  [Detects disjoint guards across `+` / `~` branches (e.g. `$ = 0` vs. `$ = n + 1`)],
+  [Lowers parallel combine (`+`) and fallback (`~`) into O(1) jump tables or conditional branches — zero speculative threading],
+  [*4. Partial Evaluation & Monomorphization*],
+  [Specializes polymorphic `Structure`s, `Monoid`s, `Cl(p,q,r)` blades, and `Torsor`s at known types],
+  [Eliminates indirect dictionary lookups and virtual dispatch in hot loops],
+  [*5. Actor Fallback*],
+  [Identifies genuinely concurrent or runtime-unconstrained dataflow graphs],
+  [Emits lightweight work-stealing coroutines / actors *only* where static mode analysis leaves true runtime concurrency],
+)
+
+== Target Native Compilation Pipeline (Milestones C1--C4)
+
+1. *Milestone C1 — Typed Core IR & Partial Evaluator:*
+   Lower the post-narrowing AST into an explicit SSA-style Core IR with resolved `isa` coercions, erased `Prop` proofs (ghost-erased after `--strict-proofs`), erased units/torsor tags, and specialized `NewType` implementations.
+2. *Milestone C2 — Mercury-Style Mode & Determinism Checker:*
+   Infer `det`/`semidet`/`nondet` determinism and per-argument `in`/`out` modes; synthesize dedicated backward procedures for `<=>>` embeddings and turn disjoint `+`/`~` branches into direct decision trees.
+3. *Milestone C3 — LLVM IR Backend (Pure + `sciw` Kernels First):*
+   Emit LLVM IR (via `llvmlite` or MLIR) for deterministic pure procedures, unboxed `Nat64`/`Float64` loops, contiguous `Tensor` kernels, and unrolled `Cl(p,q,r)` Geometric Algebra expressions; benchmark against C/Julia on numerical and GA workloads.
+4. *Milestone C4 — Perceus Reuse, `Action` Lowering & Hybrid Actor Runtime:*
+   Add reference-counting with in-place reuse for pure algebraic data (`List`, `Rope`), direct pointer loads/stores for `Assignable`/`Pointer` actions, and a minimal work-stealing actor runtime solely for non-mode-resolved concurrent subgraphs.
+
 = Future Chapters _(Placeholder)_
 
-Additional long-term architectural chapters — such as separate compilation & binary `.wi` interfaces, native/WASM code generation for verified pure and `sciw` kernels, representation-switching runtime optimization guided by `∃!%` proofs, and interactive proof-assistant LSP support — will be appended here as the project evolves.
+Additional long-term architectural chapters — such as separate compilation & binary `.wi` interfaces, adaptive runtime representation migration guided by `∃!%` proofs, and interactive proof-assistant LSP support — will be appended here as the project evolves.

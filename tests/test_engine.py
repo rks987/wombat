@@ -445,8 +445,9 @@ class TestBidirectionalAndActorNarrowing(unittest.TestCase):
             '`x = (Nat * String).combinable.combine((1, "a"), (1, "b"));',
             '`C = < : `re : Real; `im : Real; >; `z1 = @<C:re=1;im=2;>; `z2 = @<C:re=1;im=3;>; `x = C.combinable.combine(z1, z2);',
             '`C = < : `re : Real; `im : Real; >; `z1 = @<C:re=1;im=2;>; `z2 = @<C:re=1;im=3;>; `x = z1 + z2;',
-            '`x = Nat.addMonoid + Nat.mulMonoid;',
-            '`x = Monoid.combinable.combine(Nat.addMonoid, Nat.mulMonoid);',
+            '`x = (Nat.addMonoid + Nat.mulMonoid).op(2, 3);',
+            '`x = (Nat.addMonoid + Nat.mulMonoid).unit;',
+            '`x = Monoid.combinable.combine(Nat.addMonoid, Nat.mulMonoid).op(2, 3);',
             '`x = Float64.combinable;',
         ):
             with self.subTest(bad_src=bad_src):

@@ -18,10 +18,18 @@ Wombat (design version 4) is a general-purpose programming language designed to 
 Wombat4 draws selectively on ideas from landmark languages and category theory:
 - *Algol 68 (and assembly languages):* Identifiers stand for immutable values. Mutable state is represented by an `Assignable` (Robert Harper's terminology) — an immutable reference handle accessed through time-ordered actions. In honour of Algol 68, some block brackets use reversed keywords (e.g., `foreach ... do ... od`).
 - *Simula 67 & Python:* A `Structure` is formed from an expression whose introduced bindings remain externally accessible via dot notation (atom lookup). Every type in Wombat is either a small `Structure` (a finite-limit record), a rigid `NewType` characterised up to unique isomorphism by a large `Structure` (a categorical sketch/theory), or a primitive builtin.
+- *Mercury:* Has a lot of interesting ideas that I should re-examine. The one that made it into wombat is procedures that can run forward and backward. As in Mercury, even `2+x=5` will work.
 - *Elementary Topos & Subobject Classifier (`Prop` = $Omega$):* Propositions live inside the small topos as the subobject classifier `Prop` with truth values `⊤` (`$Top`) and `⊥` (`$Bottom`), proof irrelevance, and propositional extensionality. Proposition-related names and operators carry a trailing `%` by convention (e.g., `Eq%`, `Isa%`, `And%`, `Implies%`, `=%`).
 - *Category Theory (Kelly, Lawvere, Mac Lane):* Ordinary programming lives in small sets (`Type`) and truth values (`Prop`). Large collections such as `Type` itself, `Monoid`, and `Ob(Category)` are *Classes* (`Class`), preventing Russell's paradox without cluttering code with universe numbers. Under the hood, `Class` floats smoothly via a `mugen` size-stratification engine so higher constructions (`CAT`, functor categories) never hit a 2-level wall.
 - *Agda-inspired User-Defined Operators:* Nearly all syntax is defined as mixfix/repeating operators mapping to procedure calls, giving mathematical notation first-class status.
 - *Adhesive Type Lattice:* Types sit in a bounded distributive order lattice (`isa`, `Union`, `Intersection`, `Empty`) whose joins and meets along `isa` monomorphisms (`<=>>`) are adhesive pushouts and pullbacks in the topos. This lattice also replaces ad-hoc interfaces, traits, or typeclasses.
+- *Ben Hutchison*, co-founder and organizer of the Melbourne Compose discussion group on functional programming, 
+ was kind enough to invite me to talk, and his feedback led to the current design where there is no interface 
+ (trait behaviour) system, and that work is all handled now 
+ in the type hierarchy and type properties.
+- *Google's Gemini Neon(high)*. I got stuck in the design because of my lack of understanding of mathematical 
+  logic and computer science. Neon solved those problems in our discussions, and then wrote all the code 
+  beyond the initial syntax.
 
 *A philosophical note on infinity:* Physically, computers only manipulate finite representations. Unlimited mathematical objects (such as `Nat`, `Real`, or functions `Nat =>> Rational`) are realised through finite algorithms acting on finite data. So we are restricted to dealing with computable entities, of which there are only a countable infinity. This is no problem for practical programming work — indeed, Wombat's pure topos has a direct computable model in Hyland's *Effective Topos* ($bold("Eff")$), alongside its classical model in $bold("Set")$. To do mathematics beyond computable entities — for example, to work in a mathematical universe with an uncountable infinity of `Real` numbers — one asserts the existence of a noncomputable entity or classical principle as an axiom, or as an input proposition to a procedure, and deduces the consequences. See https://wombatlang.blogspot.com/2025/11/the-nature-of-infinite-things.html.
 
@@ -157,8 +165,7 @@ One unified syntax covers the entire mathematical gamut, with size determined *a
      `assoc : ∀%{ T`x * T`y * T`z =>> Prop : op(x, op(y, z)) =% op(op(x, y), z) };
    >;
    `Monoid = < Semigroup :
-     `unit : T;
-     `twoSidedUnit : ∀%{ T`x =>> Prop : op(x, unit) =% x =% op(unit, x) };
+     `hasUnit% : ∃!%{ T`u =>> Prop : ∀%{ T`x =>> Prop : op(x, u) =% x =% op(u, x) } };
    >;
    ```
    A large `Structure` `S` does not merely collect bare tuples — it defines a *Category of Models* `Mod(S)` whose objects are instances of `S` and whose morphisms are structure-preserving homomorphisms (`StructureHom(s1, s2)` and `StructureIso(s1, s2)` automatically induced by `S`'s `.ids` fields). `SmallCategory` (`Ob : Type`) is a large `Structure` in `Class`; `Category` (`Ob : Class`, `Hom : Ob * Ob =>> Type`) is a very-large `Structure` whose size floats silently via `mugen`.
@@ -235,7 +242,7 @@ This witnesses `Isa%(Int, Rational)`. Lower types convert upward infallibly and 
   - *Procedures (`=>`):* combine via commutative `+`.
   - *Compound `Structure`s & `Tuple`s:* combine field-by-field / element-by-element recursively via each field's `.combinable`.
   - *`Type`:* combine by `Union`; *`Prop`:* combine by `And%`.
-  Thus `Empty.addMonoid.op` dispatches cleanly across both `Nat` and `String` while `Empty.addMonoid.T` is `Union(Real, String)`, whereas `Nat.addMonoid + Nat.mulMonoid` fails cleanly because their `.unit` fields (`0` vs `1`) disagree on the overlapping carrier `Nat`, and `Float64` exposes no `.combinable` (since `NaN` breaks reflexivity).
+  Thus `Empty.addMonoid.op` dispatches cleanly across both `Nat` and `String` while `Empty.addMonoid.T` is `Union(Real, String)` and `hasUnit%` combines cleanly by `And%` (with `.unit` derived on concrete carriers by topos definite description — so `(Nat.addMonoid + Nat.mulMonoid).unit` and `.op(2, 3)` fail cleanly on the overlapping carrier `Nat`), and `Float64` exposes no `.combinable` (since `NaN` breaks reflexivity).
 - *Top (`Any = Intersection(∅) : Class`):* All typed values across all `Type`s, with no properties other than attempted downcast. Because there is no small universal set in a topos, `Any` lives at `Class` (for any finite program, finite joins stay small in `Type`).
 - *Infinite chains:* Upward chains yield a colimit `Union` whose values are in any member and properties are in all; downward chains yield a limit `Intersection` whose values are in all members and properties are in any (handled via proofs over their generating procedures).
 

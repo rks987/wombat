@@ -49,7 +49,7 @@ class TestProofCheckerPositive(unittest.TestCase):
         rep = P.check_ast_proofs(ast)
         self.assertTrue(rep.ok, f"Unexpected errors: {rep.errors}")
         by_name = {t.name: t for t in rep.theorems}
-        for thm in ("addZeroLeft", "addSuccLeft", "addZeroRight", "addTwoSidedUnit", "addAssoc", "NatAddMonoid"):
+        for thm in ("addZeroLeft", "addSuccLeft", "addZeroRight", "addTwoSidedUnit", "addHasUnit%", "addAssoc", "NatAddMonoid"):
             self.assertIn(thm, by_name)
             self.assertTrue(by_name[thm].complete, f"{thm} should have 0 $TBS holes")
         # The single hole comes from imported `wlib/spec/nat.wh`'s `natSpecUniqueIso = $TBS`

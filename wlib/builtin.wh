@@ -242,15 +242,17 @@ Neq%(T)(``x:T, ``y:T) = Not%(Eq%(T)(x, y));
   `assoc : ∀%{ T`x * T`y * T`z =>> Prop : op(x, op(y, z)) =% op(op(x, y), z) };
 >;
 `Monoid = < Semigroup :
-  `unit : T;
-  `twoSidedUnit : ∀%{ T`x =>> Prop : op(x, unit) =% x =% op(unit, x) };
+  `hasUnit% : ∃!%{ T`u =>> Prop : ∀%{ T`x =>> Prop : op(x, u) =% x =% op(u, x) } };
 >;
 `CommutativeMonoid = < Monoid :
   `comm : ∀%{ T`x * T`y =>> Prop : op(x, y) =% op(y, x) };
 >;
 `Group = < Monoid :
   `inv : T =>> T;
-  `invLaw : ∀%{ T`x =>> Prop : op(x, inv x) =% unit =% op(inv x, x) };
+  `invLaw : ∀%{ T`x * T`u =>> Prop :
+    (∀%{ T`y =>> Prop : op(y, u) =% y =% op(u, y) }) Implies%
+      (op(x, inv x) =% u =% op(inv x, x))
+  };
 >;
 `AbelianGroup = < Group :
   `comm : ∀%{ T`x * T`y =>> Prop : op(x, y) =% op(y, x) };
