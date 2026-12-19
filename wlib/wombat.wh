@@ -49,6 +49,12 @@
 %^operator Closure ["{"] () [":"] () ["}"]
 %^operator Closure ["{"] [":"] () ["}"]
 
+# Stream generators: pure `{' X : ... yield(x) ... }` and side-effectful `{~' X : ... }`
+%^operator StreamGen ["{'"] () [":"] () ["}"]
+%^operator StreamGen ["{'"] [":"] () ["}"]
+%^operator ActionStreamGen ["{~'"] () [":"] () ["}"]
+%^operator ActionStreamGen ["{~'"] [":"] () ["}"]
+
 # Unified structures: < : body > or < Parent : body > (colon ':' always required)
 # Small structures (all fields in Type) live in Type; large structures live in Class.
 %^operator StructureType ["<"] [":"] () [">"]
@@ -56,6 +62,9 @@
 
 # Explicit foreach (bindings use ':' / ':,' type-constraint operators)
 %^operator Foreach ["foreach"] () ["," repeating0 prepend] () ["do"] () ["od"]
+
+# Stream / List iteration: `for `x in s do body od`
+%^operator ForLoop ["for"] () ["in"] () ["do"] () ["od"]
 
 # Semicolon sequences actions and separates statements
 %^operator Semicolon (2) [";" repeating1 prepend associative] (2)

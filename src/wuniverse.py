@@ -825,6 +825,25 @@ class AstUniverseChecker:
             v = self.solver.make_join(parts, reason="foreach")
             return self._record(node, self._apply_explicit_annot(node, v, "foreach"))
 
+        if isinstance(node, A.AstStreamGen):
+            child_scope = dict(scope)
+            parts = []
+            if node.elem_type is not None:
+                parts.append(self._visit(node.elem_type, scope))
+            parts.append(self._visit(node.expr, child_scope))
+            v = self.solver.make_join(parts, reason="stream")
+            return self._record(node, self._apply_explicit_annot(node, v, "stream"))
+
+        if isinstance(node, A.AstForLoop):
+            child_scope = dict(scope)
+            parts = [
+                self._visit(node.stream_expr, scope),
+                self._visit(node.pattern, child_scope),
+                self._visit(node.body, child_scope),
+            ]
+            v = self.solver.make_join(parts, reason="for")
+            return self._record(node, self._apply_explicit_annot(node, v, "for"))
+
         if isinstance(node, A.AstIdListType):
             t_v = self._visit(node.type_expr, scope)
             for ident in node.ids:

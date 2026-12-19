@@ -1329,6 +1329,102 @@ def _wire_region_new(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell
     eng.spawn(_RegionNewFnProp(eng.next_prop_id(), scope, "regionNew"), [arg_c, res_c])
 
 
+def _wire_yield_outside(name: str):
+    """Fallback if `yield` or `yieldFrom` is called outside a `{' ... }` / `{~' ... }` generator."""
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _BadYieldProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                e.fail_scope(
+                    self.scope,
+                    f"'{name}' can only be used inside a stream generator {{' ... }} or {{~' ... }}",
+                )
+                self.done = True
+        eng.spawn(_BadYieldProp(eng.next_prop_id(), scope, name), [arg_c])
+    return _wire
+
+
+def _wire_take(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.take`: eagerly pull at most `n` elements from a Stream/ActionStream/List into a List."""
+    nc, sc = _split_pair(eng, scope, arg_c, "takeN", "takeS")
+
+    class _TakeProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            nt = _deref_val(e, self.scope, e.read(nc, self.scope))
+            st_val = e.read(sc, self.scope)
+            if self.scope.is_failed():
+                self.done = True
+                return
+            if nt is T.ANY or st_val is T.ANY:
+                return
+            n_num = _coerce_numeric(nt)
+            nv = _num_val(n_num)
+            if nv is None or not isinstance(nv, int) or nv < 0:
+                if isinstance(nt, T.WType) and not isinstance(nt, T.ConstantType):
+                    e.fail_scope(self.scope, f"take expects non-negative Nat count, got {nt.display()}")
+                    self.done = True
+                return
+            it = E._to_iter_state(st_val)
+            if it is None:
+                if isinstance(st_val, (T.StreamType, T.ListType)):
+                    return
+                e.fail_scope(self.scope, f"take expects Stream, ActionStream, or List, got {st_val.display()}")
+                self.done = True
+                return
+            iter_state, _, _ = it
+            items: List[T.WType] = []
+            for _ in range(nv):
+                status, item, nxt = E.step_stream(e, self.scope, iter_state)
+                if status == "error":
+                    e.fail_scope(self.scope, f"stream error in take: {item}")
+                    self.done = True
+                    return
+                if status == "done":
+                    break
+                items.append(item)
+                iter_state = nxt
+            elem_t = T.join_all(items) if items else T.EMPTY
+            e.narrow(res_c, T.SingletonType(T.ListType(elem_t), tuple(items)), self.scope, "take")
+            self.done = True
+
+    eng.spawn(_TakeProp(eng.next_prop_id(), scope, "take"), [nc, sc, res_c])
+
+
+def _wire_take_stream(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    """`$builtin.takeStream`: lazily wrap a Stream/ActionStream/List to yield at most `n` elements."""
+    nc, sc = _split_pair(eng, scope, arg_c, "takeSN", "takeSS")
+
+    class _TakeStreamProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            nt = _deref_val(e, self.scope, e.read(nc, self.scope))
+            st_val = e.read(sc, self.scope)
+            if self.scope.is_failed():
+                self.done = True
+                return
+            if nt is T.ANY or st_val is T.ANY:
+                return
+            n_num = _coerce_numeric(nt)
+            nv = _num_val(n_num)
+            if nv is None or not isinstance(nv, int) or nv < 0:
+                if isinstance(nt, T.WType) and not isinstance(nt, T.ConstantType):
+                    e.fail_scope(self.scope, f"takeStream expects non-negative Nat count, got {nt.display()}")
+                    self.done = True
+                return
+            it = E._to_iter_state(st_val)
+            if it is None:
+                if isinstance(st_val, (T.StreamType, T.ListType)):
+                    return
+                e.fail_scope(self.scope, f"takeStream expects Stream, ActionStream, or List, got {st_val.display()}")
+                self.done = True
+                return
+            iter_state, iter_elem, iter_is_act = it
+            wrapped = E._TakeIterState(nv, iter_state, iter_elem, iter_is_act)
+            out_stream = T.StreamValueType(iter_elem, iter_is_act, e.next_stream_id(), wrapped, "takeStream")
+            e.narrow(res_c, out_stream, self.scope, "takeStream")
+            self.done = True
+
+    eng.spawn(_TakeStreamProp(eng.next_prop_id(), scope, "takeStream"), [nc, sc, res_c])
+
+
 def _wire_assign(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
     """Algol 68 assignment action `x := v`."""
     lc, rc = _split_pair(eng, scope, arg_c, "asnL", "asnR")
@@ -5859,6 +5955,12 @@ def build_builtin_namespace() -> T.NamespaceType:
         "TimeOrder": T.TypeValueType(T.TIME_ORDER),
         # Type constructors
         "List": T.TypeConstructorType("List", lambda elem: T.ListType(elem)),
+        "Stream": T.TypeConstructorType("Stream", lambda elem: T.StreamType(elem, is_action=False)),
+        "ActionStream": T.TypeConstructorType("ActionStream", lambda elem: T.StreamType(elem, is_action=True)),
+        "yield": _proc("yield", _wire_yield_outside("yield"), T.ANY, T.UNIT, "=>>"),
+        "yieldFrom": _proc("yieldFrom", _wire_yield_outside("yieldFrom"), T.ANY, T.UNIT, "=>>"),
+        "take": _proc("take", _wire_take, T.ANY, T.ANY, "=>>"),
+        "takeStream": _proc("takeStream", _wire_take_stream, T.ANY, T.ANY, "=>>"),
         "Tuple": T.TypeConstructorType("Tuple", lambda arg: arg if isinstance(arg, T.TupleType) else T.UNIT),
         "Set": T.TypeConstructorType("Set", lambda elem: T.ArrowType(elem, T.PROP, "=>>")),
         "MultiSet": T.TypeConstructorType("MultiSet", lambda elem: T.SymbolicType(f"MultiSet({elem.display()})")),

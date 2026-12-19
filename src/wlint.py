@@ -350,6 +350,14 @@ def _iter_children(node: A.AstNode) -> List[A.AstNode]:
     elif isinstance(node, A.AstForeach):
         out.extend(node.bindings)
         out.append(node.body)
+    elif isinstance(node, A.AstStreamGen):
+        if node.elem_type is not None:
+            out.append(node.elem_type)
+        out.append(node.expr)
+    elif isinstance(node, A.AstForLoop):
+        out.append(node.pattern)
+        out.append(node.stream_expr)
+        out.append(node.body)
     elif isinstance(node, A.AstSemicolon):
         out.extend(node.stmts)
     elif isinstance(node, A.AstTuple):

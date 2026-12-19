@@ -99,9 +99,11 @@ lines, which may appear before `%/include`):
     - `local(T, init)` / `local T init` (lexical block-scoped; non-escaping; auto-freed at block exit).
     - `static(T, init)` / `static T init` (program lifetime; cannot be deleted).
     - `` withRegion { `r : `a = r.new(Pointer(Nat), 1); ... } `` (scoped arena allowing cyclic/aliased `Pointer` graphs inside `r`, non-escaping, bulk-freed at exit).
-- **Lists:**
-  - Literals `[1, 2, 3]`, cons `[h | t]` (also works backwards for destructuring!),
-    fields `.length` and `.at(i)`.
+- **Lists & Lazy Streams (`Stream` / `ActionStream`, `yield`, `for`):**
+  - Lists: `[1, 2, 3]`, cons `[h | t]` (works backwards too!), `.length`, `.at(i)`.
+  - Pure lazy streams (`Stream(X) = Unit => X * Stream(X)`): `` `s = {' Nat : yield(1); yield(2) }; `` (must be **pure** and **total / unable to fail**; use `yieldFrom(s2)` for tail-optimized delegation, `take(n, s)` / `takeStream(n, s)` for infinite streams, `.next` / `s()` / `.isEmpty` / `.toList`).
+  - Side-effectful streams (`ActionStream(X)`, with `Stream(X) isa ActionStream(X)`): start with `{~'` instead of `{'`, e.g. `` `ticks = {~' Nat : c +:= 1; yield(c.get) }; `` (still must be **unable to fail**; clean exit ends the stream, whereas runtime errors propagate!).
+  - Consuming streams or lists: `` for `x in s do ... od `` (lazy inside `{'`/`{~'`, `TimeOrder`-sequenced for actions, returns `List` of results).
   - In `sciw.wh`: `map(f, xs)`, `filter(pred, xs)`, `sum(xs)`, `allTrue(xs)`,
     `range(n)`, `concat(a, b)`.
 

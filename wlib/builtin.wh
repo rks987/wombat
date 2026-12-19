@@ -78,6 +78,12 @@
 `{(19)["-:="](18)} = $builtin.subAssign;
 `{(19)["×:="](18)} = $builtin.mulAssign;
 `List = $builtin.List : Type <=>> Type;  # Formal rigid spec in wlib/spec/list.wh
+`Stream = $builtin.Stream : Type <=>> Type;
+`ActionStream = $builtin.ActionStream : Type <=>> Type;
+`yield = $builtin.yield;
+`yieldFrom = $builtin.yieldFrom;
+`take = $builtin.take;
+`takeStream = $builtin.takeStream;
 `MultiSet = $builtin.MultiSet : Type <=>> Type;
 `Set = $builtin.Set : Type <=>> Type;    # Power object P(X) = (X =>> Prop)
 `Tuple = $builtin.Tuple : List Type <=>> Type;

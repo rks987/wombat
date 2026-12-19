@@ -314,6 +314,36 @@ class RegionHandleType(WType):
 
 
 @dataclass(frozen=True)
+class StreamType(WType):
+    """Lazy stream type `Stream(elem)` (pure `{'`) or `ActionStream(elem)` (side-effectful `{~'`).
+
+    Conceptually `Stream(X) = Unit => X * Stream(X)` (and `ActionStream(X) = Unit ~> X * ActionStream(X)`),
+    with `Stream(X) isa ActionStream(X)` mirroring `=>> isa ~>>`.
+    """
+    elem: WType
+    is_action: bool = False
+
+    def display(self) -> str:
+        name = "ActionStream" if self.is_action else "Stream"
+        return f"{name}({self.elem.display()})"
+
+
+@dataclass(frozen=True)
+class StreamValueType(WType):
+    """Concrete lazy stream value backed by an immutable continuation state."""
+    elem: WType
+    is_action: bool
+    stream_id: int
+    state: Any = field(compare=False, hash=False)
+    label: str = ""
+
+    def display(self) -> str:
+        name = "ActionStream" if self.is_action else "Stream"
+        tag = self.label or f"#{self.stream_id}"
+        return f"{name}({self.elem.display()})//[{tag}]"
+
+
+@dataclass(frozen=True)
 class IntervalValueType(WType):
     """Validated outward-rounded closed interval `[lo, hi]` with `lo <= hi`."""
     lo: float
@@ -1048,6 +1078,16 @@ def is_subtype(a: WType, b: WType) -> bool:
             return a.region_id == b.region_id
         return False
 
+    # Streams: covariant in elem; pure Stream(X) isa ActionStream(X)
+    if isinstance(a, StreamType) and isinstance(b, StreamType):
+        return is_subtype(a.elem, b.elem) and (not a.is_action or b.is_action)
+    if isinstance(a, StreamValueType):
+        if isinstance(b, StreamType):
+            return is_subtype(a.elem, b.elem) and (not a.is_action or b.is_action)
+        if isinstance(b, StreamValueType):
+            return a.stream_id == b.stream_id
+        return False
+
     # Intervals & Probability Distributions
     if isinstance(a, IntervalValueType):
         return b is INTERVAL or b is TYPE or a == b
@@ -1176,6 +1216,10 @@ def _known_disjoint(a: WType, b: WType) -> bool:
     if isinstance(a, RegionHandleType) and not isinstance(b, (RegionHandleType, AnyType, SymbolicType, UnionType, IntersectionType)) and b is not REGION:
         return True
     if isinstance(b, RegionHandleType) and not isinstance(a, (RegionHandleType, AnyType, SymbolicType, UnionType, IntersectionType)) and a is not REGION:
+        return True
+    if isinstance(a, (StreamType, StreamValueType)) and not isinstance(b, (StreamType, StreamValueType, AnyType, SymbolicType, UnionType, IntersectionType)):
+        return True
+    if isinstance(b, (StreamType, StreamValueType)) and not isinstance(a, (StreamType, StreamValueType, AnyType, SymbolicType, UnionType, IntersectionType)):
         return True
     return False
 
@@ -1307,6 +1351,23 @@ def meet(a: WType, b: WType) -> WType:
         return b
     if isinstance(a, RegionHandleType) and isinstance(b, RegionHandleType):
         return a if a.region_id == b.region_id else EMPTY
+
+    # Stream meets
+    if isinstance(a, StreamType) and isinstance(b, StreamType):
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else StreamType(m, is_action=(a.is_action and b.is_action))
+    if isinstance(a, StreamValueType) and isinstance(b, StreamType):
+        if a.is_action and not b.is_action:
+            return EMPTY
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else StreamValueType(m, a.is_action, a.stream_id, a.state, a.label)
+    if isinstance(b, StreamValueType) and isinstance(a, StreamType):
+        return meet(b, a)
+    if isinstance(a, StreamValueType) and isinstance(b, StreamValueType):
+        if a.stream_id != b.stream_id:
+            return EMPTY
+        m = meet(a.elem, b.elem)
+        return EMPTY if m is EMPTY else StreamValueType(m, a.is_action, a.stream_id, a.state, a.label or b.label)
 
     # StructureType meets (same lineage -> fieldwise meet!)
     if isinstance(a, StructureType) and isinstance(b, StructureType):
@@ -1587,7 +1648,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, RegionHandleType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, OscAlgType, OscValueType, VirAlgType, VirValueType, PointValueType, AffineScalarValueType, QuantityValueType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, RegionHandleType, StreamValueType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, OscAlgType, OscValueType, VirAlgType, VirValueType, PointValueType, AffineScalarValueType, QuantityValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True

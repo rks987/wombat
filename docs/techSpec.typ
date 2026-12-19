@@ -336,6 +336,20 @@ Following Algol 68 and Robert Harper, identifiers always denote *immutable value
 - *Assignment and compound updates (`:=`, `+:=`, `-:=`, `×:=`):* Writing to an `Assignable(X)` or `Pointer(X)` uses Algol 68's `:=` operator (`x := v`, an action updating `x`'s stored value at the action's `TimeOrder` step). Assigning `a1 := a2` between two `Assignable`s copies the stored value via auto-deref, whereas a `Pointer` on the right-hand side is never auto-dereferenced (use `p1 := p2.get` to copy values, or `pp := p` to move a pointer into `Assignable(Pointer(X))` or `Pointer(Pointer(X))`). Compound update operators (`x +:= d`, `x -:= d`, `x ×:= d`) perform an atomic read-modify-write step.
 - *Interaction with rigid `NewType`s:* Inside an `Assignable(T)` or `Pointer(T)` for a rigid `NewType` `T` (such as `Assignable(Nat)` or `Assignable(List(X))`), handle identity and `TimeOrder` are strictly preserved while the stored immutable value of type `T` may still migrate transparently between concrete implementations (Appendix A.4 and C.3).
 
+== Lazy Streams: `Stream(X)`, `ActionStream(X)`, `yield`, and `for`
+
+A stream of `X` is coinductively `Stream(X) = Unit => X * Stream(X)`: stepping a stream either yields the next value paired with the continuation stream, or signals clean exhaustion when the stream ends. Rather than forcing manual continuation plumbing, Wombat4 provides generator syntax and a `for` consumer with strict purity and totality guarantees:
+
+- *Pure vs. Side-Effectful Generators (#raw("{'") vs. #raw("{~'")):*
+  - A *pure* generator starts with a primed brace #raw("{' X : ... yield(x) ... }") (or #raw("{' : ... }") with inferred element type) and produces a `Stream(X)`. Pure generators are statically forbidden from mutating `Assignable`/`Pointer` state, allocating refs, or consuming `ActionStream`s; stepping a pure `Stream(X)` is referentially transparent.
+  - A *side-effectful* generator starts with #raw("{~' X : ... yield(x) ... }") and produces an `ActionStream(X)` (with `Stream(X) isa ActionStream(X)`, mirroring `=>> isa ~>>`). Pulling elements from an `ActionStream(X)` is an `Action` ordered in `TimeOrder` and participates in transactional rollback under `~`.
+- *Non-Failing Totality Requirement (Clean Exit $eq.not$ Error):*
+  - Because end-of-stream is represented by clean generator exit, *the expression containing `yield` must be unable to fail* (enforced statically by rejecting `@⊥`, unguarded fail-or-left guards, unguarded partial `=>`/`~>` calls, and guards appearing after `yield` inside a `~` branch; conditional filtering uses a total `~` fallback whose final branch cannot fail, or `Totalise`).
+  - If an unexpected runtime failure ever occurs inside a generator (e.g. a use-after-free in #raw("{~'")), it propagates as a hard failure and is *never* swallowed as normal end-of-stream.
+- *Consuming & Composing Streams (`for`, `yieldFrom`, `take`, `.next`):*
+  - #raw("for `x in s do body od") (or typed #raw("for X`x in s do body od")) consumes any `Stream(X)`, `ActionStream(X)`, or `List(X)`. Inside a generator, `for` and `yieldFrom(s)` compose *lazily* (supporting infinite streams such as `natsFrom(0)` with $O(1)$ tail delegation); inside an action block, `for` executes sequentially in `TimeOrder`; as a pure expression over a finite stream/list, it returns `List(Y)`.
+  - Streams also expose `.next` (and callable `s()` matching `Unit => X * Stream(X)`), `.isEmpty`, `.toList` (for finite streams), `take(n, s)`, and lazy `takeStream(n, s)`.
+
 == Temporal Logic and TLA+ Verification inside the Topos
 
 Rather than bolting an external logic onto the language, Leslie Lamport's *Temporal Logic of Actions (TLA+)* embeds directly inside Wombat's small topos $cal(E)$ over `TimeOrder` and the subobject classifier `Prop` ($Omega$):

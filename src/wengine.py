@@ -225,6 +225,7 @@ class Engine:
         self._next_struct_id = 1
         self._next_ref_id = 1
         self._next_owner_id = 1
+        self._next_stream_id = 1
         self._time_clock = 0
         self.ref_elem_types: Dict[int, T.WType] = {}
         self.ref_labels: Dict[int, str] = {}
@@ -701,6 +702,11 @@ class Engine:
         pid = self._next_prop_id
         self._next_prop_id += 1
         return pid
+
+    def next_stream_id(self) -> int:
+        sid = self._next_stream_id
+        self._next_stream_id += 1
+        return sid
 
     def next_struct_uid(self, label: str) -> str:
         uid = f"{label}#{self._next_struct_id}"
@@ -1357,6 +1363,54 @@ class FieldAccessProp(Propagator):
                     self.scope,
                     "region.new-proc",
                 )
+                self.done = True
+                return
+
+        # 7c. Stream / ActionStream properties (`.next`, `.isEmpty`, `.toList`)
+        if isinstance(t, T.StreamValueType):
+            if self.atom_name == ".next":
+                st, val, nxt = step_stream(eng, self.scope, t.state)
+                if st == "error":
+                    eng.fail_scope(self.scope, f"stream error: {val}")
+                elif st == "done":
+                    eng.fail_scope(self.scope, "stream exhausted (end of stream)")
+                else:
+                    nxt_stream = T.StreamValueType(t.elem, t.is_action, eng.next_stream_id(), nxt, t.label)
+                    eng.narrow(self.out, T.make_tuple_type([val, nxt_stream]), self.scope, "stream.next")
+                self.done = True
+                return
+            if self.atom_name == ".isEmpty":
+                peek_sc = eng.new_scope(self.scope, name="stream_peek")
+                st, val, _ = step_stream(eng, peek_sc, t.state)
+                if st == "error":
+                    eng.fail_scope(self.scope, f"stream error: {val}")
+                else:
+                    eng.narrow(self.out, T.SingletonType(T.BOOL, st == "done"), self.scope, "stream.isEmpty")
+                self.done = True
+                return
+            if self.atom_name == ".toList":
+                items: List[T.WType] = []
+                cur_state = t.state
+                max_items = 10000
+                while True:
+                    st, val, nxt = step_stream(eng, self.scope, cur_state)
+                    if st == "error":
+                        eng.fail_scope(self.scope, f"stream error: {val}")
+                        self.done = True
+                        return
+                    if st == "done":
+                        break
+                    items.append(val)
+                    if len(items) > max_items:
+                        eng.fail_scope(
+                            self.scope,
+                            f"stream.toList exceeded {max_items} items (use take(n, s) for infinite streams)",
+                        )
+                        self.done = True
+                        return
+                    cur_state = nxt
+                elem_t = T.join_all(items) if items else T.EMPTY
+                eng.narrow(self.out, T.SingletonType(T.ListType(elem_t), tuple(items)), self.scope, "stream.toList")
                 self.done = True
                 return
 
@@ -2250,6 +2304,25 @@ class CallProp(Propagator):
             wire_call_known(eng, self.scope, fn_t, self.arg_cell, self.res_cell, self.reversed_dir)
             return
 
+        # Callable StreamValueType (`s()` / `s(unit)` matches `Stream(X) = Unit => X * Stream(X)`)
+        if isinstance(fn_t, T.StreamValueType):
+            if arg_t is T.ANY:
+                return
+            if arg_t is not T.UNIT and not T.is_subtype(arg_t, T.UNIT):
+                eng.fail_scope(self.scope, f"calling Stream expects Unit argument (), got {arg_t.display()}")
+                self.done = True
+                return
+            st, val, nxt = step_stream(eng, self.scope, fn_t.state)
+            if st == "error":
+                eng.fail_scope(self.scope, f"stream error: {val}")
+            elif st == "done":
+                eng.fail_scope(self.scope, "stream exhausted (end of stream)")
+            else:
+                nxt_stream = T.StreamValueType(fn_t.elem, fn_t.is_action, eng.next_stream_id(), nxt, fn_t.label)
+                eng.narrow(self.res_cell, T.make_tuple_type([val, nxt_stream]), self.scope, "stream-call")
+            self.done = True
+            return
+
         # TypeConstructorType (List(X), Tuple[...], Set(X), Assignable(X), Pointer(X)),
         # including when intersected with its kind signature (`Assignable : Type <=>> Type`)
         tc_fn: Optional[T.TypeConstructorType] = None
@@ -2554,6 +2627,8 @@ OP_EMPTY_LIST = '{["["] ["]"]}'
 OP_UNIT = '{["("] [")"]}'
 OP_REV = '{(95)["⁻¹"]}'
 OP_NAMED_VAL = '{(72)["->"](71)}'
+OP_CMP_FAIL = '{(60)["<"|"<="|">"|">="|"≠" repeating1 prepend](60)}'
+OP_IN_FAIL = '{(60)["in"](60)}'
 OP_NEW = '{["new"](95)}'
 OP_LOCAL = '{["local"](95)}'
 OP_STATIC = '{["static"](95)}'
@@ -2646,6 +2721,7 @@ def _looks_like_type_pattern(node: A.AstCall) -> bool:
     if isinstance(fn, A.AstIdentifier):
         if fn.identifier.startswith("{") or fn.identifier in (
             "List", "Set", "MultiSet", "Tuple", "Vector", "Assignable", "Pointer",
+            "Stream", "ActionStream",
             "Union", "Intersection", "DisjointUnion", "Total", "NamedValue",
             "Relation", "Equivalence", "Decidable", "Distinguishable",
             "StructureHom", "StructureIso", "Unique%", "Eq%", "Neq%", "Not%",
@@ -3236,6 +3312,16 @@ def compile_expr(
     # 10. `foreach x : T, ... do body od` -> Prop placeholder (verified in proof kernel later)
     if isinstance(node, A.AstForeach):
         eng.narrow(out_cell, T.PROP, scope, "foreach")
+        return
+
+    # 10b. Stream generator `{' X : ... yield(x) ... }` (pure) / `{~' X : ... }` (action)
+    if isinstance(node, A.AstStreamGen):
+        _compile_stream_gen(node, env, eng, scope, out_cell, name_hint=name_hint)
+        return
+
+    # 10c. Stream / List consumer loop `for `x in s do body od`
+    if isinstance(node, A.AstForLoop):
+        _compile_for_loop(node, env, eng, scope, out_cell)
         return
 
     # 11. Structure type `< : body >` or `< Parent : body >`
@@ -3908,8 +3994,18 @@ def lookup_type_property(wtype: T.WType, atom_name: str) -> Optional[T.WType]:
 def _ast_has_action(node: A.AstNode, env: Dict[str, Cell], eng: Engine, scope: Scope) -> bool:
     """Return True if `node` contains an action operator (`new`, `:=`, `+:=`, ...),
     a call to an action arrow (`~>`, `~>>`), or `.get`/`.set` on an Assignable."""
-    if isinstance(node, A.AstClosure):
-        return False  # Closure literals are values; their body runs only when called!
+    if isinstance(node, (A.AstClosure, A.AstStreamGen)):
+        return False  # Closure & stream literals are values; their body runs only when called/pulled!
+    if isinstance(node, A.AstForLoop):
+        if _ast_has_action(node.stream_expr, env, eng, scope) or _ast_has_action(node.body, env, eng, scope):
+            return True
+        if isinstance(node.stream_expr, A.AstIdentifier):
+            c = env.get(node.stream_expr.identifier)
+            if c is not None:
+                st = eng.read(c, scope)
+                if isinstance(st, (T.StreamType, T.StreamValueType)) and st.is_action:
+                    return True
+        return False
     if isinstance(node, A.AstCall):
         fn = node.funct()
         if isinstance(fn, A.AstIdentifier):
@@ -4234,3 +4330,825 @@ def make_assignable_set_proc(elem: T.WType) -> T.ProcValueType:
         BuiltinProcImpl(f"Assignable({elem.display()}).set", _wire_set),
         f"Assignable({elem.display()}).set",
     )
+
+
+
+# ---------------------------------------------------------------------------
+# Lazy Streams (`{' ... }` pure, `{~' ... }` action), `yield`, and `for`
+# ---------------------------------------------------------------------------
+
+def _is_yield_call(node: A.AstNode) -> bool:
+    return (
+        isinstance(node, A.AstCall)
+        and isinstance(node.funct(), A.AstIdentifier)
+        and node.funct().identifier == "yield"
+    )
+
+
+def _is_yield_from_call(node: A.AstNode) -> bool:
+    return (
+        isinstance(node, A.AstCall)
+        and isinstance(node.funct(), A.AstIdentifier)
+        and node.funct().identifier == "yieldFrom"
+    )
+
+
+def _ast_contains_yield(node: A.AstNode) -> bool:
+    if isinstance(node, (A.AstClosure, A.AstStreamGen)):
+        return False
+    if _is_yield_call(node) or _is_yield_from_call(node):
+        return True
+    if isinstance(node, A.AstForLoop):
+        return _ast_contains_yield(node.stream_expr) or _ast_contains_yield(node.body)
+    if isinstance(node, A.AstSemicolon):
+        return any(_ast_contains_yield(s) for s in node.stmts)
+    if isinstance(node, A.AstEqual):
+        return _ast_contains_yield(node.lhs) or _ast_contains_yield(node.rhs)
+    if isinstance(node, A.AstTuple):
+        return any(_ast_contains_yield(m) for m in node.members)
+    if isinstance(node, A.AstSuccessTarget):
+        return _ast_contains_yield(node.expr)
+    if isinstance(node, A.AstCall):
+        fb = _extract_fallback_call(node)
+        if fb is not None:
+            branches, arg_n = fb
+            if _ast_contains_yield(arg_n):
+                return True
+            return any(isinstance(b, A.AstClosure) and _ast_contains_yield(b.expr) for b in branches)
+        return _ast_contains_yield(node.funct()) or _ast_contains_yield(node.param())
+    return False
+
+
+def _flatten_fallback_expr(node: A.AstNode) -> Optional[List[A.AstNode]]:
+    """Flatten a `~` fallback chain `A ~ B ~ C` into `[A, B, C]`."""
+    if _is_op_call(node, OP_FALLBACK) or _is_op_call(node, '{(74)["~" ](74)}'):
+        param = node.param()
+        if isinstance(param, A.AstTuple) and len(param.members) == 2:
+            left_l = _flatten_fallback_expr(param.members[0])
+            right_l = _flatten_fallback_expr(param.members[1])
+            return (left_l if left_l is not None else [param.members[0]]) + (
+                right_l if right_l is not None else [param.members[1]]
+            )
+    return None
+
+
+def _extract_fallback_call(node: A.AstNode) -> Optional[Tuple[List[A.AstNode], A.AstNode]]:
+    """Match either `(C1 ~ C2 ~ ...)(arg)` or `arg | (C1 ~ C2 ~ ...)`."""
+    if isinstance(node, A.AstCall):
+        if _is_op_call(node, OP_PIPE):
+            param = node.param()
+            if isinstance(param, A.AstTuple) and len(param.members) == 2:
+                branches = _flatten_fallback_expr(param.members[1])
+                if branches is not None:
+                    return branches, param.members[0]
+        else:
+            branches = _flatten_fallback_expr(node.funct())
+            if branches is not None:
+                return branches, node.param()
+    return None
+
+
+def _is_fresh_binding_lhs(node: A.AstNode) -> bool:
+    """True when `lhs` of `lhs = rhs` introduces only fresh binder(s), so `=` cannot fail as a guard."""
+    if isinstance(node, (A.AstNewIdentifier, A.AstNewFreeIdentifier, A.AstUnderscoreId)):
+        return True
+    if _is_op_call(node, OP_SPECIFY_TYPE):
+        param = node.param()
+        if isinstance(param, A.AstTuple) and len(param.members) == 2:
+            lhs_t = param.members[0]
+            if isinstance(lhs_t, A.AstTuple):
+                return all(_is_fresh_binding_lhs(m) for m in lhs_t.members)
+            return _is_fresh_binding_lhs(lhs_t)
+    if _is_op_call(node, OP_COMMA):
+        param = node.param()
+        if isinstance(param, A.AstTuple):
+            return all(_is_fresh_binding_lhs(m) for m in param.members)
+    if isinstance(node, A.AstTuple):
+        return all(_is_fresh_binding_lhs(m) for m in node.members)
+    return False
+
+
+def _is_total_pattern(node: Optional[A.AstNode]) -> bool:
+    """True when a closure/for pattern binds unconditionally (cannot fail on matching)."""
+    if node is None or isinstance(node, (A.AstNewIdentifier, A.AstNewFreeIdentifier, A.AstUnderscoreId)):
+        return True
+    prod = _extract_product_members(node)
+    if prod is not None:
+        return all(_is_total_pattern(m) for m in prod)
+    if isinstance(node, A.AstCall) and _looks_like_type_pattern(node):
+        return isinstance(node.param(), (A.AstNewIdentifier, A.AstNewFreeIdentifier, A.AstUnderscoreId))
+    if isinstance(node, A.AstIdentifier):
+        return True
+    return False
+
+
+_TOTAL_BUILTIN_NAMES: Set[str] = {
+    "+", "-", "×", "^", "+'/-'", "×'/'", "sciw+/-", "sciw*/", "sciwNeg", "sciw^",
+    "nTuple", "oneTuple", "listOperator", "prependList", "namedValue", "product",
+    "specifyType", "specifyTypeBool", "specifyTypeProp", "inBool", "inProp",
+    "compareChainBool", "compareChainProp", "And%", "Or%", "Not%", "Implies%", "Iff%",
+    "Forall%", "Exists%", "ExistsUnique%", "Totalise", "take", "takeStream", "isAlive",
+    "yield", "yieldFrom", "pipe", "unionInfix", "intersectionInfix",
+    "sqrt", "sin", "cos", "tan", "exp", "log", "abs",
+}
+
+
+def _is_proc_total(ft: T.WType) -> bool:
+    """Return True if `ft` is known to be a total procedure or total action."""
+    if isinstance(ft, T.ProcValueType):
+        if isinstance(ft.impl, CombinedProcImpl) and ft.impl.mode == "~":
+            return _is_proc_total(ft.impl.right)
+        if isinstance(ft.impl, BuiltinProcImpl) and ft.impl.name in _TOTAL_BUILTIN_NAMES:
+            return True
+        return ft.arrow.kind in ("=>>", "<=>>", "<<=>>", "~>>", "🕱=>>", "🕱~>>")
+    if isinstance(ft, T.ArrowType):
+        return ft.kind in ("=>>", "<=>>", "<<=>>", "~>>", "🕱=>>", "🕱~>>")
+    return True
+
+
+def _check_stream_purity(
+    node: A.AstNode,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+) -> Optional[str]:
+    """Verify a pure `{' ... }` stream generator performs no side-effecting actions.
+
+    Returns an error string if impure, or None if pure.
+    """
+    if isinstance(node, (A.AstClosure, A.AstStreamGen)):
+        return None
+    if isinstance(node, A.AstForLoop):
+        err = _check_stream_purity(node.stream_expr, env, eng, scope)
+        if err:
+            return err
+        if isinstance(node.stream_expr, A.AstIdentifier):
+            c = env.get(node.stream_expr.identifier)
+            if c is not None:
+                st = eng.read(c, scope)
+                if isinstance(st, (T.StreamType, T.StreamValueType)) and st.is_action:
+                    return (
+                        f"pure stream {{' ... }} cannot iterate over side-effectful ActionStream "
+                        f"'{node.stream_expr.identifier}'; use action stream {{~' ... }} instead"
+                    )
+        return _check_stream_purity(node.body, env, eng, scope)
+    if isinstance(node, A.AstSemicolon):
+        for s in node.stmts:
+            err = _check_stream_purity(s, env, eng, scope)
+            if err:
+                return err
+        return None
+    if isinstance(node, A.AstEqual):
+        return _check_stream_purity(node.lhs, env, eng, scope) or _check_stream_purity(node.rhs, env, eng, scope)
+    if isinstance(node, A.AstTuple):
+        for m in node.members:
+            err = _check_stream_purity(m, env, eng, scope)
+            if err:
+                return err
+        return None
+    if isinstance(node, A.AstSuccessTarget):
+        return _check_stream_purity(node.expr, env, eng, scope)
+    if isinstance(node, A.AstCall):
+        # Immediately invoked fallback branches `(C1 ~ C2)(arg)` or `arg | (C1 ~ C2)`
+        fb = _extract_fallback_call(node)
+        if fb is not None:
+            branches, arg_n = fb
+            err = _check_stream_purity(arg_n, env, eng, scope)
+            if err:
+                return err
+            for b in branches:
+                if isinstance(b, A.AstClosure):
+                    err_b = _check_stream_purity(b.expr, env, eng, scope)
+                    if err_b:
+                        return err_b
+                else:
+                    err_b = _check_stream_purity(b, env, eng, scope)
+                    if err_b:
+                        return err_b
+            return None
+        fn = node.funct()
+        if isinstance(fn, A.AstIdentifier):
+            if fn.identifier in ACTION_OP_IDS or fn.identifier in ("delete", "isAlive", "withRegion", "regionNew"):
+                return (
+                    f"pure stream {{' ... }} cannot perform side-effecting action '{fn.identifier}'; "
+                    f"use action stream {{~' ... }} instead"
+                )
+            c = env.get(fn.identifier)
+            if c is not None:
+                ft = eng.read(c, scope)
+                arrow = ft.arrow if isinstance(ft, T.ProcValueType) else (ft if isinstance(ft, T.ArrowType) else None)
+                if arrow is not None and "~" in arrow.kind:
+                    return (
+                        f"pure stream {{' ... }} cannot call action '{fn.identifier}' ({arrow.kind}); "
+                        f"use action stream {{~' ... }} instead"
+                    )
+                if isinstance(ft, (T.AssignableType, T.AssignableRefType, T.PointerType, T.PointerRefType)):
+                    return (
+                        f"pure stream {{' ... }} cannot access mutable reference '{fn.identifier}'; "
+                        f"use action stream {{~' ... }} instead"
+                    )
+        if (
+            isinstance(node.param(), A.AstLiteral)
+            and node.param().const in (".get", ".set", ".new", ".isAlive")
+            and not (isinstance(fn, A.AstIdentifier) and fn.identifier == "$builtin")
+        ):
+            return (
+                f"pure stream {{' ... }} cannot perform mutable reference action '{node.param().const}'; "
+                f"use action stream {{~' ... }} instead"
+            )
+        if _is_yield_from_call(node) and isinstance(node.param(), A.AstIdentifier):
+            c = env.get(node.param().identifier)
+            if c is not None:
+                st = eng.read(c, scope)
+                if isinstance(st, (T.StreamType, T.StreamValueType)) and st.is_action:
+                    return (
+                        f"pure stream {{' ... }} cannot yieldFrom side-effectful ActionStream "
+                        f"'{node.param().identifier}'; use action stream {{~' ... }} instead"
+                    )
+        return _check_stream_purity(fn, env, eng, scope) or _check_stream_purity(node.param(), env, eng, scope)
+    if isinstance(node, A.AstIdentifier):
+        c = env.get(node.identifier)
+        if c is not None:
+            ft = eng.read(c, scope)
+            if isinstance(ft, (T.AssignableRefType, T.PointerRefType)):
+                return (
+                    f"pure stream {{' ... }} cannot read mutable reference '{node.identifier}'; "
+                    f"use action stream {{~' ... }} instead"
+                )
+    return None
+
+
+def _check_stream_body_total(
+    node: A.AstNode,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+) -> Optional[str]:
+    """Statically verify that a stream generator body (and every expression containing `yield`)
+    is total and cannot fail. Returns an error string if a potential failure is found, or None."""
+    if isinstance(node, (A.AstClosure, A.AstStreamGen)):
+        return None
+    if isinstance(node, A.AstSemicolon):
+        for s in node.stmts:
+            err = _check_stream_body_total(s, env, eng, scope)
+            if err:
+                return err
+        return None
+    if isinstance(node, A.AstForLoop):
+        if not _is_total_pattern(node.pattern):
+            return (
+                f"stream generator body must be total (cannot fail): 'for' pattern '{node.pattern}' "
+                f"may fail to match"
+            )
+        err_s = _check_stream_body_total(node.stream_expr, env, eng, scope)
+        if err_s:
+            return err_s
+        return _check_stream_body_total(node.body, env, eng, scope)
+    if isinstance(node, A.AstEqual):
+        if not _is_fresh_binding_lhs(node.lhs):
+            return (
+                f"stream generator body must be total (cannot fail): equality guard '{node}' may fail; "
+                f"wrap guards in a total fallback '{{ : guard; ... }} ~ {{ : ... }}'"
+            )
+        return _check_stream_body_total(node.rhs, env, eng, scope)
+    if isinstance(node, A.AstTuple):
+        for m in node.members:
+            err = _check_stream_body_total(m, env, eng, scope)
+            if err:
+                return err
+        return None
+    if isinstance(node, A.AstSuccessTarget):
+        return _check_stream_body_total(node.expr, env, eng, scope)
+    if isinstance(node, A.AstCall):
+        if _is_yield_call(node) or _is_yield_from_call(node):
+            return _check_stream_body_total(node.param(), env, eng, scope)
+
+        # Total guarded fallback `(C1 ~ C2 ~ ... ~ Ck)(arg)` or `arg | (C1 ~ C2 ~ ... ~ Ck)`:
+        # C1..C_{k-1} may have guards BEFORE any `yield`, NEVER after `yield`;
+        # final fallback C_k MUST be completely total!
+        fb = _extract_fallback_call(node)
+        if fb is not None:
+            branches, arg_n = fb
+            err_a = _check_stream_body_total(arg_n, env, eng, scope)
+            if err_a:
+                return err_a
+            for idx, br in enumerate(branches):
+                is_last = idx == len(branches) - 1
+                if isinstance(br, A.AstClosure):
+                    if is_last:
+                        if not _is_total_pattern(br.domain):
+                            return (
+                                "stream generator body must be total (cannot fail): "
+                                "final fallback branch of '~' has a partial pattern that may fail"
+                            )
+                        err_last = _check_stream_body_total(br.expr, env, eng, scope)
+                        if err_last:
+                            return (
+                                "stream generator body must be total (cannot fail): "
+                                f"final fallback branch of '~' may still fail ({err_last})"
+                            )
+                    else:
+                        # Non-final branch: guards allowed BEFORE first yield, NOT in/after yield!
+                        stmts = br.expr.stmts if isinstance(br.expr, A.AstSemicolon) else (br.expr,)
+                        seen_yield = False
+                        for st in stmts:
+                            if _ast_contains_yield(st):
+                                seen_yield = True
+                            if seen_yield:
+                                err_y = _check_stream_body_total(st, env, eng, scope)
+                                if err_y:
+                                    return (
+                                        "stream generator body must be total (cannot fail): "
+                                        f"expression containing or following yield inside '~' branch may fail ({err_y})"
+                                    )
+                elif is_last and isinstance(br, A.AstIdentifier):
+                    c = env.get(br.identifier)
+                    if c is not None:
+                        ft = eng.read(c, scope)
+                        if not _is_proc_total(ft):
+                            return (
+                                "stream generator body must be total (cannot fail): "
+                                f"final fallback '{br.identifier}' is partial and may fail"
+                            )
+            return None
+
+        # `@⊥` (or `@P` on arbitrary non-structure/non-⊤ Prop) may fail!
+        if _is_op_call(node, OP_AT):
+            p = node.param()
+            if isinstance(p, A.AstStructureType):
+                return None
+            if isinstance(p, A.AstIdentifier) and p.identifier in ("$Top", '{["⊤"]}'):
+                return None
+            if isinstance(p, A.AstIdentifier) and p.identifier in ("$Bottom", '{["⊥"]}'):
+                return "stream generator body must be total (cannot fail): '@⊥' always fails"
+            return (
+                f"stream generator body must be total (cannot fail): '@{p}' may fail; "
+                f"wrap in a total fallback '{{ : ... }} ~ {{ : ... }}'"
+            )
+
+        # Fail-or-left comparison / membership operators (`<`, `>`, `<=`, `>=`, `≠`, `in`)
+        if _is_op_call(node, OP_CMP_FAIL) or _is_op_call(node, OP_IN_FAIL):
+            return (
+                f"stream generator body must be total (cannot fail): partial guard '{node}' may fail; "
+                f"wrap in a total fallback '{{ : guard; ... }} ~ {{ : ... }}' or use Bool comparisons ('<?', '==', 'in?')"
+            )
+
+        # Direct call to an inline closure literal
+        fn = node.funct()
+        if isinstance(fn, A.AstClosure):
+            if not _is_total_pattern(fn.domain):
+                return "stream generator body must be total (cannot fail): inline closure has partial pattern"
+            err_a = _check_stream_body_total(node.param(), env, eng, scope)
+            if err_a:
+                return err_a
+            return _check_stream_body_total(fn.expr, env, eng, scope)
+
+        # Direct call to a bound procedure / stream
+        if isinstance(fn, A.AstIdentifier):
+            c = env.get(fn.identifier)
+            if c is not None:
+                ft = eng.read(c, scope)
+                if isinstance(ft, (T.StreamType, T.StreamValueType)):
+                    return (
+                        f"stream generator body must be total (cannot fail): calling stream '{fn.identifier}' "
+                        f"directly fails on end-of-stream; use 'for `x in {fn.identifier} do ... od' or 'yieldFrom({fn.identifier})'"
+                    )
+                if isinstance(ft, (T.ProcValueType, T.ArrowType)) and not _is_proc_total(ft):
+                    kind = ft.arrow.kind if isinstance(ft, T.ProcValueType) else ft.kind
+                    return (
+                        f"stream generator body must be total (cannot fail): call to partial procedure "
+                        f"'{fn.identifier}' ({kind}) may fail; prove totality ('=>>'/'~>>') or wrap with '~' / Totalise"
+                    )
+
+        # `.next` on a stream is partial (fails on exhaustion)
+        if isinstance(node.param(), A.AstLiteral) and node.param().const == ".next":
+            return (
+                "stream generator body must be total (cannot fail): '.next' fails on end-of-stream; "
+                "use 'for `x in s do ... od' or wrap in a total '~' fallback"
+            )
+
+        return _check_stream_body_total(fn, env, eng, scope) or _check_stream_body_total(node.param(), env, eng, scope)
+    return None
+
+
+# --- Immutable Lazy Continuation Frames for Streams ---
+
+@dataclass(frozen=True)
+class _StmtFrame:
+    node: A.AstNode
+    env: Tuple[Tuple[str, Cell], ...]
+
+
+@dataclass(frozen=True)
+class _ForFrame:
+    pattern: A.AstNode
+    iter_state: Any
+    iter_elem: T.WType
+    iter_is_action: bool
+    body: A.AstNode
+    env: Tuple[Tuple[str, Cell], ...]
+
+
+@dataclass(frozen=True)
+class _YieldFromFrame:
+    iter_state: Any
+    iter_elem: T.WType
+    iter_is_action: bool
+
+
+@dataclass(frozen=True)
+class _ListIterState:
+    items: Tuple[T.WType, ...]
+    idx: int
+
+
+@dataclass(frozen=True)
+class _TakeIterState:
+    remaining: int
+    inner_state: Any
+    inner_elem: T.WType
+    inner_is_action: bool
+
+
+@dataclass(frozen=True)
+class _GenState:
+    frames: Tuple[Any, ...]
+    elem_type: T.WType
+    is_action: bool
+
+
+def _to_iter_state(val: T.WType) -> Optional[Tuple[Any, T.WType, bool]]:
+    """Extract `(iter_state, elem_type, is_action)` from a `StreamValueType` or `List` `SingletonType`."""
+    if isinstance(val, T.StreamValueType):
+        return val.state, val.elem, val.is_action
+    if isinstance(val, T.SingletonType) and isinstance(val.base, T.ListType) and isinstance(val.value, tuple):
+        return _ListIterState(val.value, 0), val.base.elem, False
+    return None
+
+
+def _coerce_stream_item(val: T.WType, elem_type: T.WType, eng: Engine, scope: Scope) -> Optional[T.WType]:
+    """Validate and narrow a yielded item against the stream's element type."""
+    if isinstance(val, T.AssignableRefType) and not isinstance(elem_type, (T.AssignableType, T.AssignableRefType)):
+        dv = eng.read_ref(val, scope)
+        if dv is None:
+            if not scope.is_failed():
+                eng.fail_scope(scope, f"read of uninitialized Assignable {val.display()} in yield")
+            return None
+        val = dv if isinstance(dv, T.WType) else getattr(dv, "abstract_type", T.ANY)
+    if elem_type is T.ANY:
+        if isinstance(val, T.ConstantType):
+            for cand in (T.NAT, T.INT, T.REAL, T.STRING):
+                parsed = T.parse_constant(cand, val.raw)
+                if parsed is not T.EMPTY:
+                    return parsed
+        return val
+    if isinstance(val, T.ConstantType):
+        parsed = T.parse_constant(elem_type, val.raw)
+        if parsed is T.EMPTY:
+            eng.fail_scope(scope, f"yielded constant {val.raw} does not fit Stream({elem_type.display()})")
+            return None
+        return parsed
+    narrowed = T.meet(val, elem_type)
+    if narrowed is T.EMPTY:
+        eng.fail_scope(scope, f"yielded value {val.display()} does not fit Stream({elem_type.display()})")
+        return None
+    return narrowed
+
+
+def step_stream(
+    eng: Engine,
+    scope: Scope,
+    state: Any,
+    max_internal_steps: int = 20000,
+) -> Tuple[str, Any, Any]:
+    """Advance a lazy stream by at most ONE yielded element.
+
+    Returns:
+      - `("yield", item_wtype, next_state)`
+      - `("done", None, None)` on clean generator exit (end-of-stream)
+      - `("error", reason, None)` on any failure inside the generator (NEVER swallowed as end-of-stream!)
+    """
+    if isinstance(state, _ListIterState):
+        if state.idx >= len(state.items):
+            return ("done", None, None)
+        return ("yield", state.items[state.idx], _ListIterState(state.items, state.idx + 1))
+
+    if isinstance(state, _TakeIterState):
+        if state.remaining <= 0:
+            return ("done", None, None)
+        st, val, nxt = step_stream(eng, scope, state.inner_state, max_internal_steps=max_internal_steps)
+        if st == "yield":
+            return ("yield", val, _TakeIterState(state.remaining - 1, nxt, state.inner_elem, state.inner_is_action))
+        return (st, val, nxt)
+
+    if not isinstance(state, _GenState):
+        return ("error", f"invalid stream state: {type(state).__name__}", None)
+
+    stack: List[Any] = list(state.frames)
+    steps = 0
+    while stack:
+        steps += 1
+        if steps > max_internal_steps:
+            return ("error", "stream step limit exceeded (non-productive loop without yield)", None)
+        fr = stack.pop()
+
+        if isinstance(fr, _YieldFromFrame):
+            if not state.is_action and fr.iter_is_action:
+                return (
+                    "error",
+                    "pure stream {' ... } cannot yieldFrom side-effectful ActionStream; use {~' ... } instead",
+                    None,
+                )
+            st, item, rest_iter = step_stream(eng, scope, fr.iter_state)
+            if st == "error":
+                return ("error", item, None)
+            if st == "done":
+                continue
+            check_sc = eng.new_scope(scope, name="yieldFrom_item")
+            narrowed = _coerce_stream_item(item, state.elem_type, eng, check_sc)
+            if check_sc.failed or narrowed is None:
+                return ("error", check_sc.fail_reason or "yieldFrom element type mismatch", None)
+            eng.commit_scope(check_sc, scope)
+            stack.append(_YieldFromFrame(rest_iter, fr.iter_elem, fr.iter_is_action))
+            return ("yield", narrowed, _GenState(tuple(stack), state.elem_type, state.is_action))
+
+        if isinstance(fr, _ForFrame):
+            if not state.is_action and fr.iter_is_action:
+                return (
+                    "error",
+                    "pure stream {' ... } cannot iterate over side-effectful ActionStream; use {~' ... } instead",
+                    None,
+                )
+            st, item, rest_iter = step_stream(eng, scope, fr.iter_state)
+            if st == "error":
+                return ("error", item, None)
+            if st == "done":
+                continue
+            # Push remaining loop continuation before pushing this iteration's body
+            stack.append(_ForFrame(fr.pattern, rest_iter, fr.iter_elem, fr.iter_is_action, fr.body, fr.env))
+            iter_env = dict(fr.env)
+            pat_sc = eng.new_scope(scope, name="for_bind")
+            item_cell = eng.new_cell("for_item", item, pat_sc)
+            _bind_header_pattern(fr.pattern, item_cell, iter_env, eng, pat_sc)
+            eng.run_only(pat_sc)
+            if pat_sc.failed:
+                return ("error", pat_sc.fail_reason, None)
+            eng.commit_scope(pat_sc, scope)
+            stack.append(_StmtFrame(fr.body, tuple(iter_env.items())))
+            continue
+
+        if isinstance(fr, _StmtFrame):
+            node = fr.node
+            env_dict = dict(fr.env)
+
+            # Sequence `s1; s2; ...` — pre-declare block bindings so later stmts see earlier `x = ...`
+            if isinstance(node, A.AstSemicolon):
+                _predeclare_block_idents(node, env_dict, eng, scope, shadow=True)
+                shared_env = tuple(env_dict.items())
+                for s in reversed(node.stmts):
+                    stack.append(_StmtFrame(s, shared_env))
+                continue
+
+            # `yield(expr)`
+            if _is_yield_call(node):
+                eval_sc = eng.new_scope(scope, name="yield_eval")
+                yc = eng.new_cell("yield_val")
+                compile_expr(node.param(), env_dict, eng, eval_sc, yc)
+                eng.run_only(eval_sc)
+                if eval_sc.failed:
+                    return ("error", eval_sc.fail_reason, None)
+                raw_v = eng.read(yc, eval_sc)
+                narrowed = _coerce_stream_item(raw_v, state.elem_type, eng, eval_sc)
+                if eval_sc.failed or narrowed is None:
+                    return ("error", eval_sc.fail_reason or "yield type mismatch", None)
+                eng.commit_scope(eval_sc, scope)
+                return ("yield", narrowed, _GenState(tuple(stack), state.elem_type, state.is_action))
+
+            # `yieldFrom(streamExpr)`
+            if _is_yield_from_call(node):
+                eval_sc = eng.new_scope(scope, name="yieldFrom_eval")
+                sc_cell = eng.new_cell("yieldFrom_src")
+                compile_expr(node.param(), env_dict, eng, eval_sc, sc_cell)
+                eng.run_only(eval_sc)
+                if eval_sc.failed:
+                    return ("error", eval_sc.fail_reason, None)
+                src_v = eng.read(sc_cell, eval_sc)
+                eng.commit_scope(eval_sc, scope)
+                it = _to_iter_state(src_v)
+                if it is None:
+                    return ("error", f"yieldFrom expects a Stream or List, got {src_v.display()}", None)
+                inner_state, inner_elem, inner_is_act = it
+                if not state.is_action and inner_is_act:
+                    return (
+                        "error",
+                        "pure stream {' ... } cannot yieldFrom side-effectful ActionStream; use {~' ... } instead",
+                        None,
+                    )
+                # Tail-call optimization for recursive streams (`yieldFrom(natsFrom(n + 1))`)!
+                if not stack and isinstance(inner_state, _GenState) and T.is_subtype(inner_elem, state.elem_type):
+                    stack.extend(inner_state.frames)
+                else:
+                    stack.append(_YieldFromFrame(inner_state, inner_elem, inner_is_act))
+                continue
+
+            # `for pat in streamExpr do body od` inside a generator (lazy!)
+            if isinstance(node, A.AstForLoop):
+                eval_sc = eng.new_scope(scope, name="for_src_eval")
+                sc_cell = eng.new_cell("for_src")
+                compile_expr(node.stream_expr, env_dict, eng, eval_sc, sc_cell)
+                eng.run_only(eval_sc)
+                if eval_sc.failed:
+                    return ("error", eval_sc.fail_reason, None)
+                src_v = eng.read(sc_cell, eval_sc)
+                eng.commit_scope(eval_sc, scope)
+                it = _to_iter_state(src_v)
+                if it is None:
+                    return ("error", f"for expects a Stream or List, got {src_v.display()}", None)
+                inner_state, inner_elem, inner_is_act = it
+                if not state.is_action and inner_is_act:
+                    return (
+                        "error",
+                        "pure stream {' ... } cannot iterate over side-effectful ActionStream; use {~' ... } instead",
+                        None,
+                    )
+                stack.append(_ForFrame(node.pattern, inner_state, inner_elem, inner_is_act, node.body, fr.env))
+                continue
+
+            # Guarded `~` fallback branch containing `yield` (`(C1 ~ C2)(arg)` or `arg | (C1 ~ C2)`)
+            fb = _extract_fallback_call(node)
+            if fb is not None and _ast_contains_yield(node):
+                branches, arg_n = fb
+                arg_sc = eng.new_scope(scope, name="gen_fb_arg")
+                arg_c = eng.new_cell("gen_fb_arg")
+                compile_expr(arg_n, env_dict, eng, arg_sc, arg_c)
+                eng.run_only(arg_sc)
+                if arg_sc.failed:
+                    return ("error", arg_sc.fail_reason, None)
+                arg_val = eng.read(arg_c, arg_sc)
+                eng.commit_scope(arg_sc, scope)
+
+                matched = False
+                for bi, br in enumerate(branches):
+                    if not isinstance(br, A.AstClosure):
+                        return ("error", f"unsupported non-closure branch in generator fallback: {br}", None)
+                    try_sc = eng.new_scope(scope, name=f"gen_branch_{bi}")
+                    br_env = dict(env_dict)
+                    in_c = eng.new_cell("br_in", arg_val, try_sc)
+                    br_env["$"] = in_c
+                    br_env["$in"] = in_c
+                    _bind_header_pattern(br.domain, in_c, br_env, eng, try_sc)
+                    if try_sc.failed:
+                        continue
+                    _predeclare_block_idents(br.expr, br_env, eng, try_sc, shadow=True)
+                    stmts = br.expr.stmts if isinstance(br.expr, A.AstSemicolon) else (br.expr,)
+                    # Split into guard prefix (before first yield-containing stmt) and yield tail
+                    first_yield_idx = len(stmts)
+                    for si, st in enumerate(stmts):
+                        if _ast_contains_yield(st):
+                            first_yield_idx = si
+                            break
+                    guard_stmts = stmts[:first_yield_idx]
+                    tail_stmts = stmts[first_yield_idx:]
+                    guard_ok = True
+                    for gs in guard_stmts:
+                        sink_c = eng.new_cell("gen_guard_sink")
+                        compile_expr(gs, br_env, eng, try_sc, sink_c)
+                        eng.run_only(try_sc)
+                        if try_sc.failed:
+                            guard_ok = False
+                            break
+                    if not guard_ok:
+                        continue
+                    # This branch's guards succeeded! Commit & push tail onto continuation stack!
+                    eng.commit_scope(try_sc, scope)
+                    tail_env = tuple(br_env.items())
+                    for ts in reversed(tail_stmts):
+                        stack.append(_StmtFrame(ts, tail_env))
+                    matched = True
+                    break
+                if not matched:
+                    return ("error", "all fallback branches failed inside stream generator", None)
+                continue
+
+            # Regular non-yield statement (e.g. `` `x = expr ``, `counter +:= 1`, `unit`)
+            step_sc = eng.new_scope(scope, name="gen_stmt")
+            sink_c = eng.new_cell("gen_sink")
+            compile_expr(node, env_dict, eng, step_sc, sink_c)
+            eng.run_only(step_sc)
+            if step_sc.failed:
+                return ("error", step_sc.fail_reason, None)
+            eng.commit_scope(step_sc, scope)
+            continue
+
+    return ("done", None, None)
+
+
+def _compile_stream_gen(
+    node: A.AstStreamGen,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+    out_cell: Cell,
+    name_hint: str = "",
+) -> None:
+    """Compile `{' X : body }` (pure) or `{~' X : body }` (side-effectful action stream)."""
+    elem_t: T.WType = T.ANY
+    if node.elem_type is not None:
+        elem_t = _extract_header_type(node.elem_type, env, eng, scope)
+        if scope.is_failed():
+            return
+
+    # 1. Static purity check for pure `{' ... }` streams
+    if not node.is_action:
+        impure_err = _check_stream_purity(node.expr, env, eng, scope)
+        if impure_err is not None:
+            eng.fail_scope(scope, impure_err)
+            return
+
+    # 2. Static non-failing totality check for ALL stream generators (`{'` and `{~'`)
+    tot_err = _check_stream_body_total(node.expr, env, eng, scope)
+    if tot_err is not None:
+        eng.fail_scope(scope, tot_err)
+        return
+
+    gen_state = _GenState(
+        frames=(_StmtFrame(node.expr, tuple(env.items())),),
+        elem_type=elem_t,
+        is_action=node.is_action,
+    )
+    stream_val = T.StreamValueType(
+        elem=elem_t,
+        is_action=node.is_action,
+        stream_id=eng.next_stream_id(),
+        state=gen_state,
+        label=name_hint,
+    )
+    eng.narrow(out_cell, stream_val, scope, "stream-gen")
+
+
+def _compile_for_loop(
+    node: A.AstForLoop,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+    out_cell: Cell,
+) -> None:
+    """Compile `for `x in s do body od`, consuming any `Stream`, `ActionStream`, or `List`."""
+    src_cell = eng.new_cell("for_stream")
+    compile_expr(node.stream_expr, env, eng, scope, src_cell)
+
+    class _ForLoopProp(Propagator):
+        def step(self, e: Engine) -> None:
+            st_val = e.read(src_cell, self.scope)
+            if st_val is T.ANY:
+                return
+            it = _to_iter_state(st_val)
+            if it is None:
+                if isinstance(st_val, (T.StreamType, T.ListType)):
+                    return  # Wait for concrete stream/list value
+                e.fail_scope(self.scope, f"'for' expects a Stream, ActionStream, or List, got {st_val.display()}")
+                self.done = True
+                return
+            iter_state, _iter_elem, _iter_is_act = it
+            results: List[T.WType] = []
+            max_iters = 10000
+            while True:
+                status, item, next_state = step_stream(e, self.scope, iter_state)
+                if status == "error":
+                    e.fail_scope(self.scope, f"stream error in 'for': {item}")
+                    self.done = True
+                    return
+                if status == "done":
+                    break
+                if len(results) >= max_iters:
+                    e.fail_scope(
+                        self.scope,
+                        f"'for' loop exceeded {max_iters} iterations (use takeStream(n, s) for infinite streams)",
+                    )
+                    self.done = True
+                    return
+                iter_sc = e.new_scope(self.scope, name=f"for_iter_{len(results)}")
+                iter_env = dict(env)
+                item_c = e.new_cell("for_item", item, iter_sc)
+                _bind_header_pattern(node.pattern, item_c, iter_env, e, iter_sc)
+                if iter_sc.failed:
+                    e.fail_scope(self.scope, iter_sc.fail_reason)
+                    self.done = True
+                    return
+                _predeclare_block_idents(node.body, iter_env, e, iter_sc, shadow=True)
+                iter_out = e.new_cell("for_body_out")
+                compile_expr(node.body, iter_env, e, iter_sc, iter_out)
+                e.run_only(iter_sc)
+                if iter_sc.failed:
+                    e.fail_scope(self.scope, iter_sc.fail_reason)
+                    self.done = True
+                    return
+                val_out = e.read(iter_out, iter_sc)
+                e.commit_scope(iter_sc, self.scope)
+                results.append(val_out)
+                iter_state = next_state
+            elem_out = T.join_all(results) if results else T.EMPTY
+            e.narrow(out_cell, T.SingletonType(T.ListType(elem_out), tuple(results)), self.scope, "for-done")
+            self.done = True
+
+    eng.spawn(_ForLoopProp(eng.next_prop_id(), scope, "ForLoop"), [src_cell])

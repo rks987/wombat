@@ -192,6 +192,39 @@ The main obstacle to native speed is eliminating dynamic propagator cells and fo
 4. *Milestone C4 — Perceus Reuse, `Action` Lowering & Hybrid Actor Runtime:*
    Add reference-counting with in-place reuse for pure algebraic data (`List`, `Rope`), direct pointer loads/stores for `Assignable`/`Pointer` actions, and a minimal work-stealing actor runtime solely for non-mode-resolved concurrent subgraphs.
 
+= Optimizations: Proof-Checking Speed, Runtime Elimination, and Lessons from Rattle / AnTT
+
+Anthropic's open-source research preview *Rattle* (with its custom cubical proof assistant *AnTT* and executable *x86-model*) demonstrates a complementary family of optimizations — not only for making compiled code fast, but for making *formal verification and incremental compilation* fast enough for both humans and autonomous AI agents. Many of these ideas fit Wombat4's Topos, rigid `NewType` (`∃!%`), and bidirectional architecture directly.
+
+== Verification-Time Optimizations (Fast, Parallel, Incremental Checking)
+
+1. *Opaque-by-Default Declarations & Controlled Unfolding (from AnTT):*
+   - Every definition and `.wi` module export should be *opaque by default* during type- and proof-checking: callers see only the `Structure` / `Prop` specification unless an explicit `unfold` is requested.
+   - Because downstream proofs depend only on the abstract interface (reinforcing Wombat4's rigid `NewType` / `∃!%` contract), changing an internal implementation invalidates *zero* downstream proofs or build caches.
+2. *Declaration-Level Parallelism & Content-Addressed Caching:*
+   - Track exact per-declaration dependencies (including which callees were actually unfolded) and cache verified proofs and narrowed signatures by content hash.
+   - Independent declarations in a module graph check in parallel across CPU cores, targeting sub-100ms incremental rebuilds even on large libraries.
+3. *Stateless Bidirectional Tactics & Built-in `omega` Linear Arithmetic:*
+   - Rather than an imperative mutable proof-goal stack, run proof tactics (`rw`, `simp`, `omega`) inside Wombat4's existing outer-inward bidirectional checker.
+   - A fast built-in `omega` solver for linear `Nat`/`Int` inequalities (`0 <=% i <% xs.length`, loop-variant decrease) discharges routine refinement (`//`) and stream-totality obligations in microseconds without shelling out to an external SMT solver.
+4. *Structured Proof-Obligation Emission for AI-Assisted Loops (`--check-proofs --obligations`):*
+   - Emit machine-readable goals (target `Prop`, hypotheses in scope, source span) for every `$TBS` hole, `🕱` evil override, and unproven refinement/totality obligation so humans or AI agents (using `.agents/skills/wombat4/`) can discharge and re-verify obligations incrementally.
+
+== Code-Generation & Runtime Optimizations
+
+1. *Proof-Carrying Bounds-Check & Safety-Check Elimination:*
+   - Following Rattle's zero-overhead `Vec::at`, accept a statically proven index `i : Fin(xs.length)` (discharged automatically by `omega` in standard loops or hoisted to a single entry check) so native backends drop per-element bounds checks completely.
+   - Apply the same principle to division-by-zero (`NonZero`), stream totality (eliminating error-tag branches inside inner `for` loops), and generational-reference liveness checks (hoisting `slot_gen` checks out of hot loops via LLVM LICM when no `delete`/`close_owner` can alias inside the loop).
+2. *Stream Fusion (Deforestation) for `{' ... }` and `for`:*
+   - Because pure `{' ... }` streams are referentially transparent and total (cannot fail), pipelines such as `take(n, squares(gtTwo(natsFrom(0))))` fuse completely into a single allocation-free tight loop — eliminating intermediate continuation frames, tuples, and list allocations.
+3. *Translation Validation for Aggressive Backends:*
+   - Rather than blocking native optimization on a full CompCert-style proof of LLVM/Cranelift, validate *each compiled kernel* by checking that the emitted IR/machine code refines the source Core IR (`ImplSpec Implies% AbstractSpec` in Wombat4's refinement framework). This lets the backend apply aggressive SIMD, SROA, GA blade unrolling, and representation switching while keeping the trusted computing base tiny.
+
+== Deliberate Non-Borrowings (Where Wombat4 Takes a Different Path)
+
+- *No Rust/Polonius Borrow Checker:* Wombat4 retains its four-tier borrow-checker-free memory model (`static`, `local`, `withRegion`, generational `new`/`delete`), relying on lexical escape analysis + LLVM loop-invariant generation hoisting rather than lifetime-annotation plumbing.
+- *No Custom Hardware Emulator From Scratch:* Instead of re-implementing a full x86-64/Linux CPU model, Wombat4 targets LLVM/Cranelift with optional translation validation (and can treat external FFI/hardware semantics as closed `TlaSpec` protocols).
+
 = Future Chapters _(Placeholder)_
 
 Additional long-term architectural chapters — such as separate compilation & binary `.wi` interfaces, adaptive runtime representation migration guided by `∃!%` proofs, and interactive proof-assistant LSP support — will be appended here as the project evolves.

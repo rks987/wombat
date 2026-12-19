@@ -381,6 +381,97 @@ class AstStructureType(AstScope):
         self._propagate_ext_ids(closure)
 
 
+class AstStreamGen(AstScope):
+    """Stream generator literal: `{' T : ... yield(x) ... }` (pure) or `{~' T : ... }` (action)."""
+    elem_type: Optional[AstNode]
+    expr: AstNode
+    is_action: bool
+
+    def __init__(
+        self,
+        expr: AstNode,
+        elem_type: Optional[AstNode] = None,
+        is_action: bool = False,
+        parent: Optional['AstNode'] = None,
+        closure: Optional['AstScope'] = None,
+    ) -> None:
+        super().__init__(parent, closure)
+        self.elem_type = elem_type
+        self.expr = expr
+        self.is_action = is_action
+
+    def __str__(self) -> str:
+        opener = "{~'" if self.is_action else "{'"
+        lvl = self._lvl()
+        if self.elem_type is not None:
+            return f'{opener}{lvl}{self.elem_type} : {self.expr}}}'
+        return f'{opener}{lvl}: {self.expr}}}'
+
+    def pp(self, indent: int = 1) -> List[str]:
+        opener = "{~'" if self.is_action else "{'"
+        header = f"{opener} {self.elem_type} :" if self.elem_type is not None else f"{opener}:"
+        return ppFix([' ' * indent + header] + self.expr.pp(indent + 2) + [' ' * indent + '}'], indent)
+
+    def fixUp(
+        self,
+        parent: Optional['AstNode'],
+        closure: Optional['AstScope'],
+        upChain: Tuple['AstNode', ...],
+    ) -> None:
+        super().fixUp(parent, closure, upChain)
+        self.myIds = {}
+        self.extIds = {}
+        if self.elem_type is not None:
+            self.elem_type.fixUp(self, closure, upChain + (self,))
+        self.expr.fixUp(self, self, upChain + (self,))
+        self._propagate_ext_ids(closure)
+
+
+class AstForLoop(AstScope):
+    """Stream / List consumer loop: `for `x in s do body od`."""
+    pattern: AstNode
+    stream_expr: AstNode
+    body: AstNode
+
+    def __init__(
+        self,
+        pattern: AstNode,
+        stream_expr: AstNode,
+        body: AstNode,
+        parent: Optional['AstNode'] = None,
+        closure: Optional['AstScope'] = None,
+    ) -> None:
+        super().__init__(parent, closure)
+        self.pattern = pattern
+        self.stream_expr = stream_expr
+        self.body = body
+
+    def __str__(self) -> str:
+        return f'for{self._lvl()} {self.pattern} in {self.stream_expr} do {self.body} od'
+
+    def pp(self, indent: int = 1) -> List[str]:
+        return ppFix(
+            [' ' * indent + f'for {self.pattern} in {self.stream_expr} do']
+            + self.body.pp(indent + 2)
+            + [' ' * indent + 'od'],
+            indent,
+        )
+
+    def fixUp(
+        self,
+        parent: Optional['AstNode'],
+        closure: Optional['AstScope'],
+        upChain: Tuple['AstNode', ...],
+    ) -> None:
+        super().fixUp(parent, closure, upChain)
+        self.myIds = {}
+        self.extIds = {}
+        self.stream_expr.fixUp(self, closure, upChain + (self,))
+        self.pattern.fixUp(self, self, upChain + (self,))
+        self.body.fixUp(self, self, upChain + (self,))
+        self._propagate_ext_ids(closure)
+
+
 class AstIdListType(AstNode):
     ids: Tuple[AstNode, ...]
     type_expr: AstNode
@@ -448,6 +539,97 @@ class AstForeach(AstScope):
         self.extIds = {}
         for b in self.bindings:
             b.fixUp(self, self, upChain + (self,))
+        self.body.fixUp(self, self, upChain + (self,))
+        self._propagate_ext_ids(closure)
+
+
+class AstStreamGen(AstScope):
+    """Stream generator literal: `{' T : ... yield(x) ... }` (pure) or `{~' T : ... }` (action)."""
+    elem_type: Optional[AstNode]
+    expr: AstNode
+    is_action: bool
+
+    def __init__(
+        self,
+        expr: AstNode,
+        elem_type: Optional[AstNode] = None,
+        is_action: bool = False,
+        parent: Optional['AstNode'] = None,
+        closure: Optional['AstScope'] = None,
+    ) -> None:
+        super().__init__(parent, closure)
+        self.elem_type = elem_type
+        self.expr = expr
+        self.is_action = is_action
+
+    def __str__(self) -> str:
+        opener = "{~'" if self.is_action else "{'"
+        lvl = self._lvl()
+        if self.elem_type is not None:
+            return f'{opener}{lvl}{self.elem_type} : {self.expr}}}'
+        return f'{opener}{lvl}: {self.expr}}}'
+
+    def pp(self, indent: int = 1) -> List[str]:
+        opener = "{~'" if self.is_action else "{'"
+        header = f"{opener} {self.elem_type} :" if self.elem_type is not None else f"{opener}:"
+        return ppFix([' ' * indent + header] + self.expr.pp(indent + 2) + [' ' * indent + '}'], indent)
+
+    def fixUp(
+        self,
+        parent: Optional['AstNode'],
+        closure: Optional['AstScope'],
+        upChain: Tuple['AstNode', ...],
+    ) -> None:
+        super().fixUp(parent, closure, upChain)
+        self.myIds = {}
+        self.extIds = {}
+        if self.elem_type is not None:
+            self.elem_type.fixUp(self, closure, upChain + (self,))
+        self.expr.fixUp(self, self, upChain + (self,))
+        self._propagate_ext_ids(closure)
+
+
+class AstForLoop(AstScope):
+    """Stream / List consumer loop: `for `x in s do body od`."""
+    pattern: AstNode
+    stream_expr: AstNode
+    body: AstNode
+
+    def __init__(
+        self,
+        pattern: AstNode,
+        stream_expr: AstNode,
+        body: AstNode,
+        parent: Optional['AstNode'] = None,
+        closure: Optional['AstScope'] = None,
+    ) -> None:
+        super().__init__(parent, closure)
+        self.pattern = pattern
+        self.stream_expr = stream_expr
+        self.body = body
+
+    def __str__(self) -> str:
+        return f'for{self._lvl()} {self.pattern} in {self.stream_expr} do {self.body} od'
+
+    def pp(self, indent: int = 1) -> List[str]:
+        return ppFix(
+            [' ' * indent + f'for {self.pattern} in {self.stream_expr} do']
+            + self.body.pp(indent + 2)
+            + [' ' * indent + 'od'],
+            indent,
+        )
+
+    def fixUp(
+        self,
+        parent: Optional['AstNode'],
+        closure: Optional['AstScope'],
+        upChain: Tuple['AstNode', ...],
+    ) -> None:
+        super().fixUp(parent, closure, upChain)
+        self.myIds = {}
+        self.extIds = {}
+        self.stream_expr.fixUp(self, closure, upChain + (self,))
+        self.pattern.fixUp(self, self, upChain + (self,))
         self.body.fixUp(self, self, upChain + (self,))
         self._propagate_ext_ids(closure)
 
@@ -643,6 +825,25 @@ def toForeach(operands: Tuple[AstNode, ...]) -> AstForeach:
     return AstForeach(bindings=bindings, body=operands[1])
 
 
+def toStreamGen(operands: Tuple[AstNode, ...]) -> AstStreamGen:
+    if len(operands) == 2:
+        return AstStreamGen(expr=operands[1], elem_type=operands[0], is_action=False)
+    assert len(operands) == 1
+    return AstStreamGen(expr=operands[0], elem_type=None, is_action=False)
+
+
+def toActionStreamGen(operands: Tuple[AstNode, ...]) -> AstStreamGen:
+    if len(operands) == 2:
+        return AstStreamGen(expr=operands[1], elem_type=operands[0], is_action=True)
+    assert len(operands) == 1
+    return AstStreamGen(expr=operands[0], elem_type=None, is_action=True)
+
+
+def toForLoop(operands: Tuple[AstNode, ...]) -> AstForLoop:
+    assert len(operands) == 3
+    return AstForLoop(pattern=operands[0], stream_expr=operands[1], body=operands[2])
+
+
 AST_OPERATORS: Dict[str, Optional[Callable[[Tuple[AstNode, ...]], AstNode]]] = {
     "None": None,
     "ProcedureCall": callOp,
@@ -651,10 +852,13 @@ AST_OPERATORS: Dict[str, Optional[Callable[[Tuple[AstNode, ...]], AstNode]]] = {
     "ClosureArg": lambda _ops: AstClParam(),
     "ClosureResult": lambda _ops: AstClRslt(),
     "Closure": toClosure,
+    "StreamGen": toStreamGen,
+    "ActionStreamGen": toActionStreamGen,
     "StructureType": toStructureType,
     "Equal": toEqual,
     "Semicolon": toSemicolon,
     "SuccessTarget": toSuccessTarget,
     "IdListType": toIdListType,
     "Foreach": toForeach,
+    "ForLoop": toForLoop,
 }
