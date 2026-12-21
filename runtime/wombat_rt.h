@@ -1,0 +1,360 @@
+/* runtime/wombat_rt.h -- Minimal Zero-UB C99 Runtime for Self-Hosted Wombat4
+ *
+ * Implements Wombat4's runtime value representation (`WVal`), `semidet` succeed/fail
+ * results (`WRes`), generational heap/local/static/region reference table with lexical
+ * non-escape checks, transactional undo log for `~` / `+` branching, persistent
+ * String/List/Map/FinSet/Struct/Variant/Closure/Stream types, and thin OS I/O actions.
+ */
+
+#ifndef WOMBAT_RT_H
+#define WOMBAT_RT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    W_UNIT = 0,
+    W_BOOL,
+    W_INT,
+    W_FLOAT,
+    W_ATOM,
+    W_STR,
+    W_TUPLE,
+    W_LIST,
+    W_MAP,
+    W_FINSET,
+    W_STRUCT,
+    W_VARIANT,
+    W_CLOSURE,
+    W_REF,
+    W_REGION,
+    W_STREAM,
+    W_TYPE
+} WTag;
+
+typedef enum {
+    W_LT_HEAP = 0,
+    W_LT_LOCAL = 1,
+    W_LT_STATIC = 2,
+    W_LT_REGION = 3
+} WLifetime;
+
+typedef struct WVal WVal;
+typedef struct WRes WRes;
+typedef struct WStr WStr;
+typedef struct WTuple WTuple;
+typedef struct WList WList;
+typedef struct WMap WMap;
+typedef struct WFinSet WFinSet;
+typedef struct WStruct WStruct;
+typedef struct WVariant WVariant;
+typedef struct WClosure WClosure;
+typedef struct WStream WStream;
+
+typedef struct {
+    uint32_t slot_id;
+    uint32_t gen;
+    uint32_t owner_id;
+    uint8_t lifetime;
+    uint8_t is_ptr;
+} WRef;
+
+struct WVal {
+    WTag tag;
+    union {
+        bool b;
+        int64_t i;
+        double f;
+        const char *atom;
+        WStr *str;
+        WTuple *tup;
+        WList *list;
+        WMap *map;
+        WFinSet *finset;
+        WStruct *st;
+        WVariant *var;
+        WClosure *cl;
+        WRef ref;
+        uint32_t region_id;
+        WStream *stream;
+        const char *type_name;
+    } as;
+};
+
+struct WRes {
+    bool ok;
+    WVal val;
+    const char *err;
+};
+
+typedef WRes (*WFnPtr)(WVal *env, WVal arg);
+
+struct WStr {
+    size_t len;
+    char *data;
+};
+
+struct WTuple {
+    size_t len;
+    WVal *items;
+};
+
+struct WList {
+    size_t len;
+    WVal *items;
+};
+
+typedef struct {
+    WVal key;
+    WVal val;
+} WMapEntry;
+
+struct WMap {
+    size_t len;
+    WMapEntry *entries;
+};
+
+struct WFinSet {
+    size_t len;
+    WVal *items;
+};
+
+typedef struct {
+    const char *name;
+    WVal val;
+} WField;
+
+struct WStruct {
+    const char *type_name;
+    size_t len;
+    WField *fields;
+};
+
+struct WVariant {
+    const char *union_name;
+    const char *tag;
+    WVal payload;
+};
+
+struct WClosure {
+    WFnPtr fn;
+    size_t env_len;
+    WVal *env;
+    const char *name;
+};
+
+/* Lazy stream: step_fn(state, &out_item, &out_next) -> 1 yield, 0 done, -1 error */
+typedef int (*WStreamStepFn)(void *state, WVal *out_item, WStream **out_next, const char **out_err);
+
+struct WStream {
+    bool is_action;
+    WStreamStepFn step_fn;
+    void *state;
+};
+
+/* --- Result Helpers --- */
+static inline WRes w_ok(WVal v) {
+    WRes r;
+    r.ok = true;
+    r.val = v;
+    r.err = NULL;
+    return r;
+}
+
+static inline WRes w_fail(const char *msg) {
+    WRes r;
+    r.ok = false;
+    r.val.tag = W_UNIT;
+    r.val.as.i = 0;
+    r.err = msg ? msg : "failure";
+    return r;
+}
+
+static inline WVal w_unit(void) {
+    WVal v;
+    v.tag = W_UNIT;
+    v.as.i = 0;
+    return v;
+}
+
+static inline WVal w_bool(bool b) {
+    WVal v;
+    v.tag = W_BOOL;
+    v.as.b = b;
+    return v;
+}
+
+static inline WVal w_int(int64_t i) {
+    WVal v;
+    v.tag = W_INT;
+    v.as.i = i;
+    return v;
+}
+
+static inline WVal w_float(double f) {
+    WVal v;
+    v.tag = W_FLOAT;
+    v.as.f = f;
+    return v;
+}
+
+static inline WVal w_atom(const char *a) {
+    WVal v;
+    v.tag = W_ATOM;
+    v.as.atom = a;
+    return v;
+}
+
+static inline WVal w_type(const char *name) {
+    WVal v;
+    v.tag = W_TYPE;
+    v.as.type_name = name;
+    return v;
+}
+
+/* --- Runtime Lifecycle --- */
+void w_rt_init(int argc, char **argv);
+void w_rt_set_cli_args(int argc, char **argv);
+
+/* --- Constructors --- */
+WVal w_str_new(const char *s, size_t len);
+WVal w_str_cstr(const char *s);
+WVal w_tuple_new(size_t n, const WVal *items);
+WVal w_pair(WVal a, WVal b);
+WVal w_list_new(size_t n, const WVal *items);
+WVal w_list_empty(void);
+WVal w_struct_new(const char *type_name, size_t n, const char **names, const WVal *vals);
+WVal w_variant_new(const char *union_name, const char *tag, WVal payload);
+WVal w_closure_new(WFnPtr fn, size_t env_len, const WVal *env, const char *name);
+WVal w_closure_new_empty(WFnPtr fn, size_t env_len, const char *name);
+
+/* --- Deref, Equality, Comparison, Arithmetic, Dispatch --- */
+WRes w_deref(WVal v);
+bool w_eq(WVal a, WVal b);
+WRes w_eq_or_fail(WVal a, WVal b);
+WRes w_cmp_op(const char *op, WVal a, WVal b, bool as_bool);
+WRes w_add(WVal a, WVal b);
+WRes w_sub(WVal a, WVal b);
+WRes w_mul(WVal a, WVal b);
+WRes w_div(WVal a, WVal b);
+WRes w_pow(WVal a, WVal b);
+WRes w_call(WVal fn, WVal arg);
+WRes w_fallback(WVal f, WVal g, WVal arg);
+WRes w_combine_plus(WVal f, WVal g, WVal arg);
+WRes w_field_get(WVal obj, const char *atom);
+WRes w_tuple_get(WVal tup, size_t idx);
+WRes w_list_cons(WVal head, WVal tail);
+WRes w_list_uncons(WVal xs, WVal *out_head, WVal *out_tail);
+
+/* --- Generational Memory Safety, Lifetimes, Regions & Transactions --- */
+uint32_t w_new_owner(uint32_t parent_owner, bool is_region);
+bool w_owner_outlives(uint32_t outer_owner, uint32_t inner_owner);
+WRes w_check_no_escape_from_owner(WVal val, uint32_t closed_owner);
+void w_close_owner(uint32_t owner_id);
+WRes w_alloc(uint8_t lifetime, uint32_t owner_id, bool has_init, WVal init_val, bool is_ptr);
+WRes w_read_ref(WVal ref_val);
+WRes w_write_ref(WVal ref_val, WVal val);
+WRes w_compound_assign(const char *op, WVal ref_val, WVal rhs);
+WRes w_delete_ref(WVal ref_val);
+WVal w_is_alive(WVal ref_val);
+WVal w_ref_lifetime(WVal ref_val);
+WRes w_as_pointer(WVal ref_val);
+WRes w_as_assignable(WVal ref_val);
+WRes w_with_region(WVal fn, uint32_t parent_owner);
+WRes w_region_new(WVal reg_val, bool has_init, WVal init_val, bool is_ptr);
+
+size_t w_tx_begin(void);
+void w_tx_commit(size_t mark);
+void w_tx_rollback(size_t mark);
+
+/* --- Streams & Iteration --- */
+WVal w_stream_from_list(WVal list_val);
+WVal w_stream_take_lazy(WVal n_val, WVal src);
+WRes w_stream_next(WVal stream_val);
+WRes w_stream_is_empty(WVal stream_val);
+WRes w_stream_to_list(WVal stream_val);
+WRes w_stream_take(WVal n_val, WVal src);
+WRes w_for_each(WVal iterable, WVal body_closure);
+
+/* --- Phase 0 Stdlib: String, List, Map, FinSet, IO --- */
+WRes w_str_len(WVal s);
+WRes w_str_char_at(WVal s, WVal idx);
+WRes w_str_slice(WVal s, WVal a, WVal b);
+WRes w_str_starts_with(WVal s, WVal pre);
+WRes w_str_ends_with(WVal s, WVal suf);
+WRes w_str_contains(WVal s, WVal sub);
+WRes w_str_index_of(WVal s, WVal sub, WVal start);
+WRes w_str_split(WVal s, WVal sep);
+WRes w_str_join(WVal sep, WVal xs);
+WRes w_str_replace(WVal s, WVal old_s, WVal new_s);
+WRes w_str_trim(WVal s);
+WRes w_str_char_code(WVal s);
+WRes w_str_from_char_code(WVal n);
+WRes w_to_string(WVal v);
+WRes w_parse_nat(WVal s);
+WRes w_parse_int(WVal s);
+WRes w_regex_match_at(WVal pat, WVal txt, WVal pos);
+WRes w_regex_match_full(WVal pat, WVal txt, WVal pos);
+
+WRes w_list_append(WVal xs, WVal item);
+WRes w_list_concat(WVal a, WVal b);
+WRes w_list_reverse(WVal xs);
+WRes w_list_slice(WVal xs, WVal a, WVal b);
+WRes w_list_zip(WVal a, WVal b);
+WRes w_list_contains(WVal xs, WVal item);
+WRes w_list_at(WVal xs, WVal idx);
+WRes w_list_length(WVal xs);
+WRes w_list_range(WVal n);
+WRes w_list_map(WVal fn, WVal xs);
+WRes w_list_filter(WVal fn, WVal xs);
+WRes w_list_sum(WVal xs);
+WRes w_list_all_true(WVal xs);
+
+WVal w_map_empty(void);
+WRes w_map_from_list(WVal xs);
+WRes w_map_put(WVal m, WVal k, WVal v);
+WRes w_map_get(WVal m, WVal k);
+WRes w_map_get_or(WVal m, WVal k, WVal def);
+WRes w_map_has(WVal m, WVal k);
+WRes w_map_remove(WVal m, WVal k);
+WRes w_map_size(WVal m);
+WRes w_map_keys(WVal m);
+WRes w_map_values(WVal m);
+WRes w_map_entries(WVal m);
+
+WVal w_finset_empty(void);
+WRes w_finset_from_list(WVal xs);
+WRes w_finset_add(WVal s, WVal x);
+WRes w_finset_remove(WVal s, WVal x);
+WRes w_finset_has(WVal s, WVal x);
+WRes w_finset_size(WVal s);
+WRes w_finset_to_list(WVal s);
+WRes w_finset_union(WVal a, WVal b);
+WRes w_finset_inter(WVal a, WVal b);
+WRes w_finset_diff(WVal a, WVal b);
+
+WRes w_io_path_dirname(WVal p);
+WRes w_io_path_join(WVal a, WVal b);
+WRes w_io_read_file(WVal p);
+WRes w_io_write_file(WVal p, WVal content);
+WRes w_io_file_exists(WVal p);
+WRes w_io_path_abs(WVal p);
+WRes w_io_print(WVal v);
+WRes w_io_eprint(WVal v);
+WRes w_io_cli_args(WVal unit_arg);
+WRes w_io_run_cmd(WVal argv_list);
+
+/* --- Display --- */
+void w_fprint_val(FILE *fp, WVal v);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* WOMBAT_RT_H */

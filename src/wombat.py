@@ -23,6 +23,7 @@ import wproof as WProof
 import wtla as WTla
 import wlint as WLint
 import wlit as WLit
+import wcodegen as WCodegen
 import wtype as T
 import wops as O
 
@@ -129,6 +130,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         metavar="TEX",
         help="Also emit standalone LaTeX (.tex) output for --literate",
     )
+    parser.add_argument(
+        "--emit-c",
+        action="store_true",
+        help="Emit standalone C99 source via Stage-0 codegen (use -o FILE.c, or stdout)",
+    )
+    parser.add_argument(
+        "--build-c",
+        action="store_true",
+        help="Compile Wombat4 file via C99 backend into a native executable binary (use -o BIN)",
+    )
     args = parser.parse_args(argv)
 
     if not os.path.isfile(args.file):
@@ -159,6 +170,26 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     ast = compiler.parse_file(args.file)
+
+    if args.emit_c or args.build_c:
+        c_src = WCodegen.CCodegen().emit_program(ast)
+        if args.emit_c:
+            if args.out:
+                with open(args.out, "w", encoding="utf-8") as cf:
+                    cf.write(c_src)
+                print(f"[emit-c] OK -> {args.out} ({len(c_src.splitlines())} lines)")
+            else:
+                sys.stdout.write(c_src)
+            if not args.build_c:
+                return 0
+        if args.build_c:
+            out_bin = args.out or os.path.splitext(args.file)[0]
+            rc, _out, err = WCodegen.build_c_binary(c_src, out_bin)
+            if rc != 0:
+                print(f"[build-c] ERROR (cc exit {rc}):\n{err}", file=sys.stderr)
+                return 1
+            print(f"[build-c] OK -> {out_bin}")
+            return 0
 
     if args.lint:
         with open(args.file, "r", encoding="utf-8") as f:
