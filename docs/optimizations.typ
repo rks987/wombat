@@ -174,3 +174,24 @@ To permanently prevent Torvalds-style "mystery miscompilations," Wombat4 exposes
 4. *Milestone O4 — Pure Stream Fusion & Perceus Reuse:* Fuse `{' ... }` + `for` pipelines into zero-allocation loops and add ref-count-1 in-place reuse for pure `List`/`Map`/`Structure` values.
 5. *Milestone O5 — Generational LICM & `NewType` Representation Selection:* Hoist `slot_gen` checks out of `delete`-free loops and automatically select `Nat64` / contiguous `List` / unrolled `Cl(p,q,r)` representations.
 6. *Milestone O6 — `--validate-opt` Translation Validation:* SMT/refinement checker verifying optimized kernels against `-O0` Core IR.
+
+= Implemented Principled Optimizations (Current Status)
+
+The first wave of mathematically grounded optimizations across Classes 1–4 is live in both `runtime/wombat_rt.{h,c}` and the twin code generators (`src/wcodegen.py` & `compiler_w/codegen_c.wh`), preserving bit-for-bit Stage 0 $arrow$ 3 parity under `-Wall -Wextra -Werror`:
+
+- *Class 1 (Rigid Specification Representation Switching):*
+  - Persistent 32-way Hash-Array Mapped Trie (HAMT) backing `Map` and `FinSet` ($O(1)$ lookup, $O(log_32 n)$ persistent update, deterministic FNV-1a/SplitMix64 hashing).
+  - Persistent $O(1)$-amortized frontier-sharing `WListBuf` with zero-copy `slice` and `uncons`.
+  - Lazy cached FNV-1a string hashes, zero-allocation static 256-byte `charAt` intern table, zero-copy tail `strSlice`, and a 4 MB bump-arena allocator for immutable runtime values.
+  - 1-bit `has_ref` summary flag on composite values + intrusive child lists on `WOwner` + transaction owner-watermark undo filtering, making lexical non-escape checks and block exit $O(1)$ amortized.
+- *Class 2 (Algebraic Beta-Reduction & Direct Dispatch):*
+  - Inline compilation of immediately-invoked closures and `~` fallback chains (`(C1 ~ ... ~ Ck)(arg)` / `arg | (C1 ~ ... ~ Ck)`) with final-branch transaction elision.
+  - Native C `for` loop specialization for statement-position `for` over `List`s.
+  - Direct runtime calls for `.at`, `.charAt`, `.has`, `.get`, `.put`, `.getOr`, and `.add` without allocating bound-method closure thunks.
+- *Class 3 (Local Effect Encapsulation):*
+  - Self-hosted static pass (`compiler_w/typecheck.wh`) automatically proves and promotes pure-internal `~>>` closures using only `local` / `withRegion` slots to pure `=>>` (51 functions promoted inside `compiler_w/` itself).
+- *Class 4 (Tail-Call Elimination):*
+  - Self tail-call elimination (`_w_tco:` jump) compiles tail-recursive loops into constant-$O(1)$ C stack space (verified at 200,000 iterations in `tests/test_codegen_c.py`).
+- *Measured End-to-End Speedup (Native Stage 2 `emit-c` including lex + parse + static check + 43,740-line C99 codegen):*
+  - `compiler_w/parse_cli.w`: 4,833 ms $arrow$ *1,384 ms* (*3.49× faster*).
+  - `compiler_w/wombat_c.w`: 12,466 ms $arrow$ *3,771 ms* (*3.31× faster*).

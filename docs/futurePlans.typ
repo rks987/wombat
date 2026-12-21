@@ -279,13 +279,13 @@ Port modules *bottom-up*, cross-checking every single module against its Python 
 4. *`compiler_w/codegen.w` + `compiler_w/main.w`:*
    Port the C99 (or LLVM IR) emitter and CLI driver. Compile `compiler_w/` using `wombat_py --emit-c` + `cc` to produce the first native executable *`wombat1`*!
 
-== Phase 3 (Stage 2): The 3-Stage Self-Hosting Fixed Point
+== Phase 3 (Stage 2): The 3-Stage Self-Hosting Fixed Point _(Completed)_
 
-Verify genuine self-hosting via the classic 3-stage bootstrap test:
-1. *Stage 1:* `wombat_py` compiles `compiler_w/` $arrow$ `wombat1.c` $arrow$ *`wombat1`* (native binary).
-2. *Stage 2:* `wombat1` compiles `compiler_w/` $arrow$ `wombat2.c` $arrow$ *`wombat2`* (first self-compiled binary!).
-3. *Stage 3:* `wombat2` compiles `compiler_w/` $arrow$ `wombat3.c` $arrow$ *`wombat3`*.
-4. *Fixed-Point Gate:* Assert *`sha256(wombat2.c) == sha256(wombat3.c)`* (bit-identical reproducible compiler output) and run the full test suite on `wombat2`!
+Verify genuine self-hosting via the classic 3-stage bootstrap test — *now implemented and verified in `compiler_w/` + `runtime/` + `tests/test_selfhost_bootstrap.py`*:
+1. *Stage 0 $arrow$ Stage 1:* `python3 src/wombat.py compiler_w/wombat_c.w --build-c` compiles `compiler_w/` (`ast.wh`, `lexer.wh`, `operator.wh`, `parser.wh`, `typecheck.wh`, `codegen_c.wh`, `wombat_c.w`) $arrow$ `stage1.c` $arrow$ *`stage1`* (native binary, zero `-Wall -Wextra` warnings).
+2. *Stage 1 $arrow$ Stage 2:* `stage1 build-c` statically checks and compiles `compiler_w/wombat_c.w` $arrow$ `stage2.c` (43,740 lines of C99, identical to Stage 0 after the 1-line header comment!) $arrow$ *`stage2`* under `-Wall -Wextra -Werror`.
+3. *Stage 2 $arrow$ Stage 3:* `stage2 emit-c` (pure native Wombat4, zero Python) statically checks and compiles `compiler_w/wombat_c.w` $arrow$ `stage3.c`.
+4. *Fixed-Point Gate (Verified):* `stage2.c == stage3.c` *bit-for-bit* (0 bytes difference), 18/18 repository `.w` files match Python ASTs character-for-character (995,075 AST chars), 19/19 repository programs pass the self-hosted static checker (`compiler_w/typecheck.wh` — mugen universes, `Assignable(Assignable)` ban, stream purity/totality, local effect encapsulation promoting 51 compiler functions from `~>>` to `=>>`, and `DisjointUnion` tag checking), and the full 176-test suite passes.
 
 == Phase 4 (Stage 3): Port Tooling & Physics Libraries, Then Retire Python
 

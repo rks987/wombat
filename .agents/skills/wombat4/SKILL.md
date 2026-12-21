@@ -121,7 +121,10 @@ lines, which may appear before `%/include`):
 | `a * b` in `wombat.wh` | `*` is tuple type product in `wombat.wh` | `a × b` in `wombat.wh`, or `a * b` in `sciw.wh` |
 | `Point([1,2]) + Point([3,4])` | Points are an affine `Torsor`, not vectors | `P2 - P1` (`Disp`), `P1 + d` (`Point`), `lerp` |
 | `a < b && b < c` | Comparisons are repeating chains natively | `a < b < c` (fail) or `a <? b <? c` (`Bool`) |
-| Writing code without running CLI | Parser precedence / narrowing bugs go unseen | Always run `python3 src/wombat.py ...`! |
+| Writing code without running CLI | Parser precedence / narrowing bugs go unseen | Always run `python3 src/wombat.py ...` or native `wombat_c check`! |
+| Putting `@⊥` in a non-final `~` branch | `@⊥` fails the branch and silently falls through to the next branch! | Put `@⊥` only in the **final** branch of `~`, or return a `Bool` and guard after `~` |
+| `local List(T) fn(x)` | Space/juxtaposition is left-associative (`(List(T) fn)(x)`) | Always write `local(List(T), fn(x))` when initializing with a call or `.field` |
+| Calling `emptyMap(unit)` / `m.keys()` | `emptyMap`, `emptyFinSet`, and `m.keys` are **values/properties**, not functions | Write `emptyMap`, `emptyFinSet`, and `m.keys` |
 
 ## 5. Mandatory Verification Workflow
 
@@ -146,6 +149,14 @@ python3 src/wombat.py path/to/file.w --call double 10 --rev
 
 # 6. Build a live-verified Literate Wombat PDF (from #% LaTeX comments)
 python3 src/wombat.py path/to/file.w --literate -o path/to/file.pdf
+
+# 7. Compile to a native C99 executable (Stage 0 Python, or pure self-hosted `wombat_c`!)
+python3 src/wombat.py path/to/file.w --build-c -o /tmp/prog && /tmp/prog
+# Or bootstrap the native self-hosted compiler (Stage 1 -> Stage 2, zero Python!):
+python3 src/wombat.py compiler_w/wombat_c.w --build-c -o /tmp/wombat_s1
+/tmp/wombat_s1 build-c wlib runtime compiler_w/wombat_c.w /tmp/wombat_s2
+/tmp/wombat_s2 check   wlib path/to/file.w
+/tmp/wombat_s2 build-c wlib runtime path/to/file.w /tmp/prog
 ```
 
 ## 6. Deeper References (Load Only When Needed)
