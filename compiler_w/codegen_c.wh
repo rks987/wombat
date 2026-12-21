@@ -1,0 +1,1884 @@
+# compiler_w/codegen_c.wh -- Self-Hosted Wombat4 -> C99 Code Generator
+# Mirrors `src/wcodegen.py`: compiles parsed Wombat4 ASTs (`AstNode`) into
+# standalone, `-Wall -Wextra -Werror`-clean C99 linked against `runtime/wombat_rt.c`.
+
+%^package wombat.compiler.codegen_c
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.std.io
+%^import wombat.compiler.ast
+%^import wombat.compiler.lexer
+%^import wombat.compiler.operator
+%^import wombat.compiler.parser
+
+# --- Canonical Operator Identifiers (matching `wlib/builtin.wh`) ---
+
+`OP_ADD = "{(75)[\"+\"](75)}";
+`OP_SUB = "{(75)[\"-\"](76)}";
+`OP_MUL = "{(80)[\"×\"](80)}";
+`OP_DIV = "{(80)[\"/\"](81)}";
+`OP_POW = "{(85)[\"^\"](84)}";
+`OP_PIPE = "{(30)[\"|\"](29)}";
+`OP_FALLBACK = "{(74)[\"~\"](74)}";
+`OP_FALLBACK_SP = "{(74)[\"~\" ](74)}";
+`OP_AT = "{[\"@\"](95)}";
+`OP_COMMA = "{(40)[\",\" repeating1 prepend](40)}";
+`OP_ONE_TUPLE = "{[\",\"] (41)}";
+`OP_LIST_LIT = "{[\"[\"] () [\",\" repeating0 prepend] () [\"]\"]}";
+`OP_LIST_CONS = "{[\"[\"] () [\"|\"] () [\"]\"]}";
+`OP_EMPTY_LIST = "{[\"[\"] [\"]\"]}";
+`OP_UNIT = "{[\"(\"] [\")\"]}";
+`OP_NAMED_VAL = "{(72)[\"->\"](71)}";
+`OP_SPECIFY_TYPE = "{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}";
+`OP_PRODUCT = "{(80)[\"*\" repeating1 prepend](80)}";
+`OP_NEW = "{[\"new\"](95)}";
+`OP_LOCAL = "{[\"local\"](95)}";
+`OP_STATIC = "{[\"static\"](95)}";
+`OP_ASSIGN = "{(19)[\":=\"](18)}";
+`OP_ADD_ASSIGN = "{(19)[\"+:=\"](18)}";
+`OP_SUB_ASSIGN = "{(19)[\"-:=\"](18)}";
+`OP_MUL_ASSIGN = "{(19)[\"×:=\"](18)}";
+`OP_CMP_FAIL = "{(60)[\"<\"|\"<=\"|\">\"|\">=\"|\"≠\" repeating1 prepend](60)}";
+`OP_CMP_BOOL = "{(60)[\"<?\"|\"<=?\"|\">?\"|\">=?\"|\"=?\"|\"==\"|\"≠?\" repeating1 prepend](60)}";
+`OP_IN_FAIL = "{(60)[\"in\"](60)}";
+`OP_IN_BOOL = "{(60)[\"in?\"](60)}";
+`OP_APPROX_ADDSUB = "{(75)[\"+'\"|\"-'\" repeating1 prepend](75)}";
+`OP_APPROX_MULDIV = "{(80)[\"×'\"|\"/'\" repeating1 prepend](80)}";
+
+# --- Static tables ---
+
+`BUILTIN_SPEC_NAMES = finSetFromList([
+  "Class", "Type", "Any", "StructureType", "QuotientType", "Empty", "Prop",
+  "Atom", "Bool", "String", "Nat", "Int", "Rational", "Real", "FiniteFloat64",
+  "Float64", "Interval", "TimeOrder", "Region", "Assignable", "Pointer",
+  "List", "Stream", "ActionStream", "MultiSet", "Set", "Tuple", "Vector", "Dist",
+  "Map", "FinSet", "RV", "Isa%", "ConvertsTo%", "UnionType", "Union",
+  "IntersectionType", "Intersection", "And%", "and%", "Or%", "toOr", "Not%",
+  "contradict", "Implies%", "toImplies%", "Iff%", "toForAll%", "toExists%",
+  "Behavior", "StateProp", "StepProp", "TempProp", "Always%", "Eventually%",
+  "EventuallyAlways%", "AlwaysEventually%", "LeadsTo%", "StepStutter", "StepStrict",
+  "Enabled%", "WF%", "SF%", "Unique%", "NamedValue", "DisjointUnion",
+  "Total", "Totalise", "Relation", "Equivalence", "Equality", "Eq%", "Neq%",
+  "Decidable", "Distinguishable", "StructureHom", "StructureIso", "NewTypeData",
+  "Magma", "Semigroup", "Monoid", "CommutativeMonoid", "Group", "AbelianGroup",
+  "TotalOrder", "Combinable",
+  "yield", "yieldFrom", "take", "takeStream", "delete", "isAlive", "withRegion", "regionNew",
+  "emptyMap", "mapFromList", "emptyFinSet", "finSetFromList",
+  "strLen", "charAt", "strSlice", "startsWith", "endsWith", "strContains",
+  "indexOf", "strSplit", "strJoin", "strReplace", "strTrim", "charCode",
+  "fromCharCode", "toString", "parseNat", "parseInt", "parseRat",
+  "regexMatchAt", "regexMatchFull",
+  "listMap", "listFilter", "listSum", "listAllTrue", "listRange", "listConcat",
+  "listAppend", "listReverse", "listSlice", "listZip", "listContains",
+  "pathDirname", "pathJoin", "readFile", "writeFile", "fileExists", "pathAbs",
+  "print", "eprint", "cliArgs", "runCmd"
+]);
+
+`BASE_TYPE_NAMES = finSetFromList([
+  "Nat", "Int", "Rational", "Real", "Float64", "FiniteFloat64", "String",
+  "Bool", "Unit", "Atom", "Prop", "Any", "Empty", "Type", "Class", "Region",
+  "List", "Map", "FinSet", "Stream", "ActionStream", "Assignable", "Pointer", "Tuple"
+]);
+
+`TYPE_CTOR_NAMES = finSetFromList([
+  "List", "Map", "FinSet", "Stream", "ActionStream", "Assignable", "Pointer", "Tuple",
+  "{(70)[\"=>\"](69)}", "{(70)[\"=>>\"](69)}", "{(70)[\"~>\"](69)}", "{(70)[\"~>>\"](69)}"
+]);
+
+`VALUE_TYPE_CTORS = finSetFromList([
+  "Pointer", "Assignable", "List", "Map", "FinSet", "Stream", "ActionStream"
+]);
+
+`SPEC_RELATION_OPS = finSetFromList([
+  "{(15)[\"isa\"](15)[\"by\"](15)}",
+  "{(15)[\"convertsTo\"](15)[\"by\"](15)}",
+  "{(15)[\"isEqual\"](15)}",
+  "{(15)[\"implementedBy\"](15)}",
+  "{(15)[\"fastOverride\"](15)[\"by\"](15)}",
+  "{(15)[\"fastConvert\"](15)[\"by\"](15)}"
+]);
+
+`BuiltinInfo = < : `cFn : String; `arity : Int; >;
+
+`mkBi = { String`cFn * Int`arity =>> BuiltinInfo :
+  @<BuiltinInfo : cFn = cFn; arity = arity;>
+};
+
+`BUILTIN_C_MAP = mapFromList([
+  ("delete", mkBi("w_delete_ref", 1)),
+  ("isAlive", mkBi("_builtin_is_alive", 1)),
+  ("take", mkBi("w_stream_take", 2)),
+  ("takeStream", mkBi("_builtin_take_stream", 2)),
+  ("strLen", mkBi("w_str_len", 1)),
+  ("charAt", mkBi("w_str_char_at", 2)),
+  ("strSlice", mkBi("w_str_slice", 3)),
+  ("startsWith", mkBi("w_str_starts_with", 2)),
+  ("endsWith", mkBi("w_str_ends_with", 2)),
+  ("strContains", mkBi("w_str_contains", 2)),
+  ("indexOf", mkBi("_builtin_index_of", 0 - 1)),
+  ("strSplit", mkBi("w_str_split", 2)),
+  ("strJoin", mkBi("w_str_join", 2)),
+  ("strReplace", mkBi("w_str_replace", 3)),
+  ("strTrim", mkBi("w_str_trim", 1)),
+  ("charCode", mkBi("w_str_char_code", 1)),
+  ("fromCharCode", mkBi("w_str_from_char_code", 1)),
+  ("toString", mkBi("w_to_string", 1)),
+  ("parseNat", mkBi("w_parse_nat", 1)),
+  ("parseInt", mkBi("w_parse_int", 1)),
+  ("regexMatchAt", mkBi("w_regex_match_at", 3)),
+  ("regexMatchFull", mkBi("w_regex_match_full", 3)),
+  ("listMap", mkBi("w_list_map", 2)),
+  ("listFilter", mkBi("w_list_filter", 2)),
+  ("listSum", mkBi("w_list_sum", 1)),
+  ("listAllTrue", mkBi("w_list_all_true", 1)),
+  ("listRange", mkBi("w_list_range", 1)),
+  ("listConcat", mkBi("w_list_concat", 2)),
+  ("listAppend", mkBi("w_list_append", 2)),
+  ("listReverse", mkBi("w_list_reverse", 1)),
+  ("listSlice", mkBi("w_list_slice", 3)),
+  ("listZip", mkBi("w_list_zip", 2)),
+  ("listContains", mkBi("w_list_contains", 2)),
+  ("mapFromList", mkBi("w_map_from_list", 1)),
+  ("finSetFromList", mkBi("w_finset_from_list", 1)),
+  ("pathDirname", mkBi("w_io_path_dirname", 1)),
+  ("pathJoin", mkBi("w_io_path_join", 2)),
+  ("readFile", mkBi("w_io_read_file", 1)),
+  ("writeFile", mkBi("w_io_write_file", 2)),
+  ("fileExists", mkBi("w_io_file_exists", 1)),
+  ("pathAbs", mkBi("w_io_path_abs", 1)),
+  ("print", mkBi("w_io_print", 1)),
+  ("eprint", mkBi("w_io_eprint", 1)),
+  ("cliArgs", mkBi("w_io_cli_args", 1)),
+  ("runCmd", mkBi("w_io_run_cmd", 1))
+]);
+
+# --- String / C-identifier utilities ---
+
+`unescapeWombatStr = { String`inner ~>> String :
+  `n = inner.length;
+  `parts = local List(String) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `ch = inner.charAt(i.get);
+       ({ : ch = "\\"; i.get + 1 < n;
+          `nx = inner.charAt(i.get + 1);
+          `rep = ({ : nx = "\""; "\"" } ~
+                  { : nx = "\\"; "\\" } ~
+                  { : nx = "n"; "\n" } ~
+                  { : nx = "r"; "\r" } ~
+                  { : nx = "t"; "\t" } ~
+                  { : "\\" + nx })(unit);
+          parts := listAppend(parts.get, rep);
+          i +:= 2
+        } ~
+        { :
+          parts := listAppend(parts.get, ch);
+          i +:= 1
+        })(unit);
+       loop()
+     })(unit)
+  };
+  loop();
+  strJoin("", parts.get)
+};
+
+`cEscapeStr = { String`s ~>> String :
+  `n = s.length;
+  `parts = local List(String) ["\""];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `ch = s.charAt(i.get);
+       `rep = ({ : ch = "\\"; "\\\\" } ~
+               { : ch = "\""; "\\\"" } ~
+               { : ch = "\n"; "\\n" } ~
+               { : ch = "\r"; "\\r" } ~
+               { : ch = "\t"; "\\t" } ~
+               { : ch })(unit);
+       parts := listAppend(parts.get, rep);
+       i +:= 1;
+       loop()
+     })(unit)
+  };
+  loop();
+  parts := listAppend(parts.get, "\"");
+  strJoin("", parts.get)
+};
+
+`cIdent = { String`name ~>> String :
+  `n = name.length;
+  `parts = local List(String) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `ch = name.charAt(i.get);
+       `c = charCode(ch);
+       `ok = ({ : isIdentContAscii(c) = Bool.true; Bool.true } ~ { : Bool.false })(unit);
+       parts := listAppend(parts.get, ({ : ok = Bool.true; ch } ~ { : "_" })(unit));
+       i +:= 1;
+       loop()
+     })(unit)
+  };
+  loop();
+  `clean = strJoin("", parts.get);
+  ({ : clean.length = 0; "v_" } ~
+   { : isDigitByte(charCode(clean.charAt(0))) = Bool.true; "v_" + clean } ~
+   { : clean })(unit)
+};
+
+`isAllDigits = { String`s ~>> Bool :
+  `n = s.length;
+  ({ : n = 0; Bool.false } ~
+   { :
+     `ok = local(Bool, Bool.true);
+     `i = local Nat 0;
+     `loop = { :
+       ({ : i.get >= n; unit } ~
+        { : ok.get = Bool.false; unit } ~
+        { :
+          ({ : isDigitByte(charCode(s.charAt(i.get))) = Bool.false; ok := Bool.false } ~ { : unit })(unit);
+          i +:= 1;
+          loop()
+        })(unit)
+     };
+     loop();
+     ok.get
+   })(unit)
+};
+
+`isFloatLit = { String`s ~>> Bool :
+  `dotIdx = indexOf(s, ".", 0);
+  ({ : dotIdx <= 0; Bool.false } ~
+   { : dotIdx + 1 >= s.length; Bool.false } ~
+   { :
+     `a = strSlice(s, 0, dotIdx);
+     `b = strSlice(s, dotIdx + 1, s.length);
+     ({ : isAllDigits(a) = Bool.true; isAllDigits(b) = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+   })(unit)
+};
+
+# --- AST Inspection Helpers ---
+
+`isOp = { Any`node * String`opId =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.call `p;
+      unwrapLevel(p.left) | (
+        { : $ = AstNode.ident `nm; ({ : nm = opId; Bool.true } ~ { : Bool.false })(unit) } ~
+        { : Bool.false }
+      )
+    } ~
+    { : Bool.false }
+  )
+};
+
+`isFallbackOp = { Any`node =>> Bool :
+  ({ : isOp(node, OP_FALLBACK) = Bool.true; Bool.true } ~
+   { : isOp(node, OP_FALLBACK_SP) = Bool.true; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`containsBuiltinRef = { Any`node =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.ident `nm; ({ : nm = "$builtin"; Bool.true } ~ { : Bool.false })(unit) } ~
+    { : $ = AstNode.call `p;
+      ({ : containsBuiltinRef(p.left) = Bool.true; Bool.true } ~
+       { : containsBuiltinRef(p.right) })(unit)
+    } ~
+    { : $ = AstNode.equal `p;
+      ({ : containsBuiltinRef(p.left) = Bool.true; Bool.true } ~
+       { : containsBuiltinRef(p.right) })(unit)
+    } ~
+    { : $ = AstNode.tuple `ms;
+      `hit = local(Bool, Bool.false);
+      for `m in ms do
+        ({ : hit.get = Bool.false; containsBuiltinRef(m) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+      od;
+      hit.get
+    } ~
+    { : Bool.false }
+  )
+};
+
+`bindingNameOpt = { Any`node =>> (Bool * String) :
+  unwrapLevel(node) | (
+    { : $ = AstNode.equal `p;
+      unwrapLevel(p.left) | (
+        { : $ = AstNode.newIdent `nm; (Bool.true, nm) } ~
+        { : isOp(p.left, OP_SPECIFY_TYPE) = Bool.true;
+          unwrapLevel(p.left) | (
+            { : $ = AstNode.call `cp;
+              unwrapLevel(cp.right) | (
+                { : $ = AstNode.tuple `ms;
+                  ({ : ms.length = 2;
+                     unwrapLevel(ms.at(0)) | (
+                       { : $ = AstNode.tuple `lhsMs;
+                         ({ : lhsMs.length = 1;
+                            unwrapLevel(lhsMs.at(0)) | (
+                              { : $ = AstNode.newIdent `nm; (Bool.true, nm) } ~
+                              { : (Bool.false, "") }
+                            )
+                          } ~ { : (Bool.false, "") })(unit)
+                       } ~ { : (Bool.false, "") }
+                     )
+                   } ~ { : (Bool.false, "") })(unit)
+                } ~ { : (Bool.false, "") }
+              )
+            } ~ { : (Bool.false, "") }
+          )
+        } ~
+        { : (Bool.false, "") }
+      )
+    } ~
+    { : (Bool.false, "") }
+  )
+};
+
+`isTypeExprNode = { Any`node * FinSet(String)`knownTypes =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.ident `nm; knownTypes.has(nm) } ~
+    { : $ = AstNode.call `p;
+      unwrapLevel(p.left) | (
+        { : $ = AstNode.ident `fnm; TYPE_CTOR_NAMES.has(fnm) } ~
+        { : Bool.false }
+      )
+    } ~
+    { : Bool.false }
+  )
+};
+
+`isPointerTypeAst = { Any`node =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.call `p;
+      unwrapLevel(p.left) | (
+        { : $ = AstNode.ident `fnm; ({ : fnm = "Pointer"; Bool.true } ~ { : Bool.false })(unit) } ~
+        { : Bool.false }
+      )
+    } ~
+    { : Bool.false }
+  )
+};
+
+`unpackComma = { Any`node =>> List(Any) :
+  ({ : isOp(node, OP_COMMA) = Bool.true;
+     unwrapLevel(node) | (
+       { : $ = AstNode.call `p;
+         unwrapLevel(p.right) | (
+           { : $ = AstNode.tuple `ms; ms } ~
+           { : [node] }
+         )
+       } ~ { : [node] }
+     )
+   } ~
+   { :
+     unwrapLevel(node) | (
+       { : $ = AstNode.tuple `ms; ms } ~
+       { : [node] }
+     )
+   })(unit)
+};
+
+`isEmptyTupleNode = { Any`node =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.tuple `ms; ({ : ms.length = 0; Bool.true } ~ { : Bool.false })(unit) } ~
+    { : Bool.false }
+  )
+};
+
+`stripLitQuotes = { Any`node =>> String :
+  unwrapLevel(node) | (
+    { : $ = AstNode.literal `s;
+      ({ : s.length >= 2; startsWith(s, "\"") = Bool.true; endsWith(s, "\"") = Bool.true;
+         strSlice(s, 1, s.length - 1) } ~ { : s })(unit)
+    } ~
+    { : astToString(node) }
+  )
+};
+
+`collectPatNames = { Any`node * FinSet(String)`acc ~>> FinSet(String) :
+  unwrapLevel(node) | (
+    { : $ = AstNode.newIdent `nm; acc.add(nm) } ~
+    { : $ = AstNode.freeIdent `nm; acc.add(nm) } ~
+    { : $ = AstNode.tuple `ms;
+      `cur = local FinSet(String) acc;
+      for `m in ms do cur := collectPatNames(m, cur.get) od;
+      cur.get
+    } ~
+    { : $ = AstNode.call `p;
+      `c1 = collectPatNames(p.left, acc);
+      collectPatNames(p.right, c1)
+    } ~
+    { : acc }
+  )
+};
+
+`collectFreeVars = { Any`node * FinSet(String)`bound * Map(String, String)`availLocals * List(String)`out ~>> List(String) :
+  unwrapLevel(node) | (
+    { : $ = AstNode.ident `nm;
+      ({ : bound.has(nm) = Bool.false; availLocals.has(nm) = Bool.true; listContains(out, nm) = Bool.false;
+         listAppend(out, nm) } ~ { : out })(unit)
+    } ~
+    { : $ = AstNode.semi `ss;
+      `b2 = local FinSet(String) bound;
+      for `s in ss do
+        (`hasB, `bn) = bindingNameOpt(s);
+        ({ : hasB = Bool.true; b2 := b2.get.add(bn) } ~ { : unit })(unit)
+      od;
+      `res = local List(String) out;
+      for `s in ss do
+        res := collectFreeVars(s, b2.get, availLocals, res.get)
+      od;
+      res.get
+    } ~
+    { : $ = AstNode.closure `c;
+      `b2 = local FinSet(String) bound;
+      ({ : c.hasDomain = Bool.true; b2 := collectPatNames(c.domain, b2.get) } ~ { : unit })(unit);
+      ({ : c.hasCodomain = Bool.true; b2 := collectPatNames(c.codomain, b2.get) } ~ { : unit })(unit);
+      collectFreeVars(c.body, b2.get, availLocals, out)
+    } ~
+    { : $ = AstNode.streamGen `sg;
+      collectFreeVars(sg.body, bound, availLocals, out)
+    } ~
+    { : $ = AstNode.forLoop `fl;
+      `r1 = collectFreeVars(fl.streamExpr, bound, availLocals, out);
+      `b2 = collectPatNames(fl.pattern, bound);
+      collectFreeVars(fl.body, b2, availLocals, r1)
+    } ~
+    { : $ = AstNode.equal `p;
+      `r1 = collectFreeVars(p.left, bound, availLocals, out);
+      collectFreeVars(p.right, bound, availLocals, r1)
+    } ~
+    { : $ = AstNode.tuple `ms;
+      `res = local List(String) out;
+      for `m in ms do res := collectFreeVars(m, bound, availLocals, res.get) od;
+      res.get
+    } ~
+    { : $ = AstNode.call `p;
+      `r1 = collectFreeVars(p.left, bound, availLocals, out);
+      collectFreeVars(p.right, bound, availLocals, r1)
+    } ~
+    { : $ = AstNode.successTarget `e;
+      collectFreeVars(e, bound, availLocals, out)
+    } ~
+    { : $ = AstNode.structType `st;
+      collectFreeVars(st.body, bound, availLocals, out)
+    } ~
+    { : out }
+  )
+};
+
+`usesLocal = { Any`node =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.closure _; Bool.false } ~
+    { : $ = AstNode.streamGen _; Bool.false } ~
+    { : isOp(node, OP_LOCAL) = Bool.true; Bool.true } ~
+    { : $ = AstNode.call `p;
+      ({ : usesLocal(p.left) = Bool.true; Bool.true } ~ { : usesLocal(p.right) })(unit)
+    } ~
+    { : $ = AstNode.equal `p;
+      ({ : usesLocal(p.left) = Bool.true; Bool.true } ~ { : usesLocal(p.right) })(unit)
+    } ~
+    { : $ = AstNode.tuple `ms;
+      `hit = local(Bool, Bool.false);
+      for `m in ms do
+        ({ : hit.get = Bool.false; usesLocal(m) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+      od;
+      hit.get
+    } ~
+    { : $ = AstNode.semi `ss;
+      `hit = local(Bool, Bool.false);
+      for `s in ss do
+        ({ : hit.get = Bool.false; usesLocal(s) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+      od;
+      hit.get
+    } ~
+    { : $ = AstNode.forLoop `fl;
+      ({ : usesLocal(fl.streamExpr) = Bool.true; Bool.true } ~ { : usesLocal(fl.body) })(unit)
+    } ~
+    { : $ = AstNode.successTarget `e; usesLocal(e) } ~
+    { : Bool.false }
+  )
+};
+
+`isBootstrapStmt = { Any`st =>> Bool :
+  `u = unwrapLevel(st);
+  u | (
+    { : $ = AstNode.foreach _; Bool.true } ~
+    { : isEmptyTupleNode(u) = Bool.true; Bool.true } ~
+    { : $ = AstNode.equal `p;
+      `lhsIsOpDef = unwrapLevel(p.left) | (
+        { : $ = AstNode.newIdent `nm; startsWith(nm, "{") } ~
+        { : $ = AstNode.freeIdent `nm; startsWith(nm, "{") } ~
+        { : Bool.false }
+      );
+      ({ : lhsIsOpDef = Bool.true; Bool.true } ~
+       { : containsBuiltinRef(p.right) = Bool.true; Bool.true } ~
+       { : (`hb, `bn) = bindingNameOpt(u); hb = Bool.true; BUILTIN_SPEC_NAMES.has(bn) = Bool.true; Bool.true } ~
+       { :
+         unwrapLevel(p.left) | (
+           { : $ = AstNode.call `lp;
+             unwrapLevel(lp.left) | (
+               { : $ = AstNode.call _; Bool.true } ~
+               { : $ = AstNode.newIdent `fnm; BUILTIN_SPEC_NAMES.has(fnm) } ~
+               { : Bool.false }
+             )
+           } ~
+           { : Bool.false }
+         )
+       })(unit)
+    } ~
+    { : isOp(u, OP_SPECIFY_TYPE) = Bool.true;
+      u | (
+        { : $ = AstNode.call `cp;
+          unwrapLevel(cp.right) | (
+            { : $ = AstNode.tuple `ms;
+              ({ : ms.length = 2;
+                 unwrapLevel(ms.at(0)) | (
+                   { : $ = AstNode.tuple `lhsMs;
+                     ({ : lhsMs.length = 1;
+                        `cur = local Any (unwrapLevel(lhsMs.at(0)));
+                        `cLoop = { :
+                          cur.get | (
+                            { : $ = AstNode.call `cc; cur := unwrapLevel(cc.left); cLoop() } ~
+                            { : unit }
+                          )
+                        };
+                        cLoop();
+                        cur.get | (
+                          { : $ = AstNode.newIdent `nm; BUILTIN_SPEC_NAMES.has(nm) } ~
+                          { : $ = AstNode.ident `nm; BUILTIN_SPEC_NAMES.has(nm) } ~
+                          { : Bool.false }
+                        )
+                      } ~ { : Bool.false })(unit)
+                   } ~ { : Bool.false }
+                 )
+               } ~ { : Bool.false })(unit)
+            } ~ { : Bool.false }
+          )
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = AstNode.call `cp;
+      unwrapLevel(cp.left) | (
+        { : $ = AstNode.ident `fnm; SPEC_RELATION_OPS.has(fnm) } ~
+        { : Bool.false }
+      )
+    } ~
+    { : Bool.false }
+  )
+};
+
+# --- Per-function emission context (pure record threaded via local ref) ---
+
+`FnCtx = < :
+  `fnName : String;
+  `localsMap : Map(String, String);
+  `lines : List(String);
+  `tmpCounter : Nat;
+  `ownerVar : String;
+  `usesLocal : Bool;
+  `hasYieldAcc : Bool;
+  `yieldAccVar : String;
+>;
+
+`newFnCtx = { String`name =>> FnCtx :
+  @<FnCtx :
+    fnName = name;
+    localsMap = emptyMap;
+    lines = [];
+    tmpCounter = 0;
+    ownerVar = "0";
+    usesLocal = Bool.false;
+    hasYieldAcc = Bool.false;
+    yieldAccVar = "";
+  >
+};
+
+# --- Main C99 Code Generator: `emitProgram(ast : AstNode) ~>> String` ---
+
+`emitProgram = { Any`rootAst ~>> String :
+  `fnCounterRef = local Nat 0;
+  `fnDeclsRef = local List(String) [];
+  `fnDefsRef = local List(String) [];
+  `globalsRef = local Map(String, String) emptyMap;
+  `globalsOrderRef = local List(String) [];
+  `unionTagsRef = local Map(String, FinSet(String)) emptyMap;
+  `knownTypesRef = local FinSet(String) BASE_TYPE_NAMES;
+  `builtinWrappersRef = local Map(String, String) emptyMap;
+
+  `newFnName = { String`hint ~>> String :
+    fnCounterRef +:= 1;
+    "w_" + cIdent(hint) + "_" + toString(fnCounterRef.get)
+  };
+
+  `ctxTmp = { FnCtx`ctx * String`prefix ~>> (String * FnCtx) :
+    `nc = ctx.tmpCounter + 1;
+    `tname = "_" + prefix + toString(nc);
+    `ctx2 = @<FnCtx :
+      fnName = ctx.fnName;
+      localsMap = ctx.localsMap;
+      lines = ctx.lines;
+      tmpCounter = nc;
+      ownerVar = ctx.ownerVar;
+      usesLocal = ctx.usesLocal;
+      hasYieldAcc = ctx.hasYieldAcc;
+      yieldAccVar = ctx.yieldAccVar;
+    >;
+    (tname, ctx2)
+  };
+
+  `ctxEmit = { FnCtx`ctx * String`line =>> FnCtx :
+    @<FnCtx :
+      fnName = ctx.fnName;
+      localsMap = ctx.localsMap;
+      lines = listAppend(ctx.lines, "    " + line);
+      tmpCounter = ctx.tmpCounter;
+      ownerVar = ctx.ownerVar;
+      usesLocal = ctx.usesLocal;
+      hasYieldAcc = ctx.hasYieldAcc;
+      yieldAccVar = ctx.yieldAccVar;
+    >
+  };
+
+  `ctxBindLocal = { FnCtx`ctx * String`wName * String`cExpr =>> FnCtx :
+    @<FnCtx :
+      fnName = ctx.fnName;
+      localsMap = ctx.localsMap.put(wName, cExpr);
+      lines = ctx.lines;
+      tmpCounter = ctx.tmpCounter;
+      ownerVar = ctx.ownerVar;
+      usesLocal = ctx.usesLocal;
+      hasYieldAcc = ctx.hasYieldAcc;
+      yieldAccVar = ctx.yieldAccVar;
+    >
+  };
+
+  `getBuiltinWrapper = { String`name ~>> String :
+    ({ : builtinWrappersRef.get.has(name) = Bool.true; builtinWrappersRef.get.get(name) } ~
+     { :
+       `wfn = "w_wrap_" + cIdent(name);
+       builtinWrappersRef := builtinWrappersRef.get.put(name, wfn);
+       `bi = BUILTIN_C_MAP.get(name);
+       fnDeclsRef := listAppend(fnDeclsRef.get, "static WRes " + wfn + "(WVal *env, WVal arg);");
+       `b = local List(String) ["static WRes " + wfn + "(WVal *env, WVal arg) {", "    (void)env;"];
+       ({ : bi.arity = 1;
+          ({ : bi.cFn = "_builtin_is_alive"; b := listAppend(b.get, "    return w_ok(w_is_alive(arg));") } ~
+           { : b := listAppend(b.get, "    return " + bi.cFn + "(arg);") })(unit)
+        } ~
+        { : bi.arity = 2;
+          b := listAppend(b.get, "    WRes _a0 = w_tuple_get(arg, 0); if (!_a0.ok) return _a0;");
+          b := listAppend(b.get, "    WRes _a1 = w_tuple_get(arg, 1); if (!_a1.ok) return _a1;");
+          ({ : bi.cFn = "_builtin_take_stream"; b := listAppend(b.get, "    return w_ok(w_stream_take_lazy(_a0.val, _a1.val));") } ~
+           { : b := listAppend(b.get, "    return " + bi.cFn + "(_a0.val, _a1.val);") })(unit)
+        } ~
+        { : bi.arity = 3;
+          b := listAppend(b.get, "    WRes _a0 = w_tuple_get(arg, 0); if (!_a0.ok) return _a0;");
+          b := listAppend(b.get, "    WRes _a1 = w_tuple_get(arg, 1); if (!_a1.ok) return _a1;");
+          b := listAppend(b.get, "    WRes _a2 = w_tuple_get(arg, 2); if (!_a2.ok) return _a2;");
+          b := listAppend(b.get, "    return " + bi.cFn + "(_a0.val, _a1.val, _a2.val);")
+        } ~
+        { : bi.cFn = "_builtin_index_of";
+          b := listAppend(b.get, "    WRes _a0 = w_tuple_get(arg, 0); if (!_a0.ok) return _a0;");
+          b := listAppend(b.get, "    WRes _a1 = w_tuple_get(arg, 1); if (!_a1.ok) return _a1;");
+          b := listAppend(b.get, "    WRes _a2 = w_tuple_get(arg, 2);");
+          b := listAppend(b.get, "    return w_str_index_of(_a0.val, _a1.val, _a2.ok ? _a2.val : w_int(0));")
+        } ~
+        { : unit })(unit);
+       b := listAppend(b.get, "}");
+       fnDefsRef := listAppend(fnDefsRef.get, strJoin("\n", b.get));
+       wfn
+     })(unit)
+  };
+
+  `registerTypeDecl = { Any`st ~>> Bool :
+    `u = unwrapLevel(st);
+    u | (
+      { : $ = AstNode.equal `p;
+        (`hasB, `bname) = bindingNameOpt(u);
+        ({ : hasB = Bool.false; Bool.false } ~
+         { :
+           `rhs = unwrapLevel(p.right);
+           rhs | (
+             { : $ = AstNode.structType _;
+               knownTypesRef := knownTypesRef.get.add(bname);
+               Bool.true
+             } ~
+             { : $ = AstNode.call `cp;
+               `isDU = unwrapLevel(cp.left) | (
+                 { : $ = AstNode.ident `nm; ({ : nm = "DisjointUnion"; Bool.true } ~ { : Bool.false })(unit) } ~
+                 { : Bool.false }
+               );
+               ({ : isDU = Bool.true;
+                  `tags = local FinSet(String) emptyFinSet;
+                  for `m in unpackComma(cp.right) do
+                    ({ : isOp(m, OP_NAMED_VAL) = Bool.true;
+                       unwrapLevel(m) | (
+                         { : $ = AstNode.call `nv;
+                           unwrapLevel(nv.right) | (
+                             { : $ = AstNode.tuple `nms;
+                               ({ : nms.length = 2;
+                                  unwrapLevel(nms.at(0)) | (
+                                    { : $ = AstNode.literal `tag; tags := tags.get.add(tag) } ~
+                                    { : unit }
+                                  )
+                                } ~ { : unit })(unit)
+                             } ~ { : unit }
+                           )
+                         } ~ { : unit }
+                       )
+                     } ~ { : unit })(unit)
+                  od;
+                  unionTagsRef := unionTagsRef.get.put(bname, tags.get);
+                  knownTypesRef := knownTypesRef.get.add(bname);
+                  Bool.true
+                } ~
+                { : isTypeExprNode(rhs, knownTypesRef.get) = Bool.true;
+                  knownTypesRef := knownTypesRef.get.add(bname);
+                  Bool.true
+                } ~
+                { : Bool.false })(unit)
+             } ~
+             { : isTypeExprNode(rhs, knownTypesRef.get) = Bool.true;
+               knownTypesRef := knownTypesRef.get.add(bname);
+               Bool.true
+             } ~
+             { : Bool.false }
+           )
+         })(unit)
+      } ~
+      { : Bool.false }
+    )
+  };
+
+  # Check if `node` is `UnionName.tag arg`
+  `matchUnionTagPat = { Any`node ~>> (Bool * String * String * Any) :
+    unwrapLevel(node) | (
+      { : $ = AstNode.call `outer;
+        unwrapLevel(outer.left) | (
+          { : $ = AstNode.call `inner;
+            `uNameOpt = unwrapLevel(inner.left) | (
+              { : $ = AstNode.ident `un; ({ : unionTagsRef.get.has(un) = Bool.true; (Bool.true, un) } ~ { : (Bool.false, "") })(unit) } ~
+              { : (Bool.false, "") }
+            );
+            (`hasU, `uName) = uNameOpt;
+            ({ : hasU = Bool.true;
+               unwrapLevel(inner.right) | (
+                 { : $ = AstNode.literal `tag; (Bool.true, uName, tag, outer.right) } ~
+                 { : (Bool.false, "", "", unit) }
+               )
+             } ~ { : (Bool.false, "", "", unit) })(unit)
+          } ~ { : (Bool.false, "", "", unit) }
+        )
+      } ~ { : (Bool.false, "", "", unit) }
+    )
+  };
+
+  # Mutual recursion cells
+  `emitExprRef = local Any unit;
+  `emitPatBindRef = local Any unit;
+  `emitClosureRef = local Any unit;
+
+  # `emitPatBind(hasPat, pat, valExpr, ctx)` -> `FnCtx`
+  `emitPatBind = { Bool`hasPat * Any`pat * String`valExpr * FnCtx`ctx0 ~>> FnCtx :
+    ({ : hasPat = Bool.false; ctx0 } ~
+     { :
+       `p = unwrapLevel(pat);
+       p | (
+         { : $ = AstNode.underscore _; ctx0 } ~
+         { : $ = AstNode.newIdent `nm;
+           (`cvar, `c1) = ctxTmp(ctx0, cIdent(nm));
+           `c2 = ctxEmit(c1, "WVal " + cvar + " = " + valExpr + "; (void)" + cvar + ";");
+           ctxBindLocal(c2, nm, cvar)
+         } ~
+         { : $ = AstNode.freeIdent `nm;
+           (`cvar, `c1) = ctxTmp(ctx0, cIdent(nm));
+           `c2 = ctxEmit(c1, "WVal " + cvar + " = " + valExpr + "; (void)" + cvar + ";");
+           ctxBindLocal(c2, nm, cvar)
+         } ~
+         { : isOp(p, OP_PRODUCT) = Bool.true;
+           p | (
+             { : $ = AstNode.call `cp;
+               `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+               `cur = local FnCtx ctx0;
+               `i = local Nat 0;
+               for `m in ms do
+                 (`ti, `c1) = ctxTmp(cur.get, "pt");
+                 `c2 = ctxEmit(c1, "WRes " + ti + " = w_tuple_get(" + valExpr + ", " + toString(i.get) + "); if (!" + ti + ".ok) return " + ti + ";");
+                 `callPB = emitPatBindRef.get;
+                 cur := callPB(Bool.true, m, ti + ".val", c2);
+                 i +:= 1
+               od;
+               cur.get
+             } ~ { : ctx0 }
+           )
+         } ~
+         { : ({ : isOp(p, OP_COMMA) = Bool.true; Bool.true } ~
+              { : p | ({ : $ = AstNode.tuple _; Bool.true } ~ { : Bool.false }) })(unit) = Bool.true;
+           `ms = unpackComma(p);
+           `cur = local FnCtx ctx0;
+           `i = local Nat 0;
+           for `m in ms do
+             (`ti, `c1) = ctxTmp(cur.get, "pt");
+             `c2 = ctxEmit(c1, "WRes " + ti + " = w_tuple_get(" + valExpr + ", " + toString(i.get) + "); if (!" + ti + ".ok) return " + ti + ";");
+             `callPB = emitPatBindRef.get;
+             cur := callPB(Bool.true, m, ti + ".val", c2);
+             i +:= 1
+           od;
+           cur.get
+         } ~
+         { : isOp(p, OP_LIST_CONS) = Bool.true;
+           p | (
+             { : $ = AstNode.call `cp;
+               `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+               ({ : ms.length = 2;
+                  (`hd, `c1) = ctxTmp(ctx0, "hd");
+                  (`tl, `c2) = ctxTmp(c1, "tl");
+                  (`ur, `c3) = ctxTmp(c2, "uc");
+                  `c4 = ctxEmit(c3, "WVal " + hd + ", " + tl + ";");
+                  `c5 = ctxEmit(c4, "WRes " + ur + " = w_list_uncons(" + valExpr + ", &" + hd + ", &" + tl + "); if (!" + ur + ".ok) return " + ur + ";");
+                  `callPB = emitPatBindRef.get;
+                  `c6 = callPB(Bool.true, ms.at(0), hd, c5);
+                  callPB(Bool.true, ms.at(1), tl, c6)
+                } ~ { : ctx0 })(unit)
+             } ~ { : ctx0 }
+           )
+         } ~
+         { : isOp(p, OP_SPECIFY_TYPE) = Bool.true;
+           p | (
+             { : $ = AstNode.call `cp;
+               `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+               ({ : ms.length = 2;
+                  `lhsMs = unwrapLevel(ms.at(0)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+                  ({ : lhsMs.length = 1;
+                     `callPB = emitPatBindRef.get;
+                     callPB(Bool.true, lhsMs.at(0), valExpr, ctx0)
+                   } ~ { : ctx0 })(unit)
+                } ~ { : ctx0 })(unit)
+             } ~ { : ctx0 }
+           )
+         } ~
+         { :
+           (`isU, `un, `tag, `uArg) = matchUnionTagPat(p);
+           ({ : isU = Bool.true;
+              (`dv, `c1) = ctxTmp(ctx0, "vd");
+              `c2 = ctxEmit(c1, "WRes " + dv + " = w_deref(" + valExpr + "); if (!" + dv + ".ok) return " + dv + ";");
+              `c3 = ctxEmit(c2, "if (" + dv + ".val.tag != W_VARIANT || strcmp(" + dv + ".val.as.var->tag, " + cEscapeStr(tag) + ") != 0) return w_fail(\"variant mismatch\");");
+              `callPB = emitPatBindRef.get;
+              callPB(Bool.true, uArg, dv + ".val.as.var->payload", c3)
+            } ~
+            { :
+              # Type-decorated pattern: `Nat`n`, `Nat 0`, `List(Nat)`l`, etc.
+              p | (
+                { : $ = AstNode.call `cp;
+                  `isT = isTypeExprNode(cp.left, knownTypesRef.get);
+                  ({ : isT = Bool.true;
+                     `argU = unwrapLevel(cp.right);
+                     `isBindArg = argU | (
+                       { : $ = AstNode.newIdent _; Bool.true } ~
+                       { : $ = AstNode.freeIdent _; Bool.true } ~
+                       { : $ = AstNode.underscore _; Bool.true } ~
+                       { : Bool.false }
+                     );
+                     ({ : isBindArg = Bool.true;
+                        `isRefType = unwrapLevel(cp.left) | (
+                          { : $ = AstNode.call `tc;
+                            unwrapLevel(tc.left) | (
+                              { : $ = AstNode.ident `tnm;
+                                ({ : tnm = "Assignable"; Bool.true } ~ { : tnm = "Pointer"; Bool.true } ~ { : Bool.false })(unit)
+                              } ~ { : Bool.false }
+                            )
+                          } ~ { : Bool.false }
+                        );
+                        `callPB = emitPatBindRef.get;
+                        ({ : isRefType = Bool.false;
+                           (`dv, `c1) = ctxTmp(ctx0, "pd");
+                           `c2 = ctxEmit(c1, "WRes " + dv + " = w_deref(" + valExpr + "); if (!" + dv + ".ok) return " + dv + ";");
+                           callPB(Bool.true, argU, dv + ".val", c2)
+                         } ~
+                         { : callPB(Bool.true, argU, valExpr, ctx0) })(unit)
+                      } ~
+                      { : argU | ({ : $ = AstNode.literal _; Bool.true } ~ { : Bool.false }) = Bool.true;
+                        `callEE = emitExprRef.get;
+                        (`litV, `c1) = callEE(argU, ctx0, "");
+                        (`eqR, `c2) = ctxTmp(c1, "peq");
+                        ctxEmit(c2, "WRes " + eqR + " = w_eq_or_fail(" + valExpr + ", " + litV + "); if (!" + eqR + ".ok) return " + eqR + ";")
+                      } ~
+                      { :
+                        `callEE = emitExprRef.get;
+                        (`rhsV, `c1) = callEE(p, ctx0, "");
+                        (`eqR, `c2) = ctxTmp(c1, "peq");
+                        ctxEmit(c2, "WRes " + eqR + " = w_eq_or_fail(" + valExpr + ", " + rhsV + "); if (!" + eqR + ".ok) return " + eqR + ";")
+                      })(unit)
+                   } ~
+                   { :
+                     `callEE = emitExprRef.get;
+                     (`rhsV, `c1) = callEE(p, ctx0, "");
+                     (`eqR, `c2) = ctxTmp(c1, "peq");
+                     ctxEmit(c2, "WRes " + eqR + " = w_eq_or_fail(" + valExpr + ", " + rhsV + "); if (!" + eqR + ".ok) return " + eqR + ";")
+                   })(unit)
+                } ~
+                { : $ = AstNode.literal _;
+                  `callEE = emitExprRef.get;
+                  (`litV, `c1) = callEE(p, ctx0, "");
+                  (`eqR, `c2) = ctxTmp(c1, "peq");
+                  ctxEmit(c2, "WRes " + eqR + " = w_eq_or_fail(" + valExpr + ", " + litV + "); if (!" + eqR + ".ok) return " + eqR + ";")
+                } ~
+                { : $ = AstNode.ident `nm;
+                  ({ : knownTypesRef.get.has(nm) = Bool.true; ctx0 } ~
+                   { :
+                     `callEE = emitExprRef.get;
+                     (`rhsV, `c1) = callEE(p, ctx0, "");
+                     (`eqR, `c2) = ctxTmp(c1, "peq");
+                     ctxEmit(c2, "WRes " + eqR + " = w_eq_or_fail(" + valExpr + ", " + rhsV + "); if (!" + eqR + ".ok) return " + eqR + ";")
+                   })(unit)
+                } ~
+                { :
+                  `callEE = emitExprRef.get;
+                  (`rhsV, `c1) = callEE(p, ctx0, "");
+                  (`eqR, `c2) = ctxTmp(c1, "peq");
+                  ctxEmit(c2, "WRes " + eqR + " = w_eq_or_fail(" + valExpr + ", " + rhsV + "); if (!" + eqR + ".ok) return " + eqR + ";")
+                }
+              )
+            })(unit)
+         }
+       )
+     })(unit)
+  };
+
+  # `emitClosure(cData, ctx, nameHint, hasSelf, selfName)` -> `(String * FnCtx)`
+  `emitClosure = { AstClosureData`cData * FnCtx`ctx0 * String`nameHint * Bool`hasSelf * String`selfName ~>> (String * FnCtx) :
+    `fnName = newFnName(nameHint);
+    `bound = local FinSet(String) emptyFinSet;
+    ({ : cData.hasDomain = Bool.true; bound := collectPatNames(cData.domain, bound.get) } ~ { : unit })(unit);
+    ({ : cData.hasCodomain = Bool.true; bound := collectPatNames(cData.codomain, bound.get) } ~ { : unit })(unit);
+    `freeVars = collectFreeVars(cData.body, bound.get, ctx0.localsMap, []);
+
+    `subLocs = local Map(String, String) emptyMap;
+    `fi = local Nat 0;
+    for `fv in freeVars do
+      subLocs := subLocs.get.put(fv, "env[" + toString(fi.get) + "]");
+      fi +:= 1
+    od;
+    subLocs := subLocs.get.put("$", "arg");
+    subLocs := subLocs.get.put("$in", "arg");
+
+    `uLoc = usesLocal(cData.body);
+    `sub0 = @<FnCtx :
+      fnName = fnName;
+      localsMap = subLocs.get;
+      lines = [];
+      tmpCounter = 0;
+      ownerVar = ({ : uLoc = Bool.true; "_frame_owner" } ~ { : "0" })(unit);
+      usesLocal = uLoc;
+      hasYieldAcc = Bool.false;
+      yieldAccVar = "";
+    >;
+    `sub1 = ({ : uLoc = Bool.true; ctxEmit(sub0, "uint32_t _frame_owner = w_new_owner(0, false);") } ~ { : sub0 })(unit);
+    `sub2 = emitPatBind(cData.hasDomain, cData.domain, "arg", sub1);
+    `callEE = emitExprRef.get;
+    (`resExpr0, `sub3) = callEE(cData.body, sub2, "");
+
+    `codIsNonRef = ({ : cData.hasCodomain = Bool.false; Bool.false } ~
+                    { :
+                      unwrapLevel(cData.codomain) | (
+                        { : $ = AstNode.call `cc;
+                          unwrapLevel(cc.left) | (
+                            { : $ = AstNode.ident `cnm;
+                              ({ : cnm = "Assignable"; Bool.false } ~ { : cnm = "Pointer"; Bool.false } ~ { : Bool.true })(unit)
+                            } ~ { : Bool.true }
+                          )
+                        } ~ { : Bool.true }
+                      )
+                    })(unit);
+
+    `resExprRef = local String resExpr0;
+    `subRef = local FnCtx sub3;
+    ({ : codIsNonRef = Bool.true;
+       (`dv, `s4) = ctxTmp(subRef.get, "retd");
+       `closePart = ({ : uLoc = Bool.true; "w_close_owner(_frame_owner); " } ~ { : "" })(unit);
+       subRef := ctxEmit(s4, "WRes " + dv + " = w_deref(" + resExprRef.get + "); if (!" + dv + ".ok) { " + closePart + "return " + dv + "; }");
+       resExprRef := dv + ".val"
+     } ~ { : unit })(unit);
+
+    ({ : uLoc = Bool.true;
+       (`esc, `s5) = ctxTmp(subRef.get, "esc");
+       `s6 = ctxEmit(s5, "WRes " + esc + " = w_check_no_escape_from_owner(" + resExprRef.get + ", _frame_owner);");
+       `s7 = ctxEmit(s6, "w_close_owner(_frame_owner);");
+       subRef := ctxEmit(s7, "if (!" + esc + ".ok) return " + esc + ";")
+     } ~ { : unit })(unit);
+
+    `subFinal = ctxEmit(subRef.get, "return w_ok(" + resExprRef.get + ");");
+    fnDeclsRef := listAppend(fnDeclsRef.get, "static WRes " + fnName + "(WVal *env, WVal arg);");
+    `defLines = listConcat(["static WRes " + fnName + "(WVal *env, WVal arg) {", "    (void)env; (void)arg;"], listAppend(subFinal.lines, "}"));
+    fnDefsRef := listAppend(fnDefsRef.get, strJoin("\n", defLines));
+
+    (`clVar, `c1) = ctxTmp(ctx0, "cl");
+    ({ : freeVars.length = 0;
+       `c2 = ctxEmit(c1, "WVal " + clVar + " = w_closure_new(" + fnName + ", 0, NULL, " + cEscapeStr(nameHint) + ");");
+       (clVar, c2)
+     } ~
+     { :
+       (_, `c2) = ctxTmp(c1, "env");
+       `cCur = local(FnCtx, ctxEmit(c2, "WVal " + clVar + " = w_closure_new_empty(" + fnName + ", " + toString(freeVars.length) + ", " + cEscapeStr(nameHint) + ");"));
+       `ei = local Nat 0;
+       for `fv in freeVars do
+         `rhsVal = ({ : hasSelf = Bool.true; fv = selfName; clVar } ~ { : ctx0.localsMap.get(fv) })(unit);
+         cCur := ctxEmit(cCur.get, clVar + ".as.cl->env[" + toString(ei.get) + "] = " + rhsVal + ";");
+         ei +:= 1
+       od;
+       (clVar, cCur.get)
+     })(unit)
+  };
+
+  `emitCombineClosure = { String`kind * Any`leftN * Any`rightN * FnCtx`ctx0 ~>> (String * FnCtx) :
+    `callEE = emitExprRef.get;
+    (`lv, `c1) = callEE(leftN, ctx0, "");
+    (`rv, `c2) = callEE(rightN, c1, "");
+    `fnName = newFnName(({ : kind = "~"; "fb" } ~ { : "comb" })(unit));
+    `helper = ({ : kind = "~"; "w_fallback" } ~ { : "w_combine_plus" })(unit);
+    fnDeclsRef := listAppend(fnDeclsRef.get, "static WRes " + fnName + "(WVal *env, WVal arg);");
+    fnDefsRef := listAppend(fnDefsRef.get, "static WRes " + fnName + "(WVal *env, WVal arg) {\n    return " + helper + "(env[0], env[1], arg);\n}");
+    (`arr, `c3) = ctxTmp(c2, "cenv");
+    (`cv, `c4) = ctxTmp(c3, "ccl");
+    `c5 = ctxEmit(c4, "WVal " + arr + "[2] = {" + lv + ", " + rv + "};");
+    `c6 = ctxEmit(c5, "WVal " + cv + " = w_closure_new(" + fnName + ", 2, " + arr + ", \"" + kind + "\");");
+    (cv, c6)
+  };
+
+  `emitAlloc = { Any`argNode * String`lifetimeC * String`ownerExpr * FnCtx`ctx0 ~>> (String * FnCtx) :
+    `u = unwrapLevel(argNode);
+    `isPtr = local(Bool, Bool.false);
+    `hasInit = local(Bool, Bool.false);
+    `initNode = local Any unit;
+
+    ({ : u | ({ : $ = AstNode.call _; Bool.true } ~ { : Bool.false }) = Bool.true; isOp(u, OP_COMMA) = Bool.false;
+       u | (
+         { : $ = AstNode.call `cp;
+           ({ : isTypeExprNode(cp.left, knownTypesRef.get) = Bool.true;
+              isPtr := isPointerTypeAst(cp.left);
+              hasInit := Bool.true;
+              initNode := cp.right
+            } ~
+            { : isPointerTypeAst(u) = Bool.true;
+              isPtr := Bool.true;
+              hasInit := Bool.false
+            } ~
+            { :
+              hasInit := Bool.true;
+              initNode := u
+            })(unit)
+         } ~ { : unit }
+       )
+     } ~
+     { : ({ : isOp(u, OP_COMMA) = Bool.true; Bool.true } ~
+          { : u | ({ : $ = AstNode.tuple _; Bool.true } ~ { : Bool.false }) })(unit) = Bool.true;
+       `parts = unpackComma(u);
+       ({ : parts.length = 2; isTypeExprNode(parts.at(0), knownTypesRef.get) = Bool.true;
+          isPtr := isPointerTypeAst(parts.at(0));
+          hasInit := Bool.true;
+          initNode := parts.at(1)
+        } ~
+        { :
+          hasInit := Bool.true;
+          initNode := u
+        })(unit)
+     } ~
+     { : isTypeExprNode(u, knownTypesRef.get) = Bool.true;
+       isPtr := isPointerTypeAst(u);
+       hasInit := Bool.false
+     } ~
+     { :
+       hasInit := Bool.true;
+       initNode := u
+     })(unit);
+
+    `callEE = emitExprRef.get;
+    (`initExpr, `c1) = ({ : hasInit.get = Bool.true; callEE(initNode.get, ctx0, "") } ~ { : ("w_unit()", ctx0) })(unit);
+    (`r, `c2) = ctxTmp(c1, "al");
+    `hiStr = ({ : hasInit.get = Bool.true; "true" } ~ { : "false" })(unit);
+    `ipStr = ({ : isPtr.get = Bool.true; "true" } ~ { : "false" })(unit);
+    `c3 = ctxEmit(c2, "WRes " + r + " = w_alloc(" + lifetimeC + ", " + ownerExpr + ", " + hiStr + ", " + initExpr + ", " + ipStr + "); if (!" + r + ".ok) return " + r + ";");
+    (r + ".val", c3)
+  };
+
+  `emitForBodyClosure = { AstForData`fl * FnCtx`ctx0 ~>> (String * FnCtx) :
+    ({ : ctx0.hasYieldAcc = Bool.true; startsWith(ctx0.yieldAccVar, "__REF__") = Bool.true;
+       `refExpr = strSlice(ctx0.yieldAccVar, 7, ctx0.yieldAccVar.length);
+       `fnName = newFnName("for_body");
+       `bound = collectPatNames(fl.pattern, emptyFinSet);
+       `freeVars = collectFreeVars(fl.body, bound, ctx0.localsMap, []);
+       `subLocs = local Map(String, String) emptyMap;
+       `fi = local Nat 0;
+       for `fv in freeVars do
+         subLocs := subLocs.get.put(fv, "env[" + toString(fi.get) + "]");
+         fi +:= 1
+       od;
+       `yIdx = freeVars.length;
+       `sub0 = @<FnCtx :
+         fnName = fnName;
+         localsMap = subLocs.get;
+         lines = [];
+         tmpCounter = 0;
+         ownerVar = ctx0.ownerVar;
+         usesLocal = Bool.false;
+         hasYieldAcc = Bool.true;
+         yieldAccVar = "__REF__env[" + toString(yIdx) + "]";
+       >;
+       `sub1 = emitPatBind(Bool.true, fl.pattern, "arg", sub0);
+       `callEE = emitExprRef.get;
+       (`res, `sub2) = callEE(fl.body, sub1, "");
+       `sub3 = ctxEmit(sub2, "return w_ok(" + res + ");");
+       fnDeclsRef := listAppend(fnDeclsRef.get, "static WRes " + fnName + "(WVal *env, WVal arg);");
+       `defLines = listConcat(["static WRes " + fnName + "(WVal *env, WVal arg) {", "    (void)env; (void)arg;"], listAppend(sub3.lines, "}"));
+       fnDefsRef := listAppend(fnDefsRef.get, strJoin("\n", defLines));
+       (`clV, `c1) = ctxTmp(ctx0, "fcl");
+       `cCur = local(FnCtx, ctxEmit(c1, "WVal " + clV + " = w_closure_new_empty(" + fnName + ", " + toString(freeVars.length + 1) + ", \"for_body\");"));
+       `ei = local Nat 0;
+       for `fv in freeVars do
+         cCur := ctxEmit(cCur.get, clV + ".as.cl->env[" + toString(ei.get) + "] = " + ctx0.localsMap.get(fv) + ";");
+         ei +:= 1
+       od;
+       `cFinal = ctxEmit(cCur.get, clV + ".as.cl->env[" + toString(yIdx) + "] = " + refExpr + ";");
+       (clV, cFinal)
+     } ~
+     { :
+       `fakeCd = @<AstClosureData :
+         hasDomain = Bool.true; domain = fl.pattern;
+         hasArrow = Bool.false; arrow = "";
+         hasCodomain = Bool.false; codomain = unit;
+         body = fl.body;
+       >;
+       emitClosure(fakeCd, ctx0, "for_body", Bool.false, "")
+     })(unit)
+  };
+
+  `emitEqual = { AstPair`eqP * Any`eqNode * FnCtx`ctx0 ~>> (String * FnCtx) :
+    `callEE = emitExprRef.get;
+    (`hasB, `bname) = bindingNameOpt(eqNode);
+    ({ : hasB = Bool.true;
+       `rhsU = unwrapLevel(eqP.right);
+       rhsU | (
+         { : $ = AstNode.closure `cd;
+           ({ : globalsRef.get.has(bname) = Bool.true; ctx0.fnName = "w_main";
+              (`cv, `c1) = emitClosure(cd, ctx0, bname, Bool.false, "");
+              `gvar = globalsRef.get.get(bname);
+              `c2 = ctxEmit(c1, gvar + " = " + cv + ";");
+              (gvar, c2)
+            } ~
+            { :
+              (`cvar, `c1) = ctxTmp(ctx0, cIdent(bname));
+              `c2 = ctxBindLocal(c1, bname, cvar);
+              (`cv, `c3) = emitClosure(cd, c2, bname, Bool.true, bname);
+              `c4 = ctxEmit(c3, "WVal " + cvar + " = " + cv + ";");
+              (cvar, c4)
+            })(unit)
+         } ~
+         { :
+           (`rhsV, `c1) = callEE(eqP.right, ctx0, bname);
+           ({ : globalsRef.get.has(bname) = Bool.true; c1.fnName = "w_main";
+              `gvar = globalsRef.get.get(bname);
+              `c2 = ctxEmit(c1, gvar + " = " + rhsV + ";");
+              (gvar, c2)
+            } ~
+            { :
+              (`cvar, `c2) = ctxTmp(c1, cIdent(bname));
+              `c3 = ctxEmit(c2, "WVal " + cvar + " = " + rhsV + "; (void)" + cvar + ";");
+              `c4 = ctxBindLocal(c3, bname, cvar);
+              (cvar, c4)
+            })(unit)
+         }
+       )
+     } ~
+     { :
+       # Tuple / list cons destructuring binding
+       `lhsU = unwrapLevel(eqP.left);
+       `isDestruct = ({ : isOp(lhsU, OP_COMMA) = Bool.true; Bool.true } ~
+                      { : isOp(lhsU, OP_LIST_CONS) = Bool.true; Bool.true } ~
+                      { : lhsU | ({ : $ = AstNode.tuple _; Bool.true } ~ { : Bool.false }) })(unit);
+       ({ : isDestruct = Bool.true;
+          (`rhsV, `c1) = callEE(eqP.right, ctx0, "");
+          (`rv, `c2) = ctxTmp(c1, "eqr");
+          `c3 = ctxEmit(c2, "WVal " + rv + " = " + rhsV + ";");
+          `c4 = emitPatBind(Bool.true, lhsU, rv, c3);
+          (rv, c4)
+        } ~
+        { :
+          # Variant match on RHS: `$ = Union.tag `v`
+          (`isURhs, _, _, _) = matchUnionTagPat(eqP.right);
+          ({ : isURhs = Bool.true;
+             (`lv, `c1) = callEE(eqP.left, ctx0, "");
+             `c2 = emitPatBind(Bool.true, eqP.right, lv, c1);
+             (lv, c2)
+           } ~
+           { :
+             # Value equality guard `lhs = rhs`
+             (`lv, `c1) = callEE(eqP.left, ctx0, "");
+             (`rv, `c2) = callEE(eqP.right, c1, "");
+             (`er, `c3) = ctxTmp(c2, "eq");
+             `c4 = ctxEmit(c3, "WRes " + er + " = w_eq_or_fail(" + lv + ", " + rv + "); if (!" + er + ".ok) return " + er + ";");
+             (er + ".val", c4)
+           })(unit)
+        })(unit)
+     })(unit)
+  };
+
+  `emitCall = { AstPair`cp * Any`callNode * FnCtx`ctx0 * String`nameHint ~>> (String * FnCtx) :
+    `fn = unwrapLevel(cp.left);
+    `param = unwrapLevel(cp.right);
+    `callEE = emitExprRef.get;
+
+    # 1. `new`, `local`, `static`
+    ({ : isOp(callNode, OP_NEW) = Bool.true; emitAlloc(param, "W_LT_HEAP", "0", ctx0) } ~
+     { : isOp(callNode, OP_LOCAL) = Bool.true; emitAlloc(param, "W_LT_LOCAL", ctx0.ownerVar, ctx0) } ~
+     { : isOp(callNode, OP_STATIC) = Bool.true; emitAlloc(param, "W_LT_STATIC", "0", ctx0) } ~
+
+     # 2. Assignment `:=`, `+:=`, `-:=`, `×:=`
+     { : isOp(callNode, OP_ASSIGN) = Bool.true;
+       `parts = unpackComma(param);
+       (`lv, `c1) = callEE(parts.at(0), ctx0, "");
+       (`rv, `c2) = callEE(parts.at(1), c1, "");
+       (`r, `c3) = ctxTmp(c2, "wr");
+       `c4 = ctxEmit(c3, "WRes " + r + " = w_write_ref(" + lv + ", " + rv + "); if (!" + r + ".ok) return " + r + ";");
+       (r + ".val", c4)
+     } ~
+     { : ({ : isOp(callNode, OP_ADD_ASSIGN) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_SUB_ASSIGN) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_MUL_ASSIGN) = Bool.true; Bool.true } ~
+          { : Bool.false })(unit) = Bool.true;
+       `sym = ({ : isOp(callNode, OP_ADD_ASSIGN) = Bool.true; "+" } ~
+               { : isOp(callNode, OP_SUB_ASSIGN) = Bool.true; "-" } ~
+               { : "*" })(unit);
+       `parts = unpackComma(param);
+       (`lv, `c1) = callEE(parts.at(0), ctx0, "");
+       (`rv, `c2) = callEE(parts.at(1), c1, "");
+       (`r, `c3) = ctxTmp(c2, "cwr");
+       `c4 = ctxEmit(c3, "WRes " + r + " = w_compound_assign(\"" + sym + "\", " + lv + ", " + rv + "); if (!" + r + ".ok) return " + r + ";");
+       (r + ".val", c4)
+     } ~
+
+     # 3. `@<Struct : ...>`, `@⊤`, `@⊥`
+     { : isOp(callNode, OP_AT) = Bool.true;
+       param | (
+         { : $ = AstNode.structType `sd;
+           `tname = ({ : sd.hasParent = Bool.true; astToString(sd.parent) } ~ { : "Record" })(unit);
+           `stmts = unwrapLevel(sd.body) | ({ : $ = AstNode.semi `ss; ss } ~ { : [sd.body] });
+           `fnames = local List(String) [];
+           `fvals = local List(String) [];
+           `cCur = local FnCtx ctx0;
+           for `st in stmts do
+             unwrapLevel(st) | (
+               { : $ = AstNode.equal `fp;
+                 `fnameOpt = unwrapLevel(fp.left) | (
+                   { : $ = AstNode.ident `fnm; (Bool.true, fnm) } ~
+                   { : $ = AstNode.newIdent `fnm; (Bool.true, fnm) } ~
+                   { : (Bool.false, "") }
+                 );
+                 (`hf, `fnm) = fnameOpt;
+                 ({ : hf = Bool.true;
+                    fnames := listAppend(fnames.get, cEscapeStr(fnm));
+                    (`fv, `cNext) = callEE(fp.right, cCur.get, "");
+                    fvals := listAppend(fvals.get, fv);
+                    cCur := cNext
+                  } ~ { : unit })(unit)
+               } ~ { : unit }
+             )
+           od;
+           (`na, `c1) = ctxTmp(cCur.get, "sn");
+           (`va, `c2) = ctxTmp(c1, "sv");
+           ({ : fnames.get.length > 0;
+              `fnLen = toString(fnames.get.length);
+              `c3 = ctxEmit(c2, "const char *" + na + "[" + fnLen + "] = {" + strJoin(", ", fnames.get) + "};");
+              `c4 = ctxEmit(c3, "WVal " + va + "[" + fnLen + "] = {" + strJoin(", ", fvals.get) + "};");
+              ("w_struct_new(" + cEscapeStr(tname) + ", " + fnLen + ", " + na + ", " + va + ")", c4)
+            } ~
+            { : ("w_struct_new(" + cEscapeStr(tname) + ", 0, NULL, NULL)", c2) })(unit)
+         } ~
+         { : $ = AstNode.ident `nm;
+           ({ : ({ : nm = "$Bottom"; Bool.true } ~ { : nm = "{[\"⊥\"]}"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+              (`r, `c1) = ctxTmp(ctx0, "bot");
+              `c2 = ctxEmit(c1, "WRes " + r + " = w_fail(\"@⊥\"); return " + r + ";");
+              ("w_unit()", c2)
+            } ~
+            { : ({ : nm = "$Top"; Bool.true } ~ { : nm = "{[\"⊤\"]}"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+              ("w_unit()", ctx0)
+            } ~
+            { : callEE(param, ctx0, "") })(unit)
+         } ~
+         { : callEE(param, ctx0, "") }
+       )
+     } ~
+
+     # 4. Type constraint `x : T`
+     { : isOp(callNode, OP_SPECIFY_TYPE) = Bool.true;
+       `ms = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       `lhsMs = ({ : ms.length = 2; unwrapLevel(ms.at(0)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] }) } ~ { : [] })(unit);
+       ({ : lhsMs.length = 1; callEE(lhsMs.at(0), ctx0, "") } ~ { : ("w_unit()", ctx0) })(unit)
+     } ~
+
+     # 5. Tuples & Lists
+     { : isOp(callNode, OP_COMMA) = Bool.true;
+       `parts = unpackComma(callNode);
+       `vals = local List(String) [];
+       `cCur = local FnCtx ctx0;
+       for `m in parts do
+         (`v, `cn) = callEE(m, cCur.get, "");
+         vals := listAppend(vals.get, v);
+         cCur := cn
+       od;
+       (`arr, `c1) = ctxTmp(cCur.get, "ta");
+       `plen = toString(vals.get.length);
+       `c2 = ctxEmit(c1, "WVal " + arr + "[" + plen + "] = {" + strJoin(", ", vals.get) + "};");
+       ("w_tuple_new(" + plen + ", " + arr + ")", c2)
+     } ~
+     { : isOp(callNode, OP_ONE_TUPLE) = Bool.true;
+       (`v, `c1) = callEE(param, ctx0, "");
+       (`arr, `c2) = ctxTmp(c1, "t1");
+       `c3 = ctxEmit(c2, "WVal " + arr + "[1] = {" + v + "};");
+       ("w_tuple_new(1, " + arr + ")", c3)
+     } ~
+     { : isOp(callNode, OP_LIST_LIT) = Bool.true;
+       `parts = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [param] });
+       `vals = local List(String) [];
+       `cCur = local FnCtx ctx0;
+       for `m in parts do
+         (`v, `cn) = callEE(m, cCur.get, "");
+         vals := listAppend(vals.get, v);
+         cCur := cn
+       od;
+       (`arr, `c1) = ctxTmp(cCur.get, "la");
+       `plen = toString(vals.get.length);
+       `c2 = ctxEmit(c1, "WVal " + arr + "[" + plen + "] = {" + strJoin(", ", vals.get) + "};");
+       ("w_list_new(" + plen + ", " + arr + ")", c2)
+     } ~
+     { : isOp(callNode, OP_LIST_CONS) = Bool.true;
+       `parts = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       (`hv, `c1) = callEE(parts.at(0), ctx0, "");
+       (`tv, `c2) = callEE(parts.at(1), c1, "");
+       (`r, `c3) = ctxTmp(c2, "lc");
+       `c4 = ctxEmit(c3, "WRes " + r + " = w_list_cons(" + hv + ", " + tv + "); if (!" + r + ".ok) return " + r + ";");
+       (r + ".val", c4)
+     } ~
+
+     # 6. Fallback `~` and Combine/Add `+`, plus `-`, `×`, `/`, `^`
+     { : isFallbackOp(callNode) = Bool.true;
+       `parts = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       emitCombineClosure("~", parts.at(0), parts.at(1), ctx0)
+     } ~
+     { : isOp(callNode, OP_ADD) = Bool.true;
+       `parts = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       `isCl = ({ : unwrapLevel(parts.at(0)) | ({ : $ = AstNode.closure _; Bool.true } ~ { : Bool.false }) = Bool.true; Bool.true } ~
+                { : unwrapLevel(parts.at(1)) | ({ : $ = AstNode.closure _; Bool.true } ~ { : Bool.false }) })(unit);
+       ({ : isCl = Bool.true; emitCombineClosure("+", parts.at(0), parts.at(1), ctx0) } ~
+        { :
+          (`lv, `c1) = callEE(parts.at(0), ctx0, "");
+          (`rv, `c2) = callEE(parts.at(1), c1, "");
+          (`r, `c3) = ctxTmp(c2, "add");
+          `c4 = ctxEmit(c3, "WRes " + r + " = w_add(" + lv + ", " + rv + "); if (!" + r + ".ok) return " + r + ";");
+          (r + ".val", c4)
+        })(unit)
+     } ~
+     { : ({ : isOp(callNode, OP_SUB) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_MUL) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_DIV) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_POW) = Bool.true; Bool.true } ~
+          { : Bool.false })(unit) = Bool.true;
+       `cfn = ({ : isOp(callNode, OP_SUB) = Bool.true; "w_sub" } ~
+               { : isOp(callNode, OP_MUL) = Bool.true; "w_mul" } ~
+               { : isOp(callNode, OP_DIV) = Bool.true; "w_div" } ~
+               { : "w_pow" })(unit);
+       `parts = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       (`lv, `c1) = callEE(parts.at(0), ctx0, "");
+       (`rv, `c2) = callEE(parts.at(1), c1, "");
+       (`r, `c3) = ctxTmp(c2, "ar");
+       `c4 = ctxEmit(c3, "WRes " + r + " = " + cfn + "(" + lv + ", " + rv + "); if (!" + r + ".ok) return " + r + ";");
+       (r + ".val", c4)
+     } ~
+
+     # 7. Approximate repeating arithmetic chains `+'`/`-'`/`×'`/`/'`
+     { : ({ : isOp(callNode, OP_APPROX_ADDSUB) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_APPROX_MULDIV) = Bool.true; Bool.true } ~
+          { : Bool.false })(unit) = Bool.true;
+       `pm = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       `opsM = unwrapLevel(pm.at(0)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [pm.at(0)] });
+       `valsM = unwrapLevel(pm.at(1)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [pm.at(1)] });
+       (`acc0, `c1) = callEE(valsM.at(0), ctx0, "");
+       `accRef = local String acc0;
+       `cCur = local FnCtx c1;
+       `i = local Nat 0;
+       for `opN in opsM do
+         `osym = stripLitQuotes(opN);
+         `cfn = ({ : osym = "+'"; "w_add" } ~
+                 { : osym = "-'"; "w_sub" } ~
+                 { : osym = "×'"; "w_mul" } ~
+                 { : "w_div" })(unit);
+         (`rv, `c2) = callEE(valsM.at(i.get + 1), cCur.get, "");
+         (`r, `c3) = ctxTmp(c2, "ap");
+         cCur := ctxEmit(c3, "WRes " + r + " = " + cfn + "(" + accRef.get + ", " + rv + "); if (!" + r + ".ok) return " + r + ";");
+         accRef := r + ".val";
+         i +:= 1
+       od;
+       (accRef.get, cCur.get)
+     } ~
+
+     # 8. Pipe `x | f`
+     { : isOp(callNode, OP_PIPE) = Bool.true;
+       `parts = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       (`xv, `c1) = callEE(parts.at(0), ctx0, "");
+       (`fv, `c2) = callEE(parts.at(1), c1, "");
+       (`r, `c3) = ctxTmp(c2, "pipe");
+       `c4 = ctxEmit(c3, "WRes " + r + " = w_call(" + fv + ", " + xv + "); if (!" + r + ".ok) return " + r + ";");
+       (r + ".val", c4)
+     } ~
+
+     # 9. Comparison chains
+     { : ({ : isOp(callNode, OP_CMP_FAIL) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_CMP_BOOL) = Bool.true; Bool.true } ~
+          { : Bool.false })(unit) = Bool.true;
+       `asBool = isOp(callNode, OP_CMP_BOOL);
+       `pm = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       `opsM = unwrapLevel(pm.at(0)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [pm.at(0)] });
+       `valsM = unwrapLevel(pm.at(1)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [pm.at(1)] });
+       `cvals = local List(String) [];
+       `cCur = local FnCtx ctx0;
+       for `v in valsM do
+         (`ev, `cn) = callEE(v, cCur.get, "");
+         cvals := listAppend(cvals.get, ev);
+         cCur := cn
+       od;
+       ({ : asBool = Bool.false;
+          `i = local Nat 0;
+          for `opN in opsM do
+            `osym = stripLitQuotes(opN);
+            (`r, `c2) = ctxTmp(cCur.get, "cmp");
+            cCur := ctxEmit(c2, "WRes " + r + " = w_cmp_op(" + cEscapeStr(osym) + ", " + cvals.get.at(i.get) + ", " + cvals.get.at(i.get + 1) + ", false); if (!" + r + ".ok) return " + r + ";");
+            i +:= 1
+          od;
+          (cvals.get.at(0), cCur.get)
+        } ~
+        { :
+          (`resB, `c1) = ctxTmp(cCur.get, "cb");
+          cCur := ctxEmit(c1, "bool " + resB + " = true;");
+          `i = local Nat 0;
+          for `opN in opsM do
+            `osym = stripLitQuotes(opN);
+            (`r, `c2) = ctxTmp(cCur.get, "cmp");
+            cCur := ctxEmit(c2, "if (" + resB + ") { WRes " + r + " = w_cmp_op(" + cEscapeStr(osym) + ", " + cvals.get.at(i.get) + ", " + cvals.get.at(i.get + 1) + ", true); if (!" + r + ".ok) return " + r + "; " + resB + " = " + r + ".val.as.b; }");
+            i +:= 1
+          od;
+          ("w_bool(" + resB + ")", cCur.get)
+        })(unit)
+     } ~
+
+     # 10. Membership `in` / `in?`
+     { : ({ : isOp(callNode, OP_IN_FAIL) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_IN_BOOL) = Bool.true; Bool.true } ~
+          { : Bool.false })(unit) = Bool.true;
+       `parts = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       (`iv, `c1) = callEE(parts.at(0), ctx0, "");
+       (`cv, `c2) = callEE(parts.at(1), c1, "");
+       (`r, `c3) = ctxTmp(c2, "in");
+       `c4 = ctxEmit(c3, "WRes " + r + " = w_list_contains(" + cv + ", " + iv + "); if (!" + r + ".ok) return " + r + ";");
+       ({ : isOp(callNode, OP_IN_FAIL) = Bool.true;
+          `c5 = ctxEmit(c4, "if (!" + r + ".val.as.b) return w_fail(\"in check failed\");");
+          (iv, c5)
+        } ~
+        { : (r + ".val", c4) })(unit)
+     } ~
+
+     # 11. `yield` / `yieldFrom`
+     { : fn | ({ : $ = AstNode.ident `nm; nm = "yield"; Bool.true } ~ { : Bool.false }) = Bool.true;
+       ({ : ctx0.hasYieldAcc = Bool.false;
+          ("w_unit()", ctxEmit(ctx0, "return w_fail(\"yield outside stream generator\");"))
+        } ~
+        { :
+          (`yv, `c1) = callEE(param, ctx0, "");
+          `refE = strSlice(ctx0.yieldAccVar, 7, ctx0.yieldAccVar.length);
+          (`r1, `c2) = ctxTmp(c1, "yr");
+          (`r2, `c3) = ctxTmp(c2, "ya");
+          (`r3, `c4) = ctxTmp(c3, "yw");
+          `c5 = ctxEmit(c4, "WRes " + r1 + " = w_read_ref(" + refE + "); if (!" + r1 + ".ok) return " + r1 + ";");
+          `c6 = ctxEmit(c5, "WRes " + r2 + " = w_list_append(" + r1 + ".val, " + yv + "); if (!" + r2 + ".ok) return " + r2 + ";");
+          `c7 = ctxEmit(c6, "WRes " + r3 + " = w_write_ref(" + refE + ", " + r2 + ".val); if (!" + r3 + ".ok) return " + r3 + ";");
+          ("w_unit()", c7)
+        })(unit)
+     } ~
+     { : fn | ({ : $ = AstNode.ident `nm; nm = "yieldFrom"; Bool.true } ~ { : Bool.false }) = Bool.true;
+       ({ : ctx0.hasYieldAcc = Bool.false;
+          ("w_unit()", ctxEmit(ctx0, "return w_fail(\"yieldFrom outside stream generator\");"))
+        } ~
+        { :
+          (`sv, `c1) = callEE(param, ctx0, "");
+          (`rl, `c2) = ctxTmp(c1, "yfl");
+          `c3 = ctxEmit(c2, "WVal " + rl + " = " + sv + ";");
+          `c4 = ctxEmit(c3, "if (" + rl + ".tag == W_STREAM) { WRes _tl = w_stream_to_list(" + rl + "); if (!_tl.ok) return _tl; " + rl + " = _tl.val; }");
+          `refE = strSlice(ctx0.yieldAccVar, 7, ctx0.yieldAccVar.length);
+          (`r1, `c5) = ctxTmp(c4, "yfr");
+          (`r2, `c6) = ctxTmp(c5, "yfc");
+          (`r3, `c7) = ctxTmp(c6, "yfw");
+          `c8 = ctxEmit(c7, "WRes " + r1 + " = w_read_ref(" + refE + "); if (!" + r1 + ".ok) return " + r1 + ";");
+          `c9 = ctxEmit(c8, "WRes " + r2 + " = w_list_concat(" + r1 + ".val, " + rl + "); if (!" + r2 + ".ok) return " + r2 + ";");
+          `c10 = ctxEmit(c9, "WRes " + r3 + " = w_write_ref(" + refE + ", " + r2 + ".val); if (!" + r3 + ".ok) return " + r3 + ";");
+          ("w_unit()", c10)
+        })(unit)
+     } ~
+
+     # 12. `withRegion` / `regionNew`
+     { : fn | ({ : $ = AstNode.ident `nm; nm = "withRegion"; Bool.true } ~ { : Bool.false }) = Bool.true;
+       (`fv, `c1) = callEE(param, ctx0, "");
+       (`r, `c2) = ctxTmp(c1, "reg");
+       `c3 = ctxEmit(c2, "WRes " + r + " = w_with_region(" + fv + ", " + ctx0.ownerVar + "); if (!" + r + ".ok) return " + r + ";");
+       (r + ".val", c3)
+     } ~
+     { : fn | ({ : $ = AstNode.ident `nm; nm = "regionNew"; Bool.true } ~ { : Bool.false }) = Bool.true;
+       `parts = unpackComma(param);
+       (`rv, `c1) = callEE(parts.at(0), ctx0, "");
+       ({ : parts.length = 3; isTypeExprNode(parts.at(1), knownTypesRef.get) = Bool.true;
+          `isP = ({ : isPointerTypeAst(parts.at(1)) = Bool.true; "true" } ~ { : "false" })(unit);
+          (`iv, `c2) = callEE(parts.at(2), c1, "");
+          (`r, `c3) = ctxTmp(c2, "rn");
+          `c4 = ctxEmit(c3, "WRes " + r + " = w_region_new(" + rv + ", true, " + iv + ", " + isP + "); if (!" + r + ".ok) return " + r + ";");
+          (r + ".val", c4)
+        } ~
+        { : parts.length = 2; isTypeExprNode(parts.at(1), knownTypesRef.get) = Bool.true;
+          `isP = ({ : isPointerTypeAst(parts.at(1)) = Bool.true; "true" } ~ { : "false" })(unit);
+          (`r, `c2) = ctxTmp(c1, "rn");
+          `c3 = ctxEmit(c2, "WRes " + r + " = w_region_new(" + rv + ", false, w_unit(), " + isP + "); if (!" + r + ".ok) return " + r + ";");
+          (r + ".val", c3)
+        } ~
+        { :
+          (`iv, `c2) = callEE(parts.at(1), c1, "");
+          (`r, `c3) = ctxTmp(c2, "rn");
+          `c4 = ctxEmit(c3, "WRes " + r + " = w_region_new(" + rv + ", true, " + iv + ", false); if (!" + r + ".ok) return " + r + ";");
+          (r + ".val", c4)
+        })(unit)
+     } ~
+
+     # 13. `Bool.true` / `Bool.false` and `DisjointUnion.tag(payload)`
+     { : fn | ({ : $ = AstNode.ident `nm; nm = "Bool"; Bool.true } ~ { : Bool.false }) = Bool.true;
+       param | (
+         { : $ = AstNode.literal `lt; lt = ".true"; ("w_bool(true)", ctx0) } ~
+         { : $ = AstNode.literal `lt; lt = ".false"; ("w_bool(false)", ctx0) } ~
+         { : @⊥ }
+       )
+     } ~
+     { :
+       (`isUC, `uName, `uTag, `uPay) = matchUnionTagPat(callNode);
+       isUC = Bool.true;
+       (`pv, `c1) = callEE(uPay, ctx0, "");
+       ("w_variant_new(" + cEscapeStr(uName) + ", " + cEscapeStr(uTag) + ", " + pv + ")", c1)
+     } ~
+
+     # 14. Field / method access `obj .field` and first-class `Union.tag`
+     { : param | ({ : $ = AstNode.literal `lt; startsWith(lt, ".") = Bool.true; Bool.true } ~ { : Bool.false }) = Bool.true;
+       `tag = param | ({ : $ = AstNode.literal `lt; lt } ~ { : "" });
+       `isUFirst = fn | (
+         { : $ = AstNode.ident `un; ({ : unionTagsRef.get.has(un) = Bool.true; (Bool.true, un) } ~ { : (Bool.false, "") })(unit) } ~
+         { : (Bool.false, "") }
+       );
+       (`hasUF, `uName) = isUFirst;
+       ({ : hasUF = Bool.true;
+          `vfn = newFnName("ctor_" + uName + "_" + strSlice(tag, 1, tag.length));
+          fnDeclsRef := listAppend(fnDeclsRef.get, "static WRes " + vfn + "(WVal *env, WVal arg);");
+          fnDefsRef := listAppend(fnDefsRef.get, "static WRes " + vfn + "(WVal *env, WVal arg) {\n    (void)env;\n    return w_ok(w_variant_new(" + cEscapeStr(uName) + ", " + cEscapeStr(tag) + ", arg));\n}");
+          ("w_closure_new(" + vfn + ", 0, NULL, " + cEscapeStr(uName + tag) + ")", ctx0)
+        } ~
+        { :
+          (`ov, `c1) = callEE(fn, ctx0, "");
+          (`r, `c2) = ctxTmp(c1, "fld");
+          `c3 = ctxEmit(c2, "WRes " + r + " = w_field_get(" + ov + ", " + cEscapeStr(tag) + "); if (!" + r + ".ok) return " + r + ";");
+          (r + ".val", c3)
+        })(unit)
+     } ~
+
+     # 15. Direct builtin function call
+     { : fn | (
+         { : $ = AstNode.ident `fnm;
+           BUILTIN_C_MAP.has(fnm) = Bool.true;
+           ctx0.localsMap.has(fnm) = Bool.false;
+           globalsRef.get.has(fnm) = Bool.false;
+           `bi = BUILTIN_C_MAP.get(fnm);
+           `parts = unpackComma(param);
+           ({ : bi.arity = 1;
+              (`a0, `c1) = callEE(param, ctx0, "");
+              ({ : bi.cFn = "_builtin_is_alive"; ("w_is_alive(" + a0 + ")", c1) } ~
+               { :
+                 (`r, `c2) = ctxTmp(c1, "bi");
+                 `c3 = ctxEmit(c2, "WRes " + r + " = " + bi.cFn + "(" + a0 + "); if (!" + r + ".ok) return " + r + ";");
+                 (r + ".val", c3)
+               })(unit)
+            } ~
+            { : bi.arity = 2; parts.length = 2;
+              (`a0, `c1) = callEE(parts.at(0), ctx0, "");
+              (`a1, `c2) = callEE(parts.at(1), c1, "");
+              ({ : bi.cFn = "_builtin_take_stream"; ("w_stream_take_lazy(" + a0 + ", " + a1 + ")", c2) } ~
+               { :
+                 (`r, `c3) = ctxTmp(c2, "bi");
+                 `c4 = ctxEmit(c3, "WRes " + r + " = " + bi.cFn + "(" + a0 + ", " + a1 + "); if (!" + r + ".ok) return " + r + ";");
+                 (r + ".val", c4)
+               })(unit)
+            } ~
+            { : bi.arity = 3; parts.length = 3;
+              (`a0, `c1) = callEE(parts.at(0), ctx0, "");
+              (`a1, `c2) = callEE(parts.at(1), c1, "");
+              (`a2, `c3) = callEE(parts.at(2), c2, "");
+              (`r, `c4) = ctxTmp(c3, "bi");
+              `c5 = ctxEmit(c4, "WRes " + r + " = " + bi.cFn + "(" + a0 + ", " + a1 + ", " + a2 + "); if (!" + r + ".ok) return " + r + ";");
+              (r + ".val", c5)
+            } ~
+            { : bi.cFn = "_builtin_index_of";
+              (`a0, `c1) = callEE(parts.at(0), ctx0, "");
+              (`a1, `c2) = callEE(parts.at(1), c1, "");
+              (`a2, `c3) = ({ : parts.length = 3; callEE(parts.at(2), c2, "") } ~ { : ("w_int(0)", c2) })(unit);
+              (`r, `c4) = ctxTmp(c3, "bi");
+              `c5 = ctxEmit(c4, "WRes " + r + " = w_str_index_of(" + a0 + ", " + a1 + ", " + a2 + "); if (!" + r + ".ok) return " + r + ";");
+              (r + ".val", c5)
+            } ~
+            { : @⊥ })(unit)
+         } ~ { : @⊥ }
+       )
+     } ~
+
+     # 16. Type constructor call used as value
+     { : fn | (
+         { : $ = AstNode.ident `fnm;
+           VALUE_TYPE_CTORS.has(fnm) = Bool.true;
+           ("w_type(" + cEscapeStr(fnm) + ")", ctx0)
+         } ~ { : @⊥ }
+       )
+     } ~
+
+     # 17. General procedure call `fn(arg)`
+     { :
+       (`fv, `c1) = callEE(fn, ctx0, "");
+       (`av, `c2) = callEE(param, c1, "");
+       (`r, `c3) = ctxTmp(c2, "call");
+       `c4 = ctxEmit(c3, "WRes " + r + " = w_call(" + fv + ", " + av + "); if (!" + r + ".ok) return " + r + ";");
+       (r + ".val", c4)
+     })(unit)
+  };
+
+  # `emitExpr(node, ctx, nameHint)` -> `(String * FnCtx)`
+  `emitExpr = { Any`node * FnCtx`ctx0 * String`nameHint ~>> (String * FnCtx) :
+    `u = unwrapLevel(node);
+    u | (
+      { : $ = AstNode.literal `raw;
+        ({ : raw.length >= 2; startsWith(raw, "\"") = Bool.true; endsWith(raw, "\"") = Bool.true;
+           `val = unescapeWombatStr(strSlice(raw, 1, raw.length - 1));
+           ("w_str_new(" + cEscapeStr(val) + ", " + toString(val.length) + ")", ctx0)
+         } ~
+         { : startsWith(raw, ".") = Bool.true; ("w_atom(" + cEscapeStr(raw) + ")", ctx0) } ~
+         { : isAllDigits(raw) = Bool.true; ("w_int(" + raw + "LL)", ctx0) } ~
+         { : isFloatLit(raw) = Bool.true; ("w_float(" + raw + ")", ctx0) } ~
+         { : ("w_str_cstr(" + cEscapeStr(raw) + ")", ctx0) })(unit)
+      } ~
+      { : $ = AstNode.clParam _;
+        `pExpr = ({ : ctx0.localsMap.has("$") = Bool.true; ctx0.localsMap.get("$") } ~ { : "arg" })(unit);
+        (pExpr, ctx0)
+      } ~
+      { : $ = AstNode.ident `nm;
+        ({ : ({ : nm = "unit"; Bool.true } ~ { : nm = OP_UNIT; Bool.true } ~ { : Bool.false })(unit) = Bool.true; ("w_unit()", ctx0) } ~
+         { : nm = OP_EMPTY_LIST; ("w_list_empty()", ctx0) } ~
+         { : nm = "emptyMap"; ("w_map_empty()", ctx0) } ~
+         { : nm = "emptyFinSet"; ("w_finset_empty()", ctx0) } ~
+         { : ({ : nm = "$Top"; Bool.true } ~ { : nm = "{[\"⊤\"]}"; Bool.true } ~ { : Bool.false })(unit) = Bool.true; ("w_unit()", ctx0) } ~
+         { : ({ : nm = "$Bottom"; Bool.true } ~ { : nm = "{[\"⊥\"]}"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+           (`r, `c1) = ctxTmp(ctx0, "bot");
+           `c2 = ctxEmit(c1, "WRes " + r + " = w_fail(\"⊥\"); return " + r + ";");
+           ("w_unit()", c2)
+         } ~
+         { : ctx0.localsMap.has(nm) = Bool.true; (ctx0.localsMap.get(nm), ctx0) } ~
+         { : globalsRef.get.has(nm) = Bool.true; (globalsRef.get.get(nm), ctx0) } ~
+         { : BUILTIN_C_MAP.has(nm) = Bool.true;
+           `wfn = getBuiltinWrapper(nm);
+           ("w_closure_new(" + wfn + ", 0, NULL, " + cEscapeStr(nm) + ")", ctx0)
+         } ~
+         { : knownTypesRef.get.has(nm) = Bool.true; ("w_type(" + cEscapeStr(nm) + ")", ctx0) } ~
+         { :
+           eprint("wombat codegen error: unbound identifier '" + nm + "'");
+           @⊥
+         })(unit)
+      } ~
+      { : $ = AstNode.newIdent `nm;
+        ({ : ctx0.localsMap.has(nm) = Bool.true; (ctx0.localsMap.get(nm), ctx0) } ~
+         { : globalsRef.get.has(nm) = Bool.true; (globalsRef.get.get(nm), ctx0) } ~
+         { :
+           (`cvar, `c1) = ctxTmp(ctx0, cIdent(nm));
+           `c2 = ctxEmit(c1, "WVal " + cvar + " = w_unit();");
+           `c3 = ctxBindLocal(c2, nm, cvar);
+           (cvar, c3)
+         })(unit)
+      } ~
+      { : $ = AstNode.underscore _; ("w_unit()", ctx0) } ~
+      { : $ = AstNode.tuple `ms;
+        ({ : ms.length = 0; ("w_unit()", ctx0) } ~
+         { :
+           `vals = local List(String) [];
+           `cCur = local FnCtx ctx0;
+           for `m in ms do
+             (`v, `cn) = emitExpr(m, cCur.get, "");
+             vals := listAppend(vals.get, v);
+             cCur := cn
+           od;
+           (`arr, `c1) = ctxTmp(cCur.get, "ta");
+           `mlen = toString(vals.get.length);
+           `c2 = ctxEmit(c1, "WVal " + arr + "[" + mlen + "] = {" + strJoin(", ", vals.get) + "};");
+           ("w_tuple_new(" + mlen + ", " + arr + ")", c2)
+         })(unit)
+      } ~
+      { : $ = AstNode.semi `ss;
+        `stmts = local List(Any) [];
+        for `s in ss do
+          ({ : isEmptyTupleNode(s) = Bool.false; stmts := listAppend(stmts.get, s) } ~ { : unit })(unit)
+        od;
+        ({ : stmts.get.length = 0; ("w_unit()", ctx0) } ~
+         { :
+           `lastRef = local String "w_unit()";
+           `cCur = local FnCtx ctx0;
+           for `s in stmts.get do
+             (`lv, `cn) = emitExpr(s, cCur.get, "");
+             lastRef := lv;
+             cCur := cn
+           od;
+           (lastRef.get, cCur.get)
+         })(unit)
+      } ~
+      { : $ = AstNode.successTarget `e;
+        (`v, `c1) = emitExpr(e, ctx0, "");
+        (`tv, `c2) = ctxTmp(c1, "st");
+        `c3 = ctxEmit(c2, "WVal " + tv + " = " + v + ";");
+        `c4 = ctxEmit(c3, "if (" + tv + ".tag == W_BOOL && !" + tv + ".as.b) return w_fail(\"success target received Bool.false\");");
+        (tv, c4)
+      } ~
+      { : $ = AstNode.closure `cd;
+        `hint = ({ : nameHint.length > 0; nameHint } ~ { : "closure" })(unit);
+        emitClosure(cd, ctx0, hint, Bool.false, "")
+      } ~
+      { : $ = AstNode.streamGen `sg;
+        (`accR, `c1) = ctxTmp(ctx0, "sref");
+        `c2 = ctxEmit(c1, "WRes _sr_" + accR + " = w_alloc(W_LT_HEAP, 0, true, w_list_empty(), false); if (!_sr_" + accR + ".ok) return _sr_" + accR + ";");
+        `c3 = ctxEmit(c2, "WVal " + accR + " = _sr_" + accR + ".val;");
+        `cWithY = @<FnCtx :
+          fnName = c3.fnName; localsMap = c3.localsMap; lines = c3.lines;
+          tmpCounter = c3.tmpCounter; ownerVar = c3.ownerVar; usesLocal = c3.usesLocal;
+          hasYieldAcc = Bool.true; yieldAccVar = "__REF__" + accR;
+        >;
+        (_, `c4) = emitExpr(sg.body, cWithY, "");
+        `cRestored = @<FnCtx :
+          fnName = c4.fnName; localsMap = c4.localsMap; lines = c4.lines;
+          tmpCounter = c4.tmpCounter; ownerVar = c4.ownerVar; usesLocal = c4.usesLocal;
+          hasYieldAcc = ctx0.hasYieldAcc; yieldAccVar = ctx0.yieldAccVar;
+        >;
+        (`rd, `c5) = ctxTmp(cRestored, "srd");
+        `c6 = ctxEmit(c5, "WRes " + rd + " = w_read_ref(" + accR + "); if (!" + rd + ".ok) return " + rd + ";");
+        ("w_stream_from_list(" + rd + ".val)", c6)
+      } ~
+      { : $ = AstNode.forLoop `fl;
+        (`itV, `c1) = emitExpr(fl.streamExpr, ctx0, "");
+        (`bodyCl, `c2) = emitForBodyClosure(fl, c1);
+        (`fr, `c3) = ctxTmp(c2, "for");
+        `c4 = ctxEmit(c3, "WRes " + fr + " = w_for_each(" + itV + ", " + bodyCl + "); if (!" + fr + ".ok) return " + fr + ";");
+        (fr + ".val", c4)
+      } ~
+      { : $ = AstNode.equal `eqP;
+        emitEqual(eqP, u, ctx0)
+      } ~
+      { : $ = AstNode.call `cp;
+        emitCall(cp, u, ctx0, nameHint)
+      } ~
+      { :
+        eprint("wombat codegen error: unsupported AST node: " + astToString(u));
+        @⊥
+      }
+    )
+  };
+
+  emitExprRef := emitExpr;
+  emitPatBindRef := emitPatBind;
+  emitClosureRef := emitClosure;
+
+  # Unwrap top-level `AstNode.closure`
+  `rootBody = unwrapLevel(rootAst) | ({ : $ = AstNode.closure `cd; cd.body } ~ { : rootAst });
+  `topStmts = unwrapLevel(rootBody) | ({ : $ = AstNode.semi `ss; ss } ~ { : [rootBody] });
+
+  `userStmts = local List(Any) [];
+  for `st in topStmts do
+    ({ : isBootstrapStmt(st) = Bool.true; unit } ~
+     { : registerTypeDecl(st) = Bool.true; unit } ~
+     { : userStmts := listAppend(userStmts.get, st) })(unit)
+  od;
+
+  # Pre-declare all top-level bindings as C globals
+  for `st in userStmts.get do
+    (`hasB, `bn) = bindingNameOpt(st);
+    ({ : hasB = Bool.true; globalsRef.get.has(bn) = Bool.false;
+       `gv = "g_" + cIdent(bn);
+       globalsRef := globalsRef.get.put(bn, gv);
+       globalsOrderRef := listAppend(globalsOrderRef.get, gv)
+     } ~ { : unit })(unit)
+  od;
+
+  `mainCtxRef = local(FnCtx, newFnCtx("w_main"));
+  `lastValRef = local String "w_unit()";
+  for `st in userStmts.get do
+    (`lv, `cn) = emitExpr(st, mainCtxRef.get, "");
+    lastValRef := lv;
+    mainCtxRef := cn
+  od;
+  `mainFinal = ctxEmit(mainCtxRef.get, "return w_ok(" + lastValRef.get + ");");
+
+  `out = local List(String) [
+    "/* Generated by Self-Hosted Wombat4 C99 Codegen (compiler_w/codegen_c.wh) */",
+    "#include \"wombat_rt.h\"",
+    "#include <string.h>",
+    ""
+  ];
+  ({ : globalsOrderRef.get.length > 0;
+     out := listAppend(out.get, "/* Top-level globals */");
+     for `gv in globalsOrderRef.get do
+       out := listAppend(out.get, "static WVal " + gv + ";")
+     od;
+     out := listAppend(out.get, "")
+   } ~ { : unit })(unit);
+  ({ : fnDeclsRef.get.length > 0;
+     out := listAppend(out.get, "/* Lifted procedure prototypes */");
+     for `d in fnDeclsRef.get do out := listAppend(out.get, d) od;
+     out := listAppend(out.get, "")
+   } ~ { : unit })(unit);
+  ({ : fnDefsRef.get.length > 0;
+     out := listAppend(out.get, "/* Lifted procedure definitions */");
+     for `d in fnDefsRef.get do out := listAppend(out.get, d) od;
+     out := listAppend(out.get, "")
+   } ~ { : unit })(unit);
+
+  out := listAppend(out.get, "static WRes w_main(void) {");
+  for `ln in mainFinal.lines do out := listAppend(out.get, ln) od;
+  out := listAppend(out.get, "}");
+  out := listAppend(out.get, "");
+  out := listAppend(out.get, "int main(int argc, char **argv) {");
+  out := listAppend(out.get, "    w_rt_init(argc, argv);");
+  out := listAppend(out.get, "    WRes r = w_main();");
+  out := listAppend(out.get, "    if (!r.ok) {");
+  out := listAppend(out.get, "        fprintf(stderr, \"wombat error: %s\\n\", r.err ? r.err : \"failure\");");
+  out := listAppend(out.get, "        return 1;");
+  out := listAppend(out.get, "    }");
+  out := listAppend(out.get, "    if (r.val.tag != W_UNIT) {");
+  out := listAppend(out.get, "        w_fprint_val(stdout, r.val);");
+  out := listAppend(out.get, "        fputc('\\n', stdout);");
+  out := listAppend(out.get, "    }");
+  out := listAppend(out.get, "    return 0;");
+  out := listAppend(out.get, "}");
+  out := listAppend(out.get, "");
+  strJoin("\n", out.get)
+};
+
+`compileFileToC = { String`wlibDir * String`filePath ~>> String :
+  `ast = parseFile(wlibDir, filePath);
+  emitProgram(ast)
+};
+
+%^export all
