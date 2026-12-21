@@ -142,6 +142,35 @@ _TYPE_NAMES: Set[str] = {
 }
 
 
+def _unescape_wombat_str(inner: str) -> str:
+    """Unescape Wombat4 string literal contents while preserving UTF-8 characters."""
+    out: List[str] = []
+    i = 0
+    n = len(inner)
+    while i < n:
+        ch = inner[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = inner[i + 1]
+            if nxt == '"':
+                out.append('"')
+            elif nxt == "\\":
+                out.append("\\")
+            elif nxt == "n":
+                out.append("\n")
+            elif nxt == "r":
+                out.append("\r")
+            elif nxt == "t":
+                out.append("\t")
+            else:
+                out.append("\\")
+                out.append(nxt)
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def _c_escape_str(s: str) -> str:
     out: List[str] = ['"']
     for ch in s:
@@ -666,8 +695,8 @@ class CCodegen:
         if isinstance(node, A.AstLiteral):
             raw = node.const
             if raw.startswith('"') and raw.endswith('"'):
-                # Unescape Wombat string literal
-                val = bytes(raw[1:-1], "utf-8").decode("unicode_escape")
+                # Unescape Wombat string literal (preserving UTF-8!)
+                val = _unescape_wombat_str(raw[1:-1])
                 return f"w_str_new({_c_escape_str(val)}, {len(val.encode('utf-8'))})"
             if raw.startswith("."):
                 return f"w_atom({_c_escape_str(raw)})"

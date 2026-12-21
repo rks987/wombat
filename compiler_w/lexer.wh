@@ -1,0 +1,529 @@
+# compiler_w/lexer.wh -- Self-Hosted Wombat4 Lexer Written in Wombat4
+#
+# Mirrors `src/lexer.py`:
+#   - `%/include` recursive file inclusion (deduplicated via `FinSet`)
+#   - `%^import` dotted package resolution (`wombat.std.*`, `wombat.spec.*`, local)
+#   - `%/token` directive handling & `#` / `#%` comment skipping
+#   - Dynamic extraction of operator subtokens from `%^operator` and `` `{...} `` / ``` ``{...} ```
+#   - Full Wombat4 token classes: NewOperator, ValueOperator, Pragma, MCTcmd,
+#     Identifier (`$id`, `id`), NewIdentifier (`` `id ``), NewFreeIdentifier (``` ``id ```),
+#     Literal (strings with escapes, numbers, `.atom`), OperatorOnly (longest match),
+#     and optional `↑` / `^^` / superscript size suffixes.
+
+%^package wombat.compiler.lexer
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.std.io
+
+`Token = < :
+  `text : String;
+  `tType : String;
+  `line : Nat;
+  `col : Nat;
+  `indent : Int;
+  `whiteB4 : Bool;
+  `levelAnnot : String;
+>;
+
+`mkTok = { String`text * String`tType * Nat`line * Nat`col * Int`indent * Bool`whiteB4 * String`lvl =>> Token :
+  @<Token : text = text; tType = tType; line = line; col = col; indent = indent; whiteB4 = whiteB4; levelAnnot = lvl;>
+};
+
+# --- Character classification helpers (ASCII + UTF-8 Greek/Unicode support) ---
+
+`isSpaceByte = { Nat`c =>> Bool :
+  ({ : c = 32; Bool.true } ~
+   { : c = 9; Bool.true } ~
+   { : c = 13; Bool.true } ~
+   { : c = 10; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`isDigitByte = { Nat`c =>> Bool :
+  ({ : 48 <= c <= 57; Bool.true } ~ { : Bool.false })(unit)
+};
+
+`isAsciiAlpha = { Nat`c =>> Bool :
+  ({ : 65 <= c <= 90; Bool.true } ~
+   { : 97 <= c <= 122; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`isIdentContAscii = { Nat`c =>> Bool :
+  ({ : isAsciiAlpha(c) = Bool.true; Bool.true } ~
+   { : isDigitByte(c) = Bool.true; Bool.true } ~
+   { : c = 95; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+# UTF-8 Greek letters: U+0370..U+03FF are 2-byte UTF-8 with lead byte 205 (0xCD) or 206 (0xCE) or 207 (0xCF)
+`isGreekLead = { Nat`c =>> Bool :
+  ({ : 205 <= c <= 207; Bool.true } ~ { : Bool.false })(unit)
+};
+
+`isSubopIdentWord = { String`s =>> Bool :
+  ({ : s.length = 0; Bool.false } ~
+   { :
+     `c0 = charCode(s.charAt(0));
+     ({ : isAsciiAlpha(c0) = Bool.true; Bool.true } ~
+      { : isGreekLead(c0) = Bool.true; Bool.true } ~
+      { : Bool.false })(unit)
+   })(unit)
+};
+
+# Insert `sym` into `syms` (sorted longest-first, deduplicated)
+`insertOpSym = { List(String)`syms * String`sym ~>> List(String) :
+  ({ : sym.length = 0; syms } ~
+   { : listContains(syms, sym) = Bool.true; syms } ~
+   { :
+     `out = local List(String) [];
+     `inserted = local(Bool, Bool.false);
+     for `s in syms do
+       ({ : inserted.get = Bool.false; s.length < sym.length;
+          out := listAppend(out.get, sym);
+          inserted := Bool.true;
+          out := listAppend(out.get, s)
+        } ~
+        { : out := listAppend(out.get, s) })(unit)
+     od;
+     ({ : inserted.get = Bool.false; out := listAppend(out.get, sym) } ~ { : unit })(unit);
+     out.get
+   })(unit)
+};
+
+# Extract all quoted `"..."` suboperator symbols from an operator spec string
+`extractQuotedSubops = { String`spec * List(String)`syms ~>> List(String) :
+  `acc = local List(String) syms;
+  `pos = local Nat 0;
+  `n = spec.length;
+  `loop = { :
+    ({ : pos.get >= n; unit } ~
+     { :
+       `ch = spec.charAt(pos.get);
+       ({ : ch = "\"";
+          `start = pos.get + 1;
+          `endP = local Nat start;
+          `findEnd = { :
+            ({ : endP.get >= n; unit } ~
+             { : spec.charAt(endP.get) = "\\"; endP +:= 2; findEnd() } ~
+             { : spec.charAt(endP.get) = "\""; unit } ~
+             { : endP +:= 1; findEnd() })(unit)
+          };
+          findEnd();
+          `tok = strSlice(spec, start, endP.get);
+          ({ : tok.length > 0;
+             ({ : tok = " "; unit } ~
+              { : startsWith(tok, "!") = Bool.true; unit } ~
+              { : isSubopIdentWord(tok) = Bool.true; unit } ~
+              { : acc := insertOpSym(acc.get, tok) })(unit)
+           } ~ { : unit })(unit);
+          pos := endP.get + 1;
+          loop()
+        } ~
+        { : pos +:= 1; loop() })(unit)
+     })(unit)
+  };
+  loop();
+  acc
+};
+
+# Scan identifier body starting at `pos` (ASCII + UTF-8 Greek + trailing `%`/`?`/`'`)
+`scanIdentEnd = { String`line * Nat`start ~>> Nat :
+  `n = line.length;
+  `p = local Nat start;
+  `bodyLoop = { :
+    ({ : p.get >= n; unit } ~
+     { :
+       `c = charCode(line.charAt(p.get));
+       ({ : isIdentContAscii(c) = Bool.true; p +:= 1; bodyLoop() } ~
+        { : isGreekLead(c) = Bool.true; p.get + 1 < n; p +:= 2; bodyLoop() } ~
+        { : unit })(unit)
+     })(unit)
+  };
+  bodyLoop();
+  # Optional single `%` or `?`
+  ({ : p.get < n;
+     `ch = line.charAt(p.get);
+     ({ : ch = "%"; p +:= 1 } ~ { : ch = "?"; p +:= 1 } ~ { : unit })(unit)
+   } ~ { : unit })(unit);
+  # Optional trailing primes `'`
+  `primeLoop = { :
+    ({ : p.get < n; line.charAt(p.get) = "'"; p +:= 1; primeLoop() } ~ { : unit })(unit)
+  };
+  primeLoop();
+  p
+};
+
+# Scan whitespace starting at `pos`, returning end offset
+`scanSpacesEnd = { String`line * Nat`start ~>> Nat :
+  `n = line.length;
+  `p = local Nat start;
+  `loop = { :
+    ({ : p.get < n; isSpaceByte(charCode(line.charAt(p.get))) = Bool.true; p +:= 1; loop() } ~
+     { : unit })(unit)
+  };
+  loop();
+  p
+};
+
+# Scan string literal starting at opening `"` at `pos`, returning end offset (after closing `"`)
+`scanStringEnd = { String`line * Nat`start ~>> Nat :
+  `n = line.length;
+  `p = local Nat (start + 1);
+  `loop = { :
+    ({ : p.get >= n; unit } ~
+     { : line.charAt(p.get) = "\\"; p +:= 2; loop() } ~
+     { : line.charAt(p.get) = "\""; p +:= 1 } ~
+     { : p +:= 1; loop() })(unit)
+  };
+  loop();
+  p
+};
+
+# Scan number literal (`[0-9]+(\.[0-9]+)?`) starting at `start`
+`scanNumberEnd = { String`line * Nat`start ~>> Nat :
+  `n = line.length;
+  `p = local Nat start;
+  `digits = { :
+    ({ : p.get < n; isDigitByte(charCode(line.charAt(p.get))) = Bool.true; p +:= 1; digits() } ~
+     { : unit })(unit)
+  };
+  digits();
+  ({ : p.get + 1 < n; line.charAt(p.get) = ".";
+     isDigitByte(charCode(line.charAt(p.get + 1))) = Bool.true;
+     p +:= 1; digits()
+   } ~ { : unit })(unit);
+  p
+};
+
+# Scan optional universe-level suffix (`↑...` or `^^...` or superscript digits)
+`scanUnivSuffix = { String`line * Nat`start ~>> String :
+  `n = line.length;
+  `rest = strSlice(line, start, n);
+  `prefixLen = ({ : startsWith(rest, "↑") = Bool.true; "↑".length } ~
+                { : startsWith(rest, "^^") = Bool.true; 2 } ~
+                { : 0 })(unit);
+  ({ : prefixLen = 0; "" } ~
+   { :
+     `p = local Nat (start + prefixLen);
+     ({ : p.get < n; line.charAt(p.get) = "(";
+        `cLoop = { :
+          ({ : p.get < n; line.charAt(p.get) = ")"; p +:= 1 } ~
+           { : p.get < n; p +:= 1; cLoop() } ~
+           { : unit })(unit)
+        };
+        p +:= 1; cLoop();
+        strSlice(line, start, p.get)
+      } ~
+      { :
+        ({ : p.get < n; line.charAt(p.get) = "+"; p +:= 1 } ~ { : unit })(unit);
+        ({ : p.get < n; line.charAt(p.get) = "`"; p +:= 1 } ~ { : unit })(unit);
+        ({ : p.get < n; line.charAt(p.get) = "`"; p +:= 1 } ~ { : unit })(unit);
+        `endP = scanIdentEnd(line, p.get);
+        strSlice(line, start, endP)
+      })(unit)
+   })(unit)
+};
+
+# Try longest-match OperatorOnly symbol at `pos` (including optional leading `` ` `` and trailing `'`)
+`matchOpSymbol = { String`line * Nat`pos * List(String)`opSyms ~>> String :
+  `n = line.length;
+  `bt = local Nat pos;
+  `btLoop = { :
+    ({ : bt.get < n; line.charAt(bt.get) = "`"; bt +:= 1; btLoop() } ~ { : unit })(unit)
+  };
+  btLoop();
+  `rest = strSlice(line, bt.get, n);
+  `hit = local String "";
+  for `sym in opSyms do
+    ({ : hit.get.length = 0; startsWith(rest, sym) = Bool.true;
+       `after = local Nat (bt.get + sym.length);
+       `pLoop = { :
+         ({ : after.get < n; line.charAt(after.get) = "'"; after +:= 1; pLoop() } ~ { : unit })(unit)
+       };
+       pLoop();
+       hit := strSlice(line, pos, after.get)
+     } ~ { : unit })(unit)
+  od;
+  hit
+};
+
+# Resolve `%^import dotted.pkg` against `wlibDir` or current file directory
+`resolveImportPkg = { String`pkg * String`wlibDir * String`fromFile ~>> String :
+  `parts = strSplit(pkg, ".");
+  `baseDir = pathDirname(fromFile);
+  `cand1 = ({ : parts.length >= 2; parts.at(0) = "wombat";
+              `sub = strJoin("/", listSlice(parts, 1, parts.length));
+              pathJoin(wlibDir, sub + ".wh")
+            } ~ { : "" })(unit);
+  `cand2 = ({ : pkg = "wombat.core"; pathJoin(wlibDir, "wombat.wh") } ~ { : "" })(unit);
+  `cand3 = pathJoin(baseDir, strJoin("/", parts) + ".wh");
+  ({ : cand1.length > 0; fileExists(cand1) = Bool.true; pathAbs(cand1) } ~
+   { : cand2.length > 0; fileExists(cand2) = Bool.true; pathAbs(cand2) } ~
+   { : fileExists(cand3) = Bool.true; pathAbs(cand3) } ~
+   { : "" })(unit)
+};
+
+# Core recursive file lexer (returns List(Token) matching `src/lexer.py`!)
+`lexFileWithState = { String`wlibDir * String`filePath * Bool`isTop * Assignable(FinSet(String))`seenRef * Assignable(List(String))`opsRef * Assignable(List(Token))`outRef ~>> Unit :
+  `absPath = pathAbs(filePath);
+  seenRef := seenRef.get.add(absPath);
+  `src = readFile(absPath);
+  `lines = strSplit(src, "\n");
+
+  ({ : isTop = Bool.true;
+     outRef := listAppend(outRef.get, mkTok("!!SOF", "OperatorOnly", 0, 0, 0, Bool.false, ""))
+   } ~ { : unit })(unit);
+
+  `lineNum = local Nat 0;
+  for `line in lines do
+    lineNum +:= 1;
+    `n = line.length;
+    `indent0 = scanSpacesEnd(line, 0);
+    `rest0 = strSlice(line, indent0, n);
+
+    # Skip empty lines and `#%` literate comments
+    ({ : indent0 >= n; unit } ~
+     { : startsWith(rest0, "#%") = Bool.true; unit } ~
+     { : startsWith(rest0, "#") = Bool.true; unit } ~
+
+     # `%^import <pkg>`
+     { : startsWith(rest0, "%^import ") = Bool.true;
+       `rawPkg = strTrim(strSlice(rest0, 9, rest0.length));
+       `pkg = strSplit(rawPkg, " ").at(0);
+       `resolved = resolveImportPkg(pkg, wlibDir, absPath);
+       ({ : resolved.length > 0; seenRef.get.has(resolved) = Bool.false;
+          lexFileWithState(wlibDir, resolved, Bool.false, seenRef, opsRef, outRef);
+          outRef := listAppend(outRef.get, mkTok(";", "OperatorOnly", 0, 0, 0, Bool.true, ""))
+        } ~ { : unit })(unit)
+     } ~
+
+     # `%/include <path>` and `%/token ...`
+     { : startsWith(rest0, "%/include ") = Bool.true;
+       `incRel = strTrim(strSlice(rest0, 10, rest0.length));
+       `incPath = ({ : startsWith(incRel, "/") = Bool.true; incRel } ~
+                   { : pathJoin(pathDirname(absPath), incRel) })(unit);
+       `incAbs = pathAbs(incPath);
+       ({ : seenRef.get.has(incAbs) = Bool.false;
+          lexFileWithState(wlibDir, incAbs, Bool.false, seenRef, opsRef, outRef)
+        } ~ { : unit })(unit)
+     } ~
+     { : startsWith(rest0, "%/token ") = Bool.true; unit } ~
+
+     # Regular source line: scan all tokens left-to-right!
+     { :
+       `pos = local Nat indent0;
+       `curIndent = local Int indent0;
+       `whiteB4 = local(Bool, Bool.true);
+
+       `scanLine = { :
+         ({ : pos.get >= n; unit } ~
+          { :
+            `p = pos.get;
+            `rest = strSlice(line, p, n);
+            `ch = line.charAt(p);
+            `c0 = charCode(ch);
+
+            # Comment `# ...` ends line
+            ({ : ch = "#"; pos := n } ~
+
+             # MCTcmd `%^...` (also register operator symbols from `%^operator`!)
+             { : startsWith(rest, "%^") = Bool.true;
+               `cmdText = strTrim(strSlice(rest, 2, rest.length));
+               ({ : startsWith(cmdText, "operator ") = Bool.true;
+                  opsRef := extractQuotedSubops(cmdText, opsRef.get)
+                } ~ { : unit })(unit);
+               outRef := listAppend(outRef.get, mkTok(cmdText, "MCTcmd", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               pos := n
+             } ~
+
+             # Pragma `{% ... %}`
+             { : startsWith(rest, "{%") = Bool.true;
+               `endIdx = indexOf(line, "%}", p + 2);
+               `tokEnd = ({ : endIdx >= 0; endIdx + 2 } ~ { : n })(unit);
+               `inner = ({ : endIdx >= 0; strSlice(line, p + 2, endIdx) } ~ { : strSlice(line, p + 2, n) })(unit);
+               outRef := listAppend(outRef.get, mkTok(inner, "Pragma", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               `spEnd = scanSpacesEnd(line, tokEnd);
+               whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # ValueOperator ``` ``{...} ```
+             { : startsWith(rest, "``{") = Bool.true;
+               `endIdx = indexOf(line, "}", p + 3);
+               `tokEnd = ({ : endIdx >= 0; endIdx + 1 } ~ { : n })(unit);
+               `inner = ({ : endIdx >= 0; strSlice(line, p + 3, endIdx) } ~ { : strSlice(line, p + 3, n) })(unit);
+               opsRef := extractQuotedSubops(inner, opsRef.get);
+               outRef := listAppend(outRef.get, mkTok(inner, "ValueOperator", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               `spEnd = scanSpacesEnd(line, tokEnd);
+               whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # NewOperator `` `{...} ``
+             { : startsWith(rest, "`{") = Bool.true;
+               `endIdx = indexOf(line, "}", p + 2);
+               `tokEnd = ({ : endIdx >= 0; endIdx + 1 } ~ { : n })(unit);
+               `inner = ({ : endIdx >= 0; strSlice(line, p + 2, endIdx) } ~ { : strSlice(line, p + 2, n) })(unit);
+               opsRef := extractQuotedSubops(inner, opsRef.get);
+               outRef := listAppend(outRef.get, mkTok(inner, "NewOperator", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               `spEnd = scanSpacesEnd(line, tokEnd);
+               whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # String literal `"..."`
+             { : ch = "\"";
+               `tokEnd = scanStringEnd(line, p);
+               `lit = strSlice(line, p, tokEnd);
+               outRef := listAppend(outRef.get, mkTok(lit, "Literal", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               `spEnd = scanSpacesEnd(line, tokEnd);
+               whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # Number literal `0-9`
+             { : isDigitByte(c0) = Bool.true;
+               `tokEnd = scanNumberEnd(line, p);
+               `lit = strSlice(line, p, tokEnd);
+               outRef := listAppend(outRef.get, mkTok(lit, "Literal", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               `spEnd = scanSpacesEnd(line, tokEnd);
+               whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # Atom literal `.ident` or `.$ident`
+             { : ch = "."; p + 1 < n;
+               `c1 = charCode(line.charAt(p + 1));
+               `okAtom = ({ : isAsciiAlpha(c1) = Bool.true; Bool.true } ~
+                          { : isGreekLead(c1) = Bool.true; Bool.true } ~
+                          { : line.charAt(p + 1) = "$"; Bool.true } ~
+                          { : Bool.false })(unit);
+               okAtom = Bool.true;
+               `startId = ({ : line.charAt(p + 1) = "$"; p + 2 } ~ { : p + 1 })(unit);
+               `tokEnd = scanIdentEnd(line, startId);
+               `lit = strSlice(line, p, tokEnd);
+               outRef := listAppend(outRef.get, mkTok(lit, "Literal", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               `spEnd = scanSpacesEnd(line, tokEnd);
+               whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # `$ident` Identifier (priority 200)
+             { : ch = "$"; p + 1 < n;
+               `c1 = charCode(line.charAt(p + 1));
+               `okD = ({ : isAsciiAlpha(c1) = Bool.true; Bool.true } ~ { : c1 = 95; Bool.true } ~ { : Bool.false })(unit);
+               okD = Bool.true;
+               `tokEnd = scanIdentEnd(line, p + 1);
+               `txt = strSlice(line, p, tokEnd);
+               `lvl = scanUnivSuffix(line, tokEnd);
+               `end2 = tokEnd + lvl.length;
+               outRef := listAppend(outRef.get, mkTok(txt, "Identifier", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               `spEnd = scanSpacesEnd(line, end2);
+               whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # NewFreeIdentifier ``` ``ident ```
+             { : startsWith(rest, "``") = Bool.true; p + 2 < n;
+               `c2 = charCode(line.charAt(p + 2));
+               `okF = ({ : isAsciiAlpha(c2) = Bool.true; Bool.true } ~ { : isGreekLead(c2) = Bool.true; Bool.true } ~ { : Bool.false })(unit);
+               okF = Bool.true;
+               `tokEnd = scanIdentEnd(line, p + 2);
+               `txt = strSlice(line, p + 2, tokEnd);
+               `lvl = scanUnivSuffix(line, tokEnd);
+               `end2 = tokEnd + lvl.length;
+               outRef := listAppend(outRef.get, mkTok(txt, "NewFreeIdentifier", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               `spEnd = scanSpacesEnd(line, end2);
+               whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # NewIdentifier `` `ident ``
+             { : ch = "`"; p + 1 < n;
+               `c1 = charCode(line.charAt(p + 1));
+               `okN = ({ : isAsciiAlpha(c1) = Bool.true; Bool.true } ~ { : isGreekLead(c1) = Bool.true; Bool.true } ~ { : Bool.false })(unit);
+               okN = Bool.true;
+               `tokEnd = scanIdentEnd(line, p + 1);
+               `txt = strSlice(line, p + 1, tokEnd);
+               `lvl = scanUnivSuffix(line, tokEnd);
+               `end2 = tokEnd + lvl.length;
+               outRef := listAppend(outRef.get, mkTok(txt, "NewIdentifier", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               `spEnd = scanSpacesEnd(line, end2);
+               whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # Plain Identifier (`alpha` or UTF-8 Greek)
+             { : `okI = ({ : isAsciiAlpha(c0) = Bool.true; Bool.true } ~ { : isGreekLead(c0) = Bool.true; Bool.true } ~ { : Bool.false })(unit);
+               okI = Bool.true;
+               `tokEnd = scanIdentEnd(line, p);
+               `txt = strSlice(line, p, tokEnd);
+               `lvl = scanUnivSuffix(line, tokEnd);
+               `end2 = tokEnd + lvl.length;
+               outRef := listAppend(outRef.get, mkTok(txt, "Identifier", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               `spEnd = scanSpacesEnd(line, end2);
+               whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # OperatorOnly (longest-match registered symbol)
+             { : `opHit = matchOpSymbol(line, p, opsRef.get);
+               opHit.length > 0;
+               `tokEnd = p + opHit.length;
+               `lvl = scanUnivSuffix(line, tokEnd);
+               `end2 = tokEnd + lvl.length;
+               outRef := listAppend(outRef.get, mkTok(opHit, "OperatorOnly", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               `spEnd = scanSpacesEnd(line, end2);
+               whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
+               curIndent := 0 - 1;
+               pos := spEnd;
+               scanLine()
+             } ~
+
+             # Skip stray whitespace or fail on unknown token
+             { : isSpaceByte(c0) = Bool.true; pos +:= 1; scanLine() } ~
+             { : eprint("wombat lexer error at line " + toString(lineNum.get) + ": " + rest); @⊥ })(unit)
+          })(unit)
+       };
+       scanLine()
+     })(unit)
+  od;
+
+  ({ : isTop = Bool.true;
+     outRef := listAppend(outRef.get, mkTok("!!EOF", "OperatorOnly", lineNum.get + 1, 0, 0, Bool.true, ""))
+   } ~ { : unit })(unit);
+  unit
+};
+
+`lexFile = { String`wlibDir * String`filePath ~>> List(Token) :
+  `seen = local FinSet(String) emptyFinSet;
+  `ops = local List(String) [];
+  `out = local List(Token) [];
+  lexFileWithState(wlibDir, filePath, Bool.true, seen, ops, out);
+  out
+};
+
+%^export all

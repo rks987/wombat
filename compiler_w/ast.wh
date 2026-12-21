@@ -1,0 +1,74 @@
+# compiler_w/ast.wh -- Self-Hosted Wombat4 AST Representation & Pretty-Printer
+# Mirrors `src/wast.py` using Wombat4 `Structure`s and `DisjointUnion`.
+
+%^package wombat.compiler.ast
+
+%^import wombat.std.string
+%^import wombat.std.list
+
+`AstPair = < : `left : Any; `right : Any; >;
+`AstClosureData = < : `hasDomain : Bool; `domain : Any; `hasArrow : Bool; `arrow : String; `hasCodomain : Bool; `codomain : Any; `body : Any; >;
+`AstStructData = < : `hasParent : Bool; `parent : Any; `body : Any; >;
+`AstStreamData = < : `isAction : Bool; `hasElem : Bool; `elem : Any; `body : Any; >;
+`AstForData = < : `pattern : Any; `streamExpr : Any; `body : Any; >;
+`AstForeachData = < : `bindings : List(Any); `body : Any; >;
+
+`AstNode = DisjointUnion(
+  .ident -> String,
+  .newIdent -> String,
+  .freeIdent -> String,
+  .literal -> String,
+  .clParam -> Unit,
+  .clRslt -> Unit,
+  .underscore -> Unit,
+  .tuple -> List(Any),
+  .semi -> List(Any),
+  .equal -> AstPair,
+  .call -> AstPair,
+  .closure -> AstClosureData,
+  .structType -> AstStructData,
+  .streamGen -> AstStreamData,
+  .forLoop -> AstForData,
+  .foreach -> AstForeachData,
+  .successTarget -> Any
+);
+
+`astToString = { Any`n =>> String :
+  n | (
+    { : $ = AstNode.ident `s; s } ~
+    { : $ = AstNode.newIdent `s; "`" + s } ~
+    { : $ = AstNode.freeIdent `s; "``" + s } ~
+    { : $ = AstNode.literal `s; s } ~
+    { : $ = AstNode.clParam _; "$in" } ~
+    { : $ = AstNode.clRslt _; "$out" } ~
+    { : $ = AstNode.underscore _; "_" } ~
+    { : $ = AstNode.tuple `ms; "(" + strJoin(", ", listMap(astToString, ms)) + ")" } ~
+    { : $ = AstNode.semi `ss; "(; " + strJoin(" ; ", listMap(astToString, ss)) + ")" } ~
+    { : $ = AstNode.equal `p; "(" + astToString(p.left) + " = " + astToString(p.right) + ")" } ~
+    { : $ = AstNode.call `p; "CALL(" + astToString(p.left) + ", " + astToString(p.right) + ")" } ~
+    { : $ = AstNode.successTarget `e; "(| " + astToString(e) + ")" } ~
+    { : $ = AstNode.closure `c;
+      ({ : c.hasDomain = Bool.false; "{: " + astToString(c.body) + "}" } ~
+       { : c.hasArrow = Bool.false; "{" + astToString(c.domain) + " : " + astToString(c.body) + "}" } ~
+       { : "{" + astToString(c.domain) + " " + c.arrow + " " + astToString(c.codomain) + " : " + astToString(c.body) + "}" })(unit)
+    } ~
+    { : $ = AstNode.structType `s;
+      ({ : s.hasParent = Bool.false; "<: " + astToString(s.body) + ">" } ~
+       { : "<" + astToString(s.parent) + " : " + astToString(s.body) + ">" })(unit)
+    } ~
+    { : $ = AstNode.streamGen `sg;
+      `op = ({ : sg.isAction = Bool.true; "{~'" } ~ { : "{'" })(unit);
+      ({ : sg.hasElem = Bool.false; op + ": " + astToString(sg.body) + "}" } ~
+       { : op + astToString(sg.elem) + " : " + astToString(sg.body) + "}" })(unit)
+    } ~
+    { : $ = AstNode.forLoop `fl;
+      "for " + astToString(fl.pattern) + " in " + astToString(fl.streamExpr) + " do " + astToString(fl.body) + " od"
+    } ~
+    { : $ = AstNode.foreach `fe;
+      "foreach " + strJoin(", ", listMap(astToString, fe.bindings)) + " do " + astToString(fe.body) + " od"
+    } ~
+    { : "<ast>" }
+  )
+};
+
+%^export all

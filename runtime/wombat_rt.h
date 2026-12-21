@@ -103,12 +103,25 @@ struct WStr {
 struct WTuple {
     size_t len;
     WVal *items;
+    bool has_ref;
 };
 
-struct WList {
-    size_t len;
+typedef struct {
+    size_t used;
+    size_t cap;
     WVal *items;
+} WListBuf;
+
+struct WList {
+    size_t offset;
+    size_t len;
+    WListBuf *buf;
+    bool has_ref;
 };
+
+static inline WVal w_list_get_unchecked(const WList *l, size_t idx) {
+    return l->buf->items[l->offset + idx];
+}
 
 typedef struct {
     WVal key;
@@ -134,12 +147,14 @@ struct WStruct {
     const char *type_name;
     size_t len;
     WField *fields;
+    bool has_ref;
 };
 
 struct WVariant {
     const char *union_name;
     const char *tag;
     WVal payload;
+    bool has_ref;
 };
 
 struct WClosure {

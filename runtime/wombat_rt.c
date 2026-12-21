@@ -42,6 +42,8 @@ static char **g_argv = NULL;
 
 typedef struct {
     uint32_t parent;
+    uint32_t first_child;
+    uint32_t next_sibling;
     bool is_region;
     uint32_t *slots;
     size_t slot_len;
@@ -139,11 +141,30 @@ uint32_t w_new_owner(uint32_t parent_owner, bool is_region) {
     }
     uint32_t oid = (uint32_t)g_owner_len++;
     g_owners[oid].parent = parent_owner;
+    g_owners[oid].first_child = 0;
+    g_owners[oid].next_sibling = 0;
     g_owners[oid].is_region = is_region;
     g_owners[oid].slots = NULL;
     g_owners[oid].slot_len = 0;
     g_owners[oid].slot_cap = 0;
+    if (parent_owner != 0 && parent_owner < g_owner_len) {
+        g_owners[oid].next_sibling = g_owners[parent_owner].first_child;
+        g_owners[parent_owner].first_child = oid;
+    }
     return oid;
+}
+
+static inline bool w_val_has_ref(WVal v) {
+    switch (v.tag) {
+        case W_REF:
+        case W_REGION:
+            return true;
+        case W_TUPLE:   return v.as.tup->has_ref;
+        case W_LIST:    return v.as.list->has_ref;
+        case W_STRUCT:  return v.as.st->has_ref;
+        case W_VARIANT: return v.as.var->has_ref;
+        default:        return false;
+    }
 }
 
 bool w_owner_outlives(uint32_t outer_owner, uint32_t inner_owner) {
@@ -158,6 +179,7 @@ bool w_owner_outlives(uint32_t outer_owner, uint32_t inner_owner) {
 }
 
 static WRes w_check_escape_into(WVal val, uint32_t dst_owner) {
+    if (!w_val_has_ref(val)) return w_ok(w_unit());
     switch (val.tag) {
         case W_REF:
             if (val.as.ref.owner_id != 0 && !w_owner_outlives(val.as.ref.owner_id, dst_owner)) {
@@ -177,7 +199,7 @@ static WRes w_check_escape_into(WVal val, uint32_t dst_owner) {
             return w_ok(w_unit());
         case W_LIST:
             for (size_t i = 0; i < val.as.list->len; i++) {
-                WRes r = w_check_escape_into(val.as.list->items[i], dst_owner);
+                WRes r = w_check_escape_into(w_list_get_unchecked(val.as.list, i), dst_owner);
                 if (!r.ok) return r;
             }
             return w_ok(w_unit());
@@ -195,7 +217,7 @@ static WRes w_check_escape_into(WVal val, uint32_t dst_owner) {
 }
 
 WRes w_check_no_escape_from_owner(WVal val, uint32_t closed_owner) {
-    if (closed_owner == 0) return w_ok(w_unit());
+    if (closed_owner == 0 || !w_val_has_ref(val)) return w_ok(w_unit());
     switch (val.tag) {
         case W_REF:
             if (val.as.ref.owner_id != 0 && w_owner_outlives(closed_owner, val.as.ref.owner_id)) {
@@ -215,7 +237,7 @@ WRes w_check_no_escape_from_owner(WVal val, uint32_t closed_owner) {
             return w_ok(w_unit());
         case W_LIST:
             for (size_t i = 0; i < val.as.list->len; i++) {
-                WRes r = w_check_no_escape_from_owner(val.as.list->items[i], closed_owner);
+                WRes r = w_check_no_escape_from_owner(w_list_get_unchecked(val.as.list, i), closed_owner);
                 if (!r.ok) return r;
             }
             return w_ok(w_unit());
@@ -234,15 +256,16 @@ WRes w_check_no_escape_from_owner(WVal val, uint32_t closed_owner) {
 
 void w_close_owner(uint32_t owner_id) {
     if (owner_id == 0 || owner_id >= g_owner_len) return;
-    for (uint32_t oid = 1; oid < g_owner_len; oid++) {
-        if (w_owner_outlives(owner_id, oid)) {
-            WOwner *ow = &g_owners[oid];
-            for (size_t i = 0; i < ow->slot_len; i++) {
-                uint32_t sid = ow->slots[i];
-                w_undo_record(sid);
-                g_slots[sid].gen++;
-            }
-        }
+    WOwner *ow = &g_owners[owner_id];
+    for (size_t i = 0; i < ow->slot_len; i++) {
+        uint32_t sid = ow->slots[i];
+        w_undo_record(sid);
+        g_slots[sid].gen++;
+    }
+    uint32_t child = ow->first_child;
+    while (child != 0) {
+        w_close_owner(child);
+        child = g_owners[child].next_sibling;
     }
 }
 
@@ -417,6 +440,11 @@ WVal w_tuple_new(size_t n, const WVal *items) {
     t->len = n;
     t->items = (WVal *)w_xmalloc(n * sizeof(WVal));
     memcpy(t->items, items, n * sizeof(WVal));
+    bool hr = false;
+    for (size_t i = 0; i < n; i++) {
+        if (w_val_has_ref(items[i])) { hr = true; break; }
+    }
+    t->has_ref = hr;
     WVal v;
     v.tag = W_TUPLE;
     v.as.tup = t;
@@ -429,10 +457,22 @@ WVal w_pair(WVal a, WVal b) {
 }
 
 WVal w_list_new(size_t n, const WVal *items) {
+    WListBuf *b = (WListBuf *)w_xmalloc(sizeof(WListBuf));
+    b->used = n;
+    b->cap = n < 8 ? 8 : n;
+    b->items = (WVal *)w_xmalloc(b->cap * sizeof(WVal));
+    bool hr = false;
+    if (n > 0 && items) {
+        memcpy(b->items, items, n * sizeof(WVal));
+        for (size_t i = 0; i < n; i++) {
+            if (w_val_has_ref(items[i])) { hr = true; break; }
+        }
+    }
     WList *l = (WList *)w_xmalloc(sizeof(WList));
+    l->offset = 0;
     l->len = n;
-    l->items = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
-    if (n > 0) memcpy(l->items, items, n * sizeof(WVal));
+    l->buf = b;
+    l->has_ref = hr;
     WVal v;
     v.tag = W_LIST;
     v.as.list = l;
@@ -448,10 +488,13 @@ WVal w_struct_new(const char *type_name, size_t n, const char **names, const WVa
     st->type_name = type_name;
     st->len = n;
     st->fields = n ? (WField *)w_xmalloc(n * sizeof(WField)) : NULL;
+    bool hr = false;
     for (size_t i = 0; i < n; i++) {
         st->fields[i].name = names[i];
         st->fields[i].val = vals[i];
+        if (w_val_has_ref(vals[i])) hr = true;
     }
+    st->has_ref = hr;
     WVal v;
     v.tag = W_STRUCT;
     v.as.st = st;
@@ -463,6 +506,7 @@ WVal w_variant_new(const char *union_name, const char *tag, WVal payload) {
     vr->union_name = union_name;
     vr->tag = tag;
     vr->payload = payload;
+    vr->has_ref = w_val_has_ref(payload);
     WVal v;
     v.tag = W_VARIANT;
     v.as.var = vr;
@@ -527,7 +571,7 @@ bool w_eq(WVal a, WVal b) {
         case W_LIST:
             if (a.as.list->len != b.as.list->len) return false;
             for (size_t i = 0; i < a.as.list->len; i++) {
-                if (!w_eq(a.as.list->items[i], b.as.list->items[i])) return false;
+                if (!w_eq(w_list_get_unchecked(a.as.list, i), w_list_get_unchecked(b.as.list, i))) return false;
             }
             return true;
         case W_MAP:
@@ -784,7 +828,7 @@ WRes w_list_cons(WVal head, WVal tail) {
     size_t n = dt.val.as.list->len;
     WVal *items = (WVal *)w_xmalloc((n + 1) * sizeof(WVal));
     items[0] = dh.val;
-    if (n > 0) memcpy(items + 1, dt.val.as.list->items, n * sizeof(WVal));
+    if (n > 0) memcpy(items + 1, dt.val.as.list->buf->items + dt.val.as.list->offset, n * sizeof(WVal));
     WVal r = w_list_new(n + 1, items);
     free(items);
     return w_ok(r);
@@ -794,8 +838,17 @@ WRes w_list_uncons(WVal xs, WVal *out_head, WVal *out_tail) {
     WRes dx = w_deref(xs);
     if (!dx.ok) return dx;
     if (dx.val.tag != W_LIST || dx.val.as.list->len == 0) return w_fail("cannot destructure empty List");
-    *out_head = dx.val.as.list->items[0];
-    *out_tail = w_list_new(dx.val.as.list->len - 1, dx.val.as.list->items + 1);
+    WList *ol = dx.val.as.list;
+    *out_head = w_list_get_unchecked(ol, 0);
+    WList *tl = (WList *)w_xmalloc(sizeof(WList));
+    tl->offset = ol->offset + 1;
+    tl->len = ol->len - 1;
+    tl->buf = ol->buf;
+    tl->has_ref = ol->has_ref;
+    WVal tv;
+    tv.tag = W_LIST;
+    tv.as.list = tl;
+    *out_tail = tv;
     return w_ok(dx.val);
 }
 
@@ -931,7 +984,7 @@ static int w_list_stream_step(void *st, WVal *out_item, WStream **out_next, cons
     (void)out_err;
     WListStreamState *ls = (WListStreamState *)st;
     if (ls->idx >= ls->list_val.as.list->len) return 0;
-    *out_item = ls->list_val.as.list->items[ls->idx];
+    *out_item = w_list_get_unchecked(ls->list_val.as.list, ls->idx);
     WListStreamState *ns = (WListStreamState *)w_xmalloc(sizeof(WListStreamState));
     ns->list_val = ls->list_val;
     ns->idx = ls->idx + 1;
@@ -1080,7 +1133,7 @@ WRes w_for_each(WVal iterable, WVal body_closure) {
         size_t n = iterable.as.list->len;
         WVal *outs = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
         for (size_t i = 0; i < n; i++) {
-            WRes r = w_call(body_closure, iterable.as.list->items[i]);
+            WRes r = w_call(body_closure, w_list_get_unchecked(iterable.as.list, i));
             if (!r.ok) { free(outs); return r; }
             outs[i] = r.val;
         }
@@ -1237,14 +1290,15 @@ WRes w_str_join(WVal sep, WVal xs) {
     size_t dlen = dp.val.as.str->len;
     size_t total = 0;
     for (size_t i = 0; i < n; i++) {
-        if (dx.val.as.list->items[i].tag != W_STR) return w_fail("strJoin element is not String");
-        total += dx.val.as.list->items[i].as.str->len;
+        WVal el = w_list_get_unchecked(dx.val.as.list, i);
+        if (el.tag != W_STR) return w_fail("strJoin element is not String");
+        total += el.as.str->len;
         if (i + 1 < n) total += dlen;
     }
     char *buf = (char *)w_xmalloc(total + 1);
     size_t off = 0;
     for (size_t i = 0; i < n; i++) {
-        WStr *it = dx.val.as.list->items[i].as.str;
+        WStr *it = w_list_get_unchecked(dx.val.as.list, i).as.str;
         if (it->len > 0) { memcpy(buf + off, it->data, it->len); off += it->len; }
         if (i + 1 < n && dlen > 0) { memcpy(buf + off, dp.val.as.str->data, dlen); off += dlen; }
     }
@@ -1414,9 +1468,28 @@ WRes w_list_append(WVal xs, WVal item) {
     if (!dx.ok) return dx;
     if (!di.ok) return di;
     if (dx.val.tag != W_LIST) return w_fail("listAppend expects List");
-    size_t n = dx.val.as.list->len;
+    WList *ol = dx.val.as.list;
+    WListBuf *b = ol->buf;
+    /* Persistent O(1) amortized append when `ol` sits at the live frontier of `b`! */
+    if (b && ol->offset + ol->len == b->used) {
+        if (b->used >= b->cap) {
+            b->cap = b->cap ? b->cap * 2 : 16;
+            b->items = (WVal *)w_xrealloc(b->items, b->cap * sizeof(WVal));
+        }
+        b->items[b->used++] = di.val;
+        WList *nl = (WList *)w_xmalloc(sizeof(WList));
+        nl->offset = ol->offset;
+        nl->len = ol->len + 1;
+        nl->buf = b;
+        nl->has_ref = ol->has_ref || w_val_has_ref(di.val);
+        WVal res;
+        res.tag = W_LIST;
+        res.as.list = nl;
+        return w_ok(res);
+    }
+    size_t n = ol->len;
     WVal *buf = (WVal *)w_xmalloc((n + 1) * sizeof(WVal));
-    if (n > 0) memcpy(buf, dx.val.as.list->items, n * sizeof(WVal));
+    if (n > 0) memcpy(buf, b->items + ol->offset, n * sizeof(WVal));
     buf[n] = di.val;
     WVal r = w_list_new(n + 1, buf);
     free(buf);
@@ -1430,8 +1503,8 @@ WRes w_list_concat(WVal a, WVal b) {
     if (da.val.tag != W_LIST || db.val.tag != W_LIST) return w_fail("listConcat expects Lists");
     size_t na = da.val.as.list->len, nb = db.val.as.list->len;
     WVal *buf = (na + nb) ? (WVal *)w_xmalloc((na + nb) * sizeof(WVal)) : NULL;
-    if (na > 0) memcpy(buf, da.val.as.list->items, na * sizeof(WVal));
-    if (nb > 0) memcpy(buf + na, db.val.as.list->items, nb * sizeof(WVal));
+    if (na > 0) memcpy(buf, da.val.as.list->buf->items + da.val.as.list->offset, na * sizeof(WVal));
+    if (nb > 0) memcpy(buf + na, db.val.as.list->buf->items + db.val.as.list->offset, nb * sizeof(WVal));
     WVal r = w_list_new(na + nb, buf);
     free(buf);
     return w_ok(r);
@@ -1443,7 +1516,7 @@ WRes w_list_reverse(WVal xs) {
     if (dx.val.tag != W_LIST) return w_fail("listReverse expects List");
     size_t n = dx.val.as.list->len;
     WVal *buf = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
-    for (size_t i = 0; i < n; i++) buf[i] = dx.val.as.list->items[n - 1 - i];
+    for (size_t i = 0; i < n; i++) buf[i] = w_list_get_unchecked(dx.val.as.list, n - 1 - i);
     WVal r = w_list_new(n, buf);
     free(buf);
     return w_ok(r);
@@ -1461,7 +1534,15 @@ WRes w_list_slice(WVal xs, WVal a, WVal b) {
     if (i < 0) i = 0;
     if (j > n) j = n;
     if (j <= i) return w_ok(w_list_empty());
-    return w_ok(w_list_new((size_t)(j - i), dx.val.as.list->items + i));
+    WList *sl = (WList *)w_xmalloc(sizeof(WList));
+    sl->offset = dx.val.as.list->offset + (size_t)i;
+    sl->len = (size_t)(j - i);
+    sl->buf = dx.val.as.list->buf;
+    sl->has_ref = dx.val.as.list->has_ref;
+    WVal rv;
+    rv.tag = W_LIST;
+    rv.as.list = sl;
+    return w_ok(rv);
 }
 
 WRes w_list_zip(WVal a, WVal b) {
@@ -1471,7 +1552,7 @@ WRes w_list_zip(WVal a, WVal b) {
     if (da.val.tag != W_LIST || db.val.tag != W_LIST) return w_fail("listZip expects Lists");
     size_t n = da.val.as.list->len < db.val.as.list->len ? da.val.as.list->len : db.val.as.list->len;
     WVal *buf = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
-    for (size_t i = 0; i < n; i++) buf[i] = w_pair(da.val.as.list->items[i], db.val.as.list->items[i]);
+    for (size_t i = 0; i < n; i++) buf[i] = w_pair(w_list_get_unchecked(da.val.as.list, i), w_list_get_unchecked(db.val.as.list, i));
     WVal r = w_list_new(n, buf);
     free(buf);
     return w_ok(r);
@@ -1483,7 +1564,7 @@ WRes w_list_contains(WVal xs, WVal item) {
     if (!di.ok) return di;
     if (dx.val.tag != W_LIST) return w_fail("listContains expects List");
     for (size_t i = 0; i < dx.val.as.list->len; i++) {
-        if (w_eq(dx.val.as.list->items[i], di.val)) return w_ok(w_bool(true));
+        if (w_eq(w_list_get_unchecked(dx.val.as.list, i), di.val)) return w_ok(w_bool(true));
     }
     return w_ok(w_bool(false));
 }
@@ -1495,7 +1576,7 @@ WRes w_list_at(WVal xs, WVal idx) {
     if (dx.val.tag != W_LIST || di.val.tag != W_INT) return w_fail("list.at type error");
     int64_t i = di.val.as.i;
     if (i < 0 || (size_t)i >= dx.val.as.list->len) return w_fail("list.at index out of bounds");
-    return w_ok(dx.val.as.list->items[i]);
+    return w_ok(w_list_get_unchecked(dx.val.as.list, (size_t)i));
 }
 
 WRes w_list_length(WVal xs) {
@@ -1524,7 +1605,7 @@ WRes w_list_map(WVal fn, WVal xs) {
     size_t n = dx.val.as.list->len;
     WVal *buf = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
     for (size_t i = 0; i < n; i++) {
-        WRes r = w_call(fn, dx.val.as.list->items[i]);
+        WRes r = w_call(fn, w_list_get_unchecked(dx.val.as.list, i));
         if (!r.ok) { free(buf); return r; }
         buf[i] = r.val;
     }
@@ -1540,10 +1621,11 @@ WRes w_list_filter(WVal fn, WVal xs) {
     size_t n = dx.val.as.list->len, len = 0;
     WVal *buf = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
     for (size_t i = 0; i < n; i++) {
-        WRes r = w_call(fn, dx.val.as.list->items[i]);
+        WVal el = w_list_get_unchecked(dx.val.as.list, i);
+        WRes r = w_call(fn, el);
         if (!r.ok) { free(buf); return r; }
         if (r.val.tag != W_BOOL) { free(buf); return w_fail("listFilter predicate must return Bool"); }
-        if (r.val.as.b) buf[len++] = dx.val.as.list->items[i];
+        if (r.val.as.b) buf[len++] = el;
     }
     WVal r = w_list_new(len, buf);
     free(buf);
@@ -1555,9 +1637,9 @@ WRes w_list_sum(WVal xs) {
     if (!dx.ok) return dx;
     if (dx.val.tag != W_LIST) return w_fail("listSum expects List");
     if (dx.val.as.list->len == 0) return w_ok(w_int(0));
-    WVal acc = dx.val.as.list->items[0];
+    WVal acc = w_list_get_unchecked(dx.val.as.list, 0);
     for (size_t i = 1; i < dx.val.as.list->len; i++) {
-        WRes r = w_add(acc, dx.val.as.list->items[i]);
+        WRes r = w_add(acc, w_list_get_unchecked(dx.val.as.list, i));
         if (!r.ok) return r;
         acc = r.val;
     }
@@ -1569,8 +1651,9 @@ WRes w_list_all_true(WVal xs) {
     if (!dx.ok) return dx;
     if (dx.val.tag != W_LIST) return w_fail("listAllTrue expects List");
     for (size_t i = 0; i < dx.val.as.list->len; i++) {
-        if (dx.val.as.list->items[i].tag != W_BOOL) return w_fail("listAllTrue element not Bool");
-        if (!dx.val.as.list->items[i].as.b) return w_ok(w_bool(false));
+        WVal el = w_list_get_unchecked(dx.val.as.list, i);
+        if (el.tag != W_BOOL) return w_fail("listAllTrue element not Bool");
+        if (!el.as.b) return w_ok(w_bool(false));
     }
     return w_ok(w_bool(true));
 }
@@ -1726,7 +1809,7 @@ WRes w_map_from_list(WVal xs) {
     if (dx.val.tag != W_LIST) return w_fail("mapFromList expects List");
     WVal m = w_map_empty();
     for (size_t i = 0; i < dx.val.as.list->len; i++) {
-        WVal it = dx.val.as.list->items[i];
+        WVal it = w_list_get_unchecked(dx.val.as.list, i);
         if (it.tag != W_TUPLE || it.as.tup->len != 2) return w_fail("mapFromList element must be 2-tuple");
         WRes r = w_map_put(m, it.as.tup->items[0], it.as.tup->items[1]);
         if (!r.ok) return r;
@@ -1814,7 +1897,7 @@ WRes w_finset_from_list(WVal xs) {
     if (dx.val.tag != W_LIST) return w_fail("finSetFromList expects List");
     WVal s = w_finset_empty();
     for (size_t i = 0; i < dx.val.as.list->len; i++) {
-        s = w_finset_add(s, dx.val.as.list->items[i]).val;
+        s = w_finset_add(s, w_list_get_unchecked(dx.val.as.list, i)).val;
     }
     return w_ok(s);
 }
@@ -1990,8 +2073,9 @@ WRes w_io_run_cmd(WVal argv_list) {
     size_t n = dx.val.as.list->len;
     char **argv = (char **)w_xmalloc((n + 1) * sizeof(char *));
     for (size_t i = 0; i < n; i++) {
-        if (dx.val.as.list->items[i].tag != W_STR) { free(argv); return w_fail("runCmd arg not String"); }
-        argv[i] = dx.val.as.list->items[i].as.str->data;
+        WVal el = w_list_get_unchecked(dx.val.as.list, i);
+        if (el.tag != W_STR) { free(argv); return w_fail("runCmd arg not String"); }
+        argv[i] = el.as.str->data;
     }
     argv[n] = NULL;
     pid_t pid = fork();
@@ -2035,7 +2119,7 @@ void w_fprint_val(FILE *fp, WVal v) {
             fputc('[', fp);
             for (size_t i = 0; i < v.as.list->len; i++) {
                 if (i > 0) fputs(", ", fp);
-                w_fprint_val(fp, v.as.list->items[i]);
+                w_fprint_val(fp, w_list_get_unchecked(v.as.list, i));
             }
             fputc(']', fp);
             break;
