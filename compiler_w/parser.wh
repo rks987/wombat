@@ -1,0 +1,860 @@
+# compiler_w/parser.wh -- Self-Hosted Dynamic Mixfix Operator-Precedence Parser
+# Mirrors `src/compiler.py`:
+#   - Dynamic `%^operator`, `%^overrideOperator`, `` `{...} ``, ``` ``{...} ``` registration
+#   - Implicit juxtaposition (`" "`) and `!!defaultOperand` synthesis
+#   - Multi-part mixfix suboperators with `mandatory` / `optional` / `repeating0` / `repeating1`
+#   - Choice suboperators (`["<"|"<="|...]`), `prepend`, `associative`, keyword constraints
+#   - Exact AST construction matching Python `str(compiler.parse_file(...))`
+
+%^package wombat.compiler.parser
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.std.io
+%^import wombat.compiler.ast
+%^import wombat.compiler.lexer
+%^import wombat.compiler.operator
+
+`OpCtx = < :
+  `hasUp : Bool;
+  `upOpCtx : Any;
+  `indx : Nat;
+  `altOpInfos : List(OpInfo);
+>;
+
+`SlotVal = DisjointUnion(
+  .none -> Unit,
+  .node -> Any,
+  .choiceList -> List(Any)
+);
+
+# --- Small helpers ---
+
+`unwrapLevel = { Any`node =>> Any :
+  node | (
+    { : $ = AstNode.withLevel `wl; unwrapLevel(wl.inner) } ~
+    { : node }
+  )
+};
+
+`astMatchesKeyword = { Any`node * String`kw =>> Bool :
+  `n = unwrapLevel(node);
+  ({ : kw = "identifier";
+     n | (
+       { : $ = AstNode.ident _; Bool.true } ~
+       { : Bool.false }
+     )
+   } ~
+   { :
+     n | (
+       { : $ = AstNode.call `p;
+         unwrapLevel(p.left) | (
+           { : $ = AstNode.ident `nm; ({ : nm = kw; Bool.true } ~ { : Bool.false })(unit) } ~
+           { : Bool.false }
+         )
+       } ~
+       { : Bool.false }
+     )
+   })(unit)
+};
+
+`makeNoneSlots = { Nat`n ~>> List(SlotVal) :
+  `out = local List(SlotVal) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { : out := listAppend(out.get, SlotVal.none(unit)); i +:= 1; loop() })(unit)
+  };
+  loop();
+  out.get
+};
+
+`setSlotAt = { List(SlotVal)`xs * Nat`idx * SlotVal`v ~>> List(SlotVal) :
+  `out = local List(SlotVal) [];
+  `n = xs.length;
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       ({ : i.get = idx; out := listAppend(out.get, v) } ~
+        { : out := listAppend(out.get, xs.at(i.get)) })(unit);
+       i +:= 1;
+       loop()
+     })(unit)
+  };
+  loop();
+  out.get
+};
+
+`unpackTupleOrSingle = { Any`node =>> List(Any) :
+  unwrapLevel(node) | (
+    { : $ = AstNode.tuple `ms; ms } ~
+    { : [node] }
+  )
+};
+
+# Apply OpInfo's AST constructor to filtered non-empty parameter slots
+`opFunL = { OpInfo`oi * List(SlotVal)`pAstL ~>> Any :
+  `filtered = local List(Any) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= oi.paramLen; unit } ~
+     { :
+       pAstL.at(i.get) | (
+         { : $ = SlotVal.node `nd; filtered := listAppend(filtered.get, nd) } ~
+         { : unit }
+       );
+       i +:= 1;
+       loop()
+     })(unit)
+  };
+  loop();
+  `fs = filtered.get;
+  `fn = fs.length;
+  ({ : oi.astFunKind = "none";
+     ({ : fn > 0; fs.at(0) } ~ { : AstNode.tuple([]) })(unit)
+   } ~
+   { : oi.astFunKind = "builtin";
+     `nm = oi.astFunName;
+     ({ : nm = "ProcedureCall";
+        AstNode.call(@<AstPair : left = fs.at(0); right = fs.at(1);>)
+      } ~
+      { : nm = "ZeroTuple"; AstNode.tuple([]) } ~
+      { : nm = "UnderscoreId"; AstNode.underscore(unit) } ~
+      { : nm = "ClosureArg"; AstNode.clParam(unit) } ~
+      { : nm = "ClosureResult"; AstNode.clRslt(unit) } ~
+      { : nm = "Closure";
+        ({ : fn = 4;
+           AstNode.closure(@<AstClosureData :
+             hasDomain = Bool.true; domain = fs.at(0);
+             hasArrow = Bool.true; arrow = astArrowToString(fs.at(1));
+             hasCodomain = Bool.true; codomain = fs.at(2);
+             body = fs.at(3);
+           >)
+         } ~
+         { : fn = 2;
+           AstNode.closure(@<AstClosureData :
+             hasDomain = Bool.true; domain = fs.at(0);
+             hasArrow = Bool.false; arrow = "";
+             hasCodomain = Bool.false; codomain = unit;
+             body = fs.at(1);
+           >)
+         } ~
+         { :
+           AstNode.closure(@<AstClosureData :
+             hasDomain = Bool.false; domain = unit;
+             hasArrow = Bool.false; arrow = "";
+             hasCodomain = Bool.false; codomain = unit;
+             body = fs.at(0);
+           >)
+         })(unit)
+      } ~
+      { : nm = "StreamGen";
+        ({ : fn = 2;
+           AstNode.streamGen(@<AstStreamData : isAction = Bool.false; hasElem = Bool.true; elem = fs.at(0); body = fs.at(1);>)
+         } ~
+         { :
+           AstNode.streamGen(@<AstStreamData : isAction = Bool.false; hasElem = Bool.false; elem = unit; body = fs.at(0);>)
+         })(unit)
+      } ~
+      { : nm = "ActionStreamGen";
+        ({ : fn = 2;
+           AstNode.streamGen(@<AstStreamData : isAction = Bool.true; hasElem = Bool.true; elem = fs.at(0); body = fs.at(1);>)
+         } ~
+         { :
+           AstNode.streamGen(@<AstStreamData : isAction = Bool.true; hasElem = Bool.false; elem = unit; body = fs.at(0);>)
+         })(unit)
+      } ~
+      { : nm = "StructureType";
+        ({ : fn = 2;
+           AstNode.structType(@<AstStructData : hasParent = Bool.true; parent = fs.at(0); body = fs.at(1);>)
+         } ~
+         { :
+           AstNode.structType(@<AstStructData : hasParent = Bool.false; parent = unit; body = fs.at(0);>)
+         })(unit)
+      } ~
+      { : nm = "Equal";
+        AstNode.equal(@<AstPair : left = fs.at(0); right = fs.at(1);>)
+      } ~
+      { : nm = "Semicolon";
+        ({ : fn = 1;
+           unwrapLevel(fs.at(0)) | (
+             { : $ = AstNode.tuple `ms; mkSemicolon(ms) } ~
+             { : mkSemicolon(fs) }
+           )
+         } ~
+         { : mkSemicolon(fs) })(unit)
+      } ~
+      { : nm = "SuccessTarget"; AstNode.successTarget(fs.at(0)) } ~
+      { : nm = "IdListType";
+        AstNode.idListType(@<AstIdListData : ids = unpackTupleOrSingle(fs.at(0)); typeExpr = fs.at(1);>)
+      } ~
+      { : nm = "Foreach";
+        AstNode.foreach(@<AstForeachData : bindings = unpackTupleOrSingle(fs.at(0)); body = fs.at(1);>)
+      } ~
+      { : nm = "ForLoop";
+        AstNode.forLoop(@<AstForData : pattern = fs.at(0); streamExpr = fs.at(1); body = fs.at(2);>)
+      } ~
+      { : AstNode.tuple([]) })(unit)
+   } ~
+   { :
+     `funNode = AstNode.ident(oi.astFunName);
+     ({ : fn = 0; funNode } ~
+      { : fn = 1; AstNode.call(@<AstPair : left = funNode; right = fs.at(0);>) } ~
+      { : AstNode.call(@<AstPair : left = funNode; right = AstNode.tuple(fs);>) })(unit)
+   })(unit)
+};
+
+# Parse `%^operator <name> <spec>` or `%^overrideOperator "..." "..."`
+`execMctCmd = { OpTable`tbl * String`rawCmd ~>> OpTable :
+  `cmd = strTrim(rawCmd);
+  ({ : startsWith(cmd, "operator ") = Bool.true;
+     `rest = strTrim(strSlice(cmd, 9, cmd.length));
+     `rn = rest.length;
+     ({ : rn = 0; tbl } ~
+      { : startsWith(rest, "\"") = Bool.true;
+        (`astName, `np) = scanQuotedSpec(rest, 0);
+        `spec = strTrim(strSlice(rest, np, rn));
+        doOperatorCmd(tbl, astName, spec)
+      } ~
+      { :
+        `p = local Nat 0;
+        `wLoop = { :
+          ({ : p.get < rn; isSpaceByte(charCode(rest.charAt(p.get))) = Bool.false; p +:= 1; wLoop() } ~
+           { : unit })(unit)
+        };
+        wLoop();
+        `astName = strSlice(rest, 0, p.get);
+        `spec = strTrim(strSlice(rest, p.get, rn));
+        doOperatorCmd(tbl, astName, spec)
+      })(unit)
+   } ~
+   { : startsWith(cmd, "overrideOperator ") = Bool.true;
+     `rest = strSlice(cmd, 17, cmd.length);
+     `rn = rest.length;
+     `toksToClear = local List(String) [];
+     `p = local Nat 0;
+     `qLoop = { :
+       ({ : p.get >= rn; unit } ~
+        { : rest.charAt(p.get) = "\"";
+          (`qt, `np) = scanQuotedSpec(rest, p.get);
+          toksToClear := listAppend(toksToClear.get, qt);
+          p := np;
+          qLoop()
+        } ~
+        { : p +:= 1; qLoop() })(unit)
+     };
+     qLoop();
+     removeOperatorsByTokens(tbl, toksToClear.get)
+   } ~
+   { : tbl })(unit)
+};
+
+# Check if `tok` can be a continuation suboperator of `opCtx` (or an enclosing OpCtx)
+`posSubop = { Token`tok * Bool`hasCtx * Any`ctx ~>> Bool :
+  ({ : tok.tType ≠ "Identifier"; tok.tType ≠ "OperatorOnly"; Bool.false } ~
+   { : hasCtx = Bool.false; Bool.false } ~
+   { : ctx.altOpInfos.length = 0; Bool.false } ~
+   { :
+     `text = tok.text;
+     `hit = local(Bool, Bool.false);
+     for `oi in ctx.altOpInfos do
+       ({ : hit.get = Bool.false; ctx.indx < oi.subops.length;
+          `ss = oi.subops.at(ctx.indx);
+          ({ : listContains(ss.nextPossibles, text) = Bool.true; hit := Bool.true } ~
+           { : ss.hasNextMand = Bool.true; listContains(ss.nextMandatory, text) = Bool.true; hit := Bool.true } ~
+           { : unit })(unit)
+        } ~ { : unit })(unit)
+     od;
+     ({ : hit.get = Bool.true; Bool.true } ~
+      { :
+        `canFallUp = local(Bool, Bool.false);
+        for `oi in ctx.altOpInfos do
+          ({ : canFallUp.get = Bool.false; ctx.indx < oi.subops.length;
+             oi.subops.at(ctx.indx).hasNextMand = Bool.false;
+             canFallUp := Bool.true
+           } ~ { : unit })(unit)
+        od;
+        ({ : canFallUp.get = Bool.true; posSubop(tok, ctx.hasUp, ctx.upOpCtx) } ~
+         { : Bool.false })(unit)
+      })(unit)
+   })(unit)
+};
+
+# --- Main parser entry point: `parseTokens(toks : List(Token)) ~>> AstNode` ---
+
+`parseTokens = { List(Token)`toks ~>> Any :
+  `nToks = toks.length;
+  `posRef = local Nat 0;
+  `pushRef = local List(Token) [];
+  `tbl0 = newOpTable();
+  `tbl1 = doOperatorCmd(tbl0, "ZeroTuple", "[\"!!defaultOperand\"]");
+  `tbl2 = doOperatorCmd(tbl1, "None", "[\"!!SOF\"] [\"!!EOF\"]");
+  `tbl3 = doOperatorCmd(tbl2, "None", "[\"!!SOF\"] () [\"!!EOF\"]");
+  `opTblRef = local OpTable tbl3;
+
+  `pushBack = { Token`t ~>> Unit :
+    pushRef := listAppend(pushRef.get, t);
+    unit
+  };
+
+  # Returns `(hasTok : Bool, tok : Token)` skipping Comment / MCTcmd / Pragma
+  `nextNonComment = { Unit _ ~>> (Bool * Token) :
+    `dummy = mkTok("", "", 0, 0, 0, Bool.false, "");
+    `resHas = local(Bool, Bool.false);
+    `resTok = local Token dummy;
+    `done = local(Bool, Bool.false);
+    `loop = { :
+      ({ : done.get = Bool.true; unit } ~
+       { :
+         `gotHas = local(Bool, Bool.false);
+         `gotTok = local Token dummy;
+         ({ : pushRef.get.length > 0;
+            `pl = pushRef.get.length;
+            gotTok := pushRef.get.at(pl - 1);
+            pushRef := listSlice(pushRef.get, 0, pl - 1);
+            gotHas := Bool.true
+          } ~
+          { : posRef.get < nToks;
+            gotTok := toks.at(posRef.get);
+            posRef +:= 1;
+            gotHas := Bool.true
+          } ~
+          { : unit })(unit);
+         ({ : gotHas.get = Bool.false; done := Bool.true } ~
+          { : gotTok.get.tType = "Comment"; loop() } ~
+          { : gotTok.get.tType = "Pragma"; loop() } ~
+          { : gotTok.get.tType = "MCTcmd";
+            opTblRef := execMctCmd(opTblRef.get, gotTok.get.text);
+            loop()
+          } ~
+          { :
+            resHas := Bool.true;
+            resTok := gotTok.get;
+            done := Bool.true
+          })(unit)
+       })(unit)
+    };
+    loop();
+    (resHas.get, resTok.get)
+  };
+
+  `needNoLeft = { Token`tok * Bool`hasCtx * Any`ctx * Bool`noneOK ~>> (Bool * Token) :
+    `text = tok.text;
+    `isOpOrId = ({ : tok.tType = "Identifier"; Bool.true } ~
+                 { : tok.tType = "OperatorOnly"; Bool.true } ~
+                 { : Bool.false })(unit);
+    `needsDef = ({ : isOpOrId = Bool.false; Bool.false } ~
+                 { : posSubop(tok, hasCtx, ctx) = Bool.true; Bool.true } ~
+                 { : opTblRef.get.noLeft.has(text) = Bool.false;
+                     opTblRef.get.withLeft.has(text) = Bool.true;
+                     Bool.true } ~
+                 { : Bool.false })(unit);
+    ({ : needsDef = Bool.true;
+       pushBack(tok);
+       ({ : noneOK = Bool.true; (Bool.false, tok) } ~
+        { : (Bool.true, mkTok("!!defaultOperand", "OperatorOnly", tok.line, tok.col, 0 - 1, Bool.false, "")) })(unit)
+     } ~
+     { : (Bool.true, tok) })(unit)
+  };
+
+  `needLeft = { Token`tok ~>> Token :
+    `text = tok.text;
+    `isInWithLeft = ({ : tok.tType = "Identifier"; opTblRef.get.withLeft.has(text) } ~
+                     { : tok.tType = "OperatorOnly"; opTblRef.get.withLeft.has(text) } ~
+                     { : Bool.false })(unit);
+    ({ : isInWithLeft = Bool.false;
+       pushBack(tok);
+       mkTok(" ", "OperatorOnly", tok.line, tok.col, 0 - 1, Bool.false, "")
+     } ~
+     { : tok })(unit)
+  };
+
+  # Mutual recursion cells for `getExpr` and `getSubops`
+  `getExprRef = local Any unit;
+  `getSubopsRef = local Any unit;
+
+  # `getSubops(hasUp, upOpCtx, altOpInfos, hasLeft, leftAst)` -> `(OpInfo * List(SlotVal))`
+  `getSubops = { Bool`hasUp * Any`upOpCtx * List(OpInfo)`initOiL * Bool`hasLeft * Any`leftAst ~>> (OpInfo * List(SlotVal)) :
+    (`hasT0, `t0) = nextNonComment(unit);
+    ({ : hasT0 = Bool.false;
+       eprint("wombat parser error: unexpected EOF in getSubops");
+       @⊥
+     } ~ { : unit })(unit);
+
+    `oiLRef = local List(OpInfo) initOiL;
+    ({ : hasLeft = Bool.true;
+       `filt = local List(OpInfo) [];
+       for `oi in oiLRef.get do
+         ({ : oi.hasLeft = Bool.false; filt := listAppend(filt.get, oi) } ~
+          { : oi.left.hasKeyword = Bool.false; filt := listAppend(filt.get, oi) } ~
+          { : astMatchesKeyword(leftAst, oi.left.keyword) = Bool.true; filt := listAppend(filt.get, oi) } ~
+          { : unit })(unit)
+       od;
+       oiLRef := filt.get
+     } ~ { : unit })(unit);
+
+    `maxPL = local Nat 0;
+    for `oi in oiLRef.get do
+      ({ : oi.paramLen > maxPL.get; maxPL := oi.paramLen } ~ { : unit })(unit)
+    od;
+    `pAstLRef = local(List(SlotVal), makeNoneSlots(maxPL.get));
+    ({ : hasLeft = Bool.true;
+       pAstLRef := setSlotAt(pAstLRef.get, 0, SlotVal.node(leftAst))
+     } ~ { : unit })(unit);
+
+    `tokHasRef = local(Bool, Bool.true);
+    `tokRef = local Token t0;
+    `indxRef = local Nat 0;
+    `finished = local(Bool, Bool.false);
+    `resultOi = local OpInfo (oiLRef.get.at(0));
+
+    `outerLoop = { :
+      ({ : finished.get = Bool.true; unit } ~
+       { :
+         ({ : tokHasRef.get = Bool.false;
+            eprint("wombat parser error: unexpected EOF in getSubops loop");
+            @⊥
+          } ~ { : unit })(unit);
+         `curIdx = indxRef.get;
+         `text = tokRef.get.text;
+         `nextOiL = local List(OpInfo) [];
+         for `oi in oiLRef.get do
+           `ss = oi.subops.at(curIdx);
+           `matches = ({ : listContains(ss.subop, text) = Bool.true; Bool.true } ~
+                       { : ss.occur ≠ "mandatory"; ss.occur ≠ "repeating1";
+                           ({ : oi.subops.length - 1 = curIdx; Bool.true } ~
+                            { : listContains(ss.nextPossibles, text) = Bool.true; Bool.true } ~
+                            { : Bool.false })(unit)
+                       } ~
+                       { : Bool.false })(unit);
+           ({ : matches = Bool.true; nextOiL := listAppend(nextOiL.get, oi) } ~ { : unit })(unit)
+         od;
+         ({ : nextOiL.get.length = 0;
+            eprint("wombat parser error at line " + toString(tokRef.get.line) + ": failed to match suboperator '" + text + "'");
+            @⊥
+          } ~ { : unit })(unit);
+         oiLRef := nextOiL.get;
+
+         `oi0 = oiLRef.get.at(0);
+         `ss0 = oi0.subops.at(curIdx);
+         ({ : oi0.subops.length - 1 = curIdx; ss0.hasParam = Bool.false;
+            ({ : ss0.hasChoicePos = Bool.true;
+               `lit = attachLevel(AstNode.literal("\"" + tokRef.get.text + "\""), tokRef.get.levelAnnot);
+               pAstLRef := setSlotAt(pAstLRef.get, ss0.choicePos, SlotVal.node(lit))
+             } ~ { : unit })(unit);
+            resultOi := oi0;
+            finished := Bool.true
+          } ~
+          { :
+            `sopPsRef = local List(Any) [];
+            `innerDone = local(Bool, Bool.false);
+            `innerLoop = { :
+              ({ : innerDone.get = Bool.true; unit } ~
+               { :
+                 `curText = ({ : tokHasRef.get = Bool.true; tokRef.get.text } ~ { : "" })(unit);
+                 `nextSopText = oiLRef.get.at(0).subops.at(curIdx).subop;
+                 `isRep = local(Bool, Bool.false);
+                 for `oi in oiLRef.get do
+                   `oc = oi.subops.at(curIdx).occur;
+                   ({ : oc = "repeating0"; isRep := Bool.true } ~
+                    { : oc = "repeating1"; isRep := Bool.true } ~
+                    { : unit })(unit)
+                 od;
+
+                 `shouldBreak = ({ : listContains(nextSopText, curText) = Bool.false; Bool.true } ~
+                                 { : sopPsRef.get.length = 1; isRep.get = Bool.false; Bool.true } ~
+                                 { : Bool.false })(unit);
+                 ({ : shouldBreak = Bool.true;
+                    `sLen = sopPsRef.get.length;
+                    `compat = local List(OpInfo) [];
+                    for `oi in oiLRef.get do
+                      `ss = oi.subops.at(curIdx);
+                      `ok = ({ : ss.hasParam = Bool.true;
+                               ({ : ss.occur = "mandatory"; sLen ≠ 1; Bool.false } ~
+                                { : ss.occur = "repeating1"; sLen < 1; Bool.false } ~
+                                { : ss.occur = "optional"; sLen > 1; Bool.false } ~
+                                { : Bool.true })(unit)
+                             } ~
+                             { : ({ : sLen = 0; Bool.true } ~ { : Bool.false })(unit) })(unit);
+                      ({ : ok = Bool.true; compat := listAppend(compat.get, oi) } ~ { : unit })(unit)
+                    od;
+                    ({ : compat.get.length > 0;
+                       `firstOcc = compat.get.at(0).subops.at(curIdx).occur;
+                       `compat2 = local List(OpInfo) [];
+                       for `oi in compat.get do
+                         ({ : oi.subops.at(curIdx).occur = firstOcc; compat2 := listAppend(compat2.get, oi) } ~ { : unit })(unit)
+                       od;
+                       oiLRef := compat2.get
+                     } ~
+                     { : oiLRef := compat.get })(unit);
+
+                    `hasNoneParam = local(Bool, Bool.false);
+                    `hasMand = local(Bool, Bool.false);
+                    for `oi in oiLRef.get do
+                      `ss = oi.subops.at(curIdx);
+                      ({ : ss.hasParam = Bool.false; hasNoneParam := Bool.true } ~ { : unit })(unit);
+                      ({ : ss.occur = "mandatory"; hasMand := Bool.true } ~ { : unit })(unit)
+                    od;
+
+                    ({ : sLen = 0; hasNoneParam.get = Bool.true;
+                       `onlyNone = local List(OpInfo) [];
+                       for `oi in oiLRef.get do
+                         ({ : oi.subops.at(curIdx).hasParam = Bool.false; onlyNone := listAppend(onlyNone.get, oi) } ~ { : unit })(unit)
+                       od;
+                       oiLRef := onlyNone.get
+                     } ~
+                     { : hasMand.get = Bool.true;
+                       `pPos = oiLRef.get.at(0).subops.at(curIdx).param.pos;
+                       pAstLRef := setSlotAt(pAstLRef.get, pPos, SlotVal.node(sopPsRef.get.at(0)))
+                     } ~
+                     { : isRep.get = Bool.false;
+                       `pPos = oiLRef.get.at(0).subops.at(curIdx).param.pos;
+                       ({ : sLen > 0; pAstLRef := setSlotAt(pAstLRef.get, pPos, SlotVal.node(sopPsRef.get.at(0))) } ~
+                        { : pAstLRef := setSlotAt(pAstLRef.get, pPos, SlotVal.none(unit)) })(unit)
+                     } ~
+                     { :
+                       `ssFin = oiLRef.get.at(0).subops.at(curIdx);
+                       `finalMembers = local(List(Any), sopPsRef.get);
+                       ({ : ssFin.prepend = Bool.true;
+                          `posPrev = ({ : curIdx = 0; 0 } ~ { : oiLRef.get.at(0).subops.at(curIdx - 1).param.pos })(unit);
+                          `prevSlot = pAstLRef.get.at(posPrev);
+                          pAstLRef := setSlotAt(pAstLRef.get, posPrev, SlotVal.none(unit));
+                          prevSlot | (
+                            { : $ = SlotVal.node `pv; finalMembers := listConcat([pv], finalMembers.get) } ~
+                            { : unit }
+                          )
+                        } ~ { : unit })(unit);
+                       pAstLRef := setSlotAt(pAstLRef.get, ssFin.param.pos, SlotVal.node(AstNode.tuple(finalMembers.get)))
+                     })(unit);
+                    innerDone := Bool.true
+                  } ~
+                  { :
+                    # Record choicePos if this subop has multiple alternative tokens
+                    `ssCur = oiLRef.get.at(0).subops.at(curIdx);
+                    ({ : ssCur.hasChoicePos = Bool.true;
+                       `lit = attachLevel(AstNode.literal("\"" + tokRef.get.text + "\""), tokRef.get.levelAnnot);
+                       `cPos = ssCur.choicePos;
+                       ({ : isRep.get = Bool.true;
+                          `prevCh = pAstLRef.get.at(cPos);
+                          `newCh = prevCh | (
+                            { : $ = SlotVal.choiceList `cl; listAppend(cl, lit) } ~
+                            { : [lit] }
+                          );
+                          pAstLRef := setSlotAt(pAstLRef.get, cPos, SlotVal.choiceList(newCh))
+                        } ~
+                        { :
+                          pAstLRef := setSlotAt(pAstLRef.get, cPos, SlotVal.node(lit))
+                        })(unit)
+                     } ~ { : unit })(unit);
+
+                    `numNoParam = local Nat 0;
+                    `hasIdKw = local(Bool, Bool.false);
+                    for `oi in oiLRef.get do
+                      `ss = oi.subops.at(curIdx);
+                      ({ : ss.hasParam = Bool.false; numNoParam +:= 1 } ~
+                       { : ss.param.hasKeyword = Bool.true; ss.param.keyword = "identifier"; hasIdKw := Bool.true } ~
+                       { : unit })(unit)
+                    od;
+                    `noneOK = ({ : numNoParam.get > 0; Bool.true } ~ { : Bool.false })(unit);
+                    `hasPrec = ({ : noneOK = Bool.true; Bool.false } ~
+                                { : oiLRef.get.at(0).subops.at(curIdx).param.hasPrec })(unit);
+                    `precVal = ({ : hasPrec = Bool.true; oiLRef.get.at(0).subops.at(curIdx).param.prec } ~ { : 0 })(unit);
+                    `curCtx = @<OpCtx : hasUp = hasUp; upOpCtx = upOpCtx; indx = curIdx; altOpInfos = oiLRef.get;>;
+
+                    `gotP = local(Bool, Bool.false);
+                    `pNode = local Any unit;
+
+                    ({ : hasIdKw.get = Bool.true;
+                       (`htId, `tId) = nextNonComment(unit);
+                       ({ : htId = Bool.true;
+                            ({ : tId.tType = "Identifier"; Bool.true } ~
+                             { : tId.tType = "NewIdentifier"; Bool.true } ~
+                             { : Bool.false })(unit) = Bool.true;
+                          `idAst = ({ : tId.tType = "NewIdentifier"; AstNode.newIdent(tId.text) } ~
+                                    { : AstNode.ident(tId.text) })(unit);
+                          pNode := attachLevel(idAst, tId.levelAnnot);
+                          gotP := Bool.true;
+                          `fId = local List(OpInfo) [];
+                          for `oi in oiLRef.get do
+                            `ss = oi.subops.at(curIdx);
+                            ({ : ss.hasParam = Bool.true; ss.param.hasKeyword = Bool.true; ss.param.keyword = "identifier";
+                               fId := listAppend(fId.get, oi)
+                             } ~ { : unit })(unit)
+                          od;
+                          oiLRef := fId.get
+                        } ~
+                        { :
+                          ({ : htId = Bool.true; pushBack(tId) } ~ { : unit })(unit);
+                          `fNoId = local List(OpInfo) [];
+                          for `oi in oiLRef.get do
+                            `ss = oi.subops.at(curIdx);
+                            ({ : ss.hasParam = Bool.false; fNoId := listAppend(fNoId.get, oi) } ~
+                             { : ss.param.hasKeyword = Bool.false; fNoId := listAppend(fNoId.get, oi) } ~
+                             { : ss.param.keyword ≠ "identifier"; fNoId := listAppend(fNoId.get, oi) } ~
+                             { : unit })(unit)
+                          od;
+                          oiLRef := fNoId.get
+                        })(unit)
+                     } ~ { : unit })(unit);
+
+                    `anyHasParam = local(Bool, Bool.false);
+                    for `oi in oiLRef.get do
+                      ({ : oi.subops.at(curIdx).hasParam = Bool.true; anyHasParam := Bool.true } ~ { : unit })(unit)
+                    od;
+
+                    ({ : gotP.get = Bool.false; anyHasParam.get = Bool.true;
+                       `callGetExpr = getExprRef.get;
+                       (`epHas, `epNode) = callGetExpr(Bool.false, unit, hasPrec, precVal, Bool.true, curCtx, noneOK);
+                       ({ : epHas = Bool.true;
+                          gotP := Bool.true;
+                          pNode := epNode;
+                          `fKw = local List(OpInfo) [];
+                          for `oi in oiLRef.get do
+                            `ss = oi.subops.at(curIdx);
+                            ({ : ss.hasParam = Bool.true;
+                               ({ : ss.param.hasKeyword = Bool.false; fKw := listAppend(fKw.get, oi) } ~
+                                { : astMatchesKeyword(epNode, ss.param.keyword) = Bool.true; fKw := listAppend(fKw.get, oi) } ~
+                                { : unit })(unit)
+                             } ~ { : unit })(unit)
+                          od;
+                          oiLRef := fKw.get
+                        } ~
+                        { :
+                          `fNone = local List(OpInfo) [];
+                          for `oi in oiLRef.get do
+                            ({ : oi.subops.at(curIdx).hasParam = Bool.false; fNone := listAppend(fNone.get, oi) } ~ { : unit })(unit)
+                          od;
+                          oiLRef := fNone.get
+                        })(unit)
+                     } ~ { : unit })(unit);
+
+                    ({ : gotP.get = Bool.true;
+                       `fP = local List(OpInfo) [];
+                       for `oi in oiLRef.get do
+                         ({ : oi.subops.at(curIdx).hasParam = Bool.true; fP := listAppend(fP.get, oi) } ~ { : unit })(unit)
+                       od;
+                       oiLRef := fP.get;
+                       sopPsRef := listAppend(sopPsRef.get, pNode.get)
+                     } ~
+                     { :
+                       `fNP = local List(OpInfo) [];
+                       for `oi in oiLRef.get do
+                         ({ : oi.subops.at(curIdx).hasParam = Bool.false; fNP := listAppend(fNP.get, oi) } ~ { : unit })(unit)
+                       od;
+                       oiLRef := fNP.get
+                     })(unit);
+
+                    (`ntHas, `ntTok) = nextNonComment(unit);
+                    tokHasRef := ntHas;
+                    tokRef := ntTok;
+                    ({ : ntHas = Bool.false; innerDone := Bool.true } ~ { : innerLoop() })(unit)
+                  })(unit)
+               })(unit)
+            };
+            innerLoop();
+
+            # Convert repeating choiceList into AstNode.tuple
+            `ssDone = oiLRef.get.at(0).subops.at(curIdx);
+            ({ : ssDone.hasChoicePos = Bool.true;
+               pAstLRef.get.at(ssDone.choicePos) | (
+                 { : $ = SlotVal.choiceList `cl;
+                   pAstLRef := setSlotAt(pAstLRef.get, ssDone.choicePos, SlotVal.node(AstNode.tuple(cl)))
+                 } ~
+                 { : unit }
+               )
+             } ~ { : unit })(unit);
+
+            indxRef +:= 1;
+            ({ : indxRef.get = oiLRef.get.at(0).subops.length;
+               ({ : tokHasRef.get = Bool.true; pushBack(tokRef.get) } ~ { : unit })(unit);
+               resultOi := oiLRef.get.at(0);
+               finished := Bool.true
+             } ~
+             { : outerLoop() })(unit)
+          })(unit)
+       })(unit)
+    };
+    outerLoop();
+    (resultOi.get, pAstLRef.get)
+  };
+
+  # `getExpr(hasLeft, leftAst, hasPrio, prio, hasCtx, ctx, noneOK)` -> `(Bool * Any)`
+  `getExpr = { Bool`initHasLeft * Any`initLeft * Bool`hasPrio * Int`prio * Bool`hasCtx * Any`ctx * Bool`initNoneOK ~>> (Bool * Any) :
+    `hasLeftRef = local(Bool, initHasLeft);
+    `leftRef = local Any initLeft;
+    `noneOKRef = local(Bool, initNoneOK);
+    `doneRef = local(Bool, Bool.false);
+    `outHasRef = local(Bool, Bool.false);
+    `outAstRef = local Any unit;
+
+    `eLoop = { :
+      ({ : doneRef.get = Bool.true; unit } ~
+       { :
+         (`hasT, `tok0) = nextNonComment(unit);
+         ({ : hasT = Bool.false;
+            outHasRef := hasLeftRef.get;
+            outAstRef := leftRef.get;
+            doneRef := Bool.true
+          } ~
+          { :
+            `tokRef = local Token tok0;
+            `oiLRef = local List(OpInfo) [];
+            `hasOiL = local(Bool, Bool.false);
+            `earlyReturn = local(Bool, Bool.false);
+
+            ({ : hasLeftRef.get = Bool.false;
+               (`okNL, `tNL) = needNoLeft(tokRef.get, hasCtx, ctx, noneOKRef.get);
+               ({ : okNL = Bool.false;
+                  outHasRef := Bool.false;
+                  outAstRef := unit;
+                  earlyReturn := Bool.true;
+                  doneRef := Bool.true
+                } ~
+                { : tokRef := tNL })(unit)
+             } ~
+             { :
+               ({ : posSubop(tokRef.get, hasCtx, ctx) = Bool.true;
+                  pushBack(tokRef.get);
+                  outHasRef := Bool.true;
+                  outAstRef := leftRef.get;
+                  earlyReturn := Bool.true;
+                  doneRef := Bool.true
+                } ~
+                { :
+                  tokRef := needLeft(tokRef.get);
+                  ({ : posSubop(tokRef.get, hasCtx, ctx) = Bool.true;
+                     pushBack(tokRef.get);
+                     outHasRef := Bool.true;
+                     outAstRef := leftRef.get;
+                     earlyReturn := Bool.true;
+                     doneRef := Bool.true
+                   } ~
+                   { :
+                     `rawOiL = getMatchingOpInfos(opTblRef.get.withLeft, tokRef.get.text);
+                     `fOiL = local List(OpInfo) [];
+                     for `oi in rawOiL do
+                       ({ : oi.hasLeft = Bool.false; fOiL := listAppend(fOiL.get, oi) } ~
+                        { : oi.left.hasKeyword = Bool.false; fOiL := listAppend(fOiL.get, oi) } ~
+                        { : astMatchesKeyword(leftRef.get, oi.left.keyword) = Bool.true; fOiL := listAppend(fOiL.get, oi) } ~
+                        { : unit })(unit)
+                     od;
+                     ({ : fOiL.get.length = 0;
+                        pushBack(tokRef.get);
+                        outHasRef := Bool.true;
+                        outAstRef := leftRef.get;
+                        earlyReturn := Bool.true;
+                        doneRef := Bool.true
+                      } ~
+                      { :
+                        `zop = fOiL.get.at(0);
+                        ({ : hasPrio = Bool.true; zop.left.hasPrec = Bool.true; zop.left.prec < prio;
+                           pushBack(tokRef.get);
+                           outHasRef := Bool.true;
+                           outAstRef := leftRef.get;
+                           earlyReturn := Bool.true;
+                           doneRef := Bool.true
+                         } ~
+                         { :
+                           oiLRef := fOiL.get;
+                           hasOiL := Bool.true
+                         })(unit)
+                      })(unit)
+                   })(unit)
+                })(unit)
+             })(unit);
+
+            ({ : earlyReturn.get = Bool.true; unit } ~
+             { :
+               `tok = tokRef.get;
+               `text = tok.text;
+               `opMap = ({ : hasLeftRef.get = Bool.true; opTblRef.get.withLeft } ~ { : opTblRef.get.noLeft })(unit);
+               `isLeaf = ({ : opMap.has(text) = Bool.false; Bool.true } ~
+                          { : tok.tType = "Literal"; Bool.true } ~
+                          { : tok.tType = "NewIdentifier"; Bool.true } ~
+                          { : tok.tType = "NewFreeIdentifier"; Bool.true } ~
+                          { : tok.tType = "NewOperator"; Bool.true } ~
+                          { : tok.tType = "ValueOperator"; Bool.true } ~
+                          { : Bool.false })(unit);
+
+               `ast = ({ : isLeaf = Bool.true;
+                         ({ : tok.tType = "Literal"; AstNode.literal(text) } ~
+                          { : tok.tType = "NewOperator";
+                            (`intId, `newTbl) = registerNewOpToken(opTblRef.get, text);
+                            opTblRef := newTbl;
+                            AstNode.newIdent(intId)
+                          } ~
+                          { : tok.tType = "ValueOperator";
+                            (`intId, `newTbl) = registerNewOpToken(opTblRef.get, text);
+                            opTblRef := newTbl;
+                            AstNode.newIdent(intId)
+                          } ~
+                          { : tok.tType = "Identifier"; attachLevel(AstNode.ident(text), tok.levelAnnot) } ~
+                          { : tok.tType = "NewIdentifier"; attachLevel(AstNode.newIdent(text), tok.levelAnnot) } ~
+                          { : tok.tType = "NewFreeIdentifier"; attachLevel(AstNode.freeIdent(text), tok.levelAnnot) } ~
+                          { :
+                            eprint("wombat parser error at line " + toString(tok.line) + ": unexpected token '" + text + "' (" + tok.tType + ")");
+                            @⊥
+                          })(unit)
+                       } ~
+                       { :
+                         `useOiL = ({ : hasOiL.get = Bool.true; oiLRef.get } ~
+                                    { : getMatchingOpInfos(opMap, text) })(unit);
+                         pushBack(tok);
+                         `callGetSubops = getSubopsRef.get;
+                         (`matchedOi, `pAstL) = callGetSubops(hasCtx, ctx, useOiL, hasLeftRef.get, leftRef.get);
+                         attachLevel(opFunL(matchedOi, pAstL), tok.levelAnnot)
+                       })(unit);
+
+               (`hasNxt, `nxtTok) = nextNonComment(unit);
+               ({ : hasNxt = Bool.false;
+                  outHasRef := Bool.true;
+                  outAstRef := ast;
+                  doneRef := Bool.true
+                } ~
+                { : posSubop(nxtTok, hasCtx, ctx) = Bool.true;
+                  pushBack(nxtTok);
+                  outHasRef := Bool.true;
+                  outAstRef := ast;
+                  doneRef := Bool.true
+                } ~
+                { :
+                  pushBack(nxtTok);
+                  hasLeftRef := Bool.true;
+                  leftRef := ast;
+                  noneOKRef := Bool.false;
+                  eLoop()
+                })(unit)
+             })(unit)
+          })(unit)
+       })(unit)
+    };
+    eLoop();
+    (outHasRef.get, outAstRef.get)
+  };
+
+  getExprRef := getExpr;
+  getSubopsRef := getSubops;
+
+  (`okRoot, `rootExpr) = getExpr(Bool.false, unit, Bool.false, 0, Bool.false, unit, Bool.false);
+  ({ : okRoot = Bool.false;
+     eprint("wombat parser error: empty root expression");
+     @⊥
+   } ~
+   { :
+     AstNode.closure(@<AstClosureData :
+       hasDomain = Bool.false; domain = unit;
+       hasArrow = Bool.false; arrow = "";
+       hasCodomain = Bool.false; codomain = unit;
+       body = rootExpr;
+     >)
+   })(unit)
+};
+
+`parseFile = { String`wlibDir * String`filePath ~>> Any :
+  `toks = lexFile(wlibDir, filePath);
+  parseTokens(toks)
+};
+
+%^export all

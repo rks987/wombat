@@ -1,0 +1,620 @@
+# compiler_w/operator.wh -- Self-Hosted Dynamic Mixfix Operator Table for Wombat4
+# Mirrors `src/woperator.py`: parses `%^operator` / `` `{...} `` / ``` ``{...} ```
+# specifications into `OpInfo` records with precedence (exact milli-units),
+# `mandatory`/`optional`/`repeating0`/`repeating1`, `prepend`, `associative`,
+# `choicePos`, `nextMandatory`, `nextPossibles`, keyword constraints, and
+# `%^overrideOperator` removal.
+
+%^package wombat.compiler.operator
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.compiler.lexer
+
+`SSparam = < :
+  `hasPrec : Bool;
+  `prec : Int;
+  `pos : Nat;
+  `hasKeyword : Bool;
+  `keyword : String;
+>;
+
+`SSsubop = < :
+  `subop : List(String);
+  `occur : String;
+  `hasParam : Bool;
+  `param : Any;
+  `hasChoicePos : Bool;
+  `choicePos : Nat;
+  `hasNextMand : Bool;
+  `nextMandatory : List(String);
+  `nextPossibles : List(String);
+  `prepend : Bool;
+  `associative : Bool;
+>;
+
+`OpInfo = < :
+  `hasLeft : Bool;
+  `left : Any;
+  `astFunKind : String;   # "none" | "builtin" | "ident"
+  `astFunName : String;
+  `paramLen : Nat;
+  `subops : List(SSsubop);
+  `entryTokens : List(String);
+  `kwCount : Nat;
+>;
+
+`OpTable = < :
+  `noLeft : Map(String, List(OpInfo));
+  `withLeft : Map(String, List(OpInfo));
+  `declaredOpIds : Map(String, Nat);
+>;
+
+`SopItem = DisjointUnion(
+  .subop -> SSsubop,
+  .param -> SSparam
+);
+
+`newOpTable = { :
+  @<OpTable :
+    noLeft = emptyMap;
+    withLeft = emptyMap;
+    declaredOpIds = emptyMap;
+  >
+};
+
+# --- Exact decimal precedence parser (scaled by 1000: "40.5" -> 40500) ---
+
+`parsePrec = { String`s ~>> Int :
+  `n = s.length;
+  `whole = local Int 0;
+  `frac = local Int 0;
+  `fracScale = local Int 100;
+  `inFrac = local(Bool, Bool.false);
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `ch = s.charAt(i.get);
+       `c = charCode(ch);
+       ({ : ch = "."; inFrac := Bool.true } ~
+        { : 48 <= c <= 57;
+          `d = c - 48;
+          ({ : inFrac.get = Bool.false; whole := whole.get × 10 + d } ~
+           { : fracScale.get > 0;
+               frac := frac.get + d × fracScale.get;
+               fracScale := ({ : fracScale.get = 100; 10 } ~ { : fracScale.get = 10; 1 } ~ { : 0 })(unit) } ~
+           { : unit })(unit)
+        } ~
+        { : unit })(unit);
+       i +:= 1;
+       loop()
+     })(unit)
+  };
+  loop();
+  whole.get × 1000 + frac.get
+};
+
+# Unquote a Wombat4 quoted suboperator string (`"..."`)
+`unquoteOpStr = { String`s ~>> String :
+  `n = s.length;
+  ({ : n < 2; s } ~
+   { :
+     `inner = ({ : startsWith(s, "\"") = Bool.true; endsWith(s, "\"") = Bool.true; strSlice(s, 1, n - 1) } ~ { : s })(unit);
+     `m = inner.length;
+     `out = local String "";
+     `i = local Nat 0;
+     `loop = { :
+       ({ : i.get >= m; unit } ~
+        { :
+          `ch = inner.charAt(i.get);
+          ({ : ch = "\\"; i.get + 1 < m;
+             `nx = inner.charAt(i.get + 1);
+             `rep = ({ : nx = "n"; "\n" } ~
+                     { : nx = "t"; "\t" } ~
+                     { : nx = "r"; "\r" } ~
+                     { : nx })(unit);
+             out := out.get + rep;
+             i +:= 2
+           } ~
+           { :
+             out := out.get + ch;
+             i +:= 1
+           })(unit);
+          loop()
+        })(unit)
+     };
+     loop();
+     out.get
+   })(unit)
+};
+
+`isBuiltinAstOp = { String`name =>> Bool :
+  listContains([
+    "ProcedureCall", "ZeroTuple", "UnderscoreId",
+    "ClosureArg", "ClosureResult", "Closure",
+    "StreamGen", "ActionStreamGen", "StructureType",
+    "Equal", "Semicolon", "SuccessTarget",
+    "IdListType", "Foreach", "ForLoop"
+  ], name)
+};
+
+# --- Scan sopSpecText into List(SopItem) ---
+
+`skipSpecWs = { String`s * Nat`pos ~>> Nat :
+  `n = s.length;
+  `p = local Nat pos;
+  `loop = { :
+    ({ : p.get < n; isSpaceByte(charCode(s.charAt(p.get))) = Bool.true; p +:= 1; loop() } ~
+     { : unit })(unit)
+  };
+  loop();
+  p.get
+};
+
+`scanQuotedSpec = { String`s * Nat`start ~>> (String * Nat) :
+  `n = s.length;
+  `p = local Nat (start + 1);
+  `loop = { :
+    ({ : p.get >= n; unit } ~
+     { : s.charAt(p.get) = "\\"; p +:= 2; loop() } ~
+     { : s.charAt(p.get) = "\""; p +:= 1 } ~
+     { : p +:= 1; loop() })(unit)
+  };
+  loop();
+  (unquoteOpStr(strSlice(s, start, p.get)), p.get)
+};
+
+`scanWordSpec = { String`s * Nat`start ~>> (String * Nat) :
+  `n = s.length;
+  `p = local Nat start;
+  `loop = { :
+    ({ : p.get < n; isIdentContAscii(charCode(s.charAt(p.get))) = Bool.true; p +:= 1; loop() } ~
+     { : unit })(unit)
+  };
+  loop();
+  (strSlice(s, start, p.get), p.get)
+};
+
+`scanNumberSpec = { String`s * Nat`start ~>> (String * Nat) :
+  `n = s.length;
+  `p = local Nat start;
+  `loop = { :
+    ({ : p.get < n;
+       `ch = s.charAt(p.get);
+       ({ : isDigitByte(charCode(ch)) = Bool.true; p +:= 1; loop() } ~
+        { : ch = "."; p +:= 1; loop() } ~
+        { : unit })(unit)
+     } ~ { : unit })(unit)
+  };
+  loop();
+  (strSlice(s, start, p.get), p.get)
+};
+
+`scanSopItems = { String`specText ~>> List(SopItem) :
+  `s = strTrim(specText);
+  `n = s.length;
+  `p = local Nat 0;
+  `pos = local Nat 0;
+  `items = local List(SopItem) [];
+  `loop = { :
+    p := skipSpecWs(s, p.get);
+    ({ : p.get >= n; unit } ~
+     { : s.charAt(p.get) = "[";
+       p +:= 1;
+       `alts = local List(String) [];
+       `occur = local String "mandatory";
+       `prepend = local(Bool, Bool.false);
+       `assoc = local(Bool, Bool.false);
+       `bLoop = { :
+         p := skipSpecWs(s, p.get);
+         ({ : p.get >= n; unit } ~
+          { : s.charAt(p.get) = "]"; p +:= 1 } ~
+          { : s.charAt(p.get) = "|"; p +:= 1; bLoop() } ~
+          { : s.charAt(p.get) = "\"";
+            (`tok, `np) = scanQuotedSpec(s, p.get);
+            alts := listAppend(alts.get, tok);
+            p := np;
+            bLoop()
+          } ~
+          { :
+            (`w, `np) = scanWordSpec(s, p.get);
+            ({ : w = "mandatory"; occur := "mandatory" } ~
+             { : w = "optional"; occur := "optional" } ~
+             { : w = "repeating0"; occur := "repeating0" } ~
+             { : w = "repeating1"; occur := "repeating1" } ~
+             { : w = "repeating"; occur := "repeating0" } ~
+             { : w = "prepend"; prepend := Bool.true } ~
+             { : w = "associative"; assoc := Bool.true } ~
+             { : unit })(unit);
+            p := ({ : np > p.get; np } ~ { : p.get + 1 })(unit);
+            bLoop()
+          })(unit)
+       };
+       bLoop();
+       `hasChoice = ({ : alts.get.length > 1; Bool.true } ~ { : Bool.false })(unit);
+       `cPos = ({ : hasChoice = Bool.true; `cp = pos.get; pos +:= 1; cp } ~ { : 0 })(unit);
+       `ss = @<SSsubop :
+         subop = alts.get;
+         occur = occur.get;
+         hasParam = Bool.false;
+         param = unit;
+         hasChoicePos = hasChoice;
+         choicePos = cPos;
+         hasNextMand = Bool.false;
+         nextMandatory = [];
+         nextPossibles = [];
+         prepend = prepend.get;
+         associative = assoc.get;
+       >;
+       items := listAppend(items.get, SopItem.subop(ss));
+       loop()
+     } ~
+     { : s.charAt(p.get) = "(";
+       p +:= 1;
+       `hasKw = local(Bool, Bool.false);
+       `kw = local String "";
+       `hasPr = local(Bool, Bool.false);
+       `pr = local Int 0;
+       `pLoop = { :
+         p := skipSpecWs(s, p.get);
+         ({ : p.get >= n; unit } ~
+          { : s.charAt(p.get) = ")"; p +:= 1 } ~
+          { : isAsciiAlpha(charCode(s.charAt(p.get))) = Bool.true;
+            (`w, `np) = scanWordSpec(s, p.get);
+            hasKw := Bool.true;
+            kw := w;
+            p := np;
+            pLoop()
+          } ~
+          { : isDigitByte(charCode(s.charAt(p.get))) = Bool.true;
+            (`num, `np) = scanNumberSpec(s, p.get);
+            hasPr := Bool.true;
+            pr := parsePrec(num);
+            p := np;
+            pLoop()
+          } ~
+          { : p +:= 1; pLoop() })(unit)
+       };
+       pLoop();
+       `myPos = pos.get;
+       pos +:= 1;
+       `prm = @<SSparam :
+         hasPrec = hasPr.get;
+         prec = pr.get;
+         pos = myPos;
+         hasKeyword = hasKw.get;
+         keyword = kw.get;
+       >;
+       items := listAppend(items.get, SopItem.param(prm));
+       loop()
+     } ~
+     { : p +:= 1; loop() })(unit)
+  };
+  loop();
+  items.get
+};
+
+# Pair each SSsubop with an immediately following SSparam (if present)
+`pairSopItems = { List(SopItem)`items ~>> List(SSsubop) :
+  `n = items.length;
+  `out = local List(SSsubop) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `it = items.at(i.get);
+       it | (
+         { : $ = SopItem.subop `ss;
+           ({ : i.get + 1 < n;
+              items.at(i.get + 1) | (
+                { : $ = SopItem.param `prm;
+                  `paired = @<SSsubop :
+                    subop = ss.subop;
+                    occur = ss.occur;
+                    hasParam = Bool.true;
+                    param = prm;
+                    hasChoicePos = ss.hasChoicePos;
+                    choicePos = ss.choicePos;
+                    hasNextMand = Bool.false;
+                    nextMandatory = [];
+                    nextPossibles = [];
+                    prepend = ss.prepend;
+                    associative = ss.associative;
+                  >;
+                  out := listAppend(out.get, paired);
+                  i +:= 2
+                } ~
+                { :
+                  out := listAppend(out.get, ss);
+                  i +:= 1
+                }
+              )
+            } ~
+            { :
+              out := listAppend(out.get, ss);
+              i +:= 1
+            })(unit)
+         } ~
+         { : i +:= 1 }
+       );
+       loop()
+     })(unit)
+  };
+  loop();
+  out.get
+};
+
+# Compute nextMandatory, nextPossibles, and paramLen backward over subops
+`fillMandPoss = { List(SSsubop)`sops * Nat`initPLen ~>> (List(SSsubop) * Nat) :
+  `n = sops.length;
+  `revOut = local List(SSsubop) [];
+  `nextManHas = local(Bool, Bool.false);
+  `nextMan = local List(String) [];
+  `nextPoss = local List(String) [];
+  `pLen = local Nat initPLen;
+  `idx = local Int (n - 1);
+  `loop = { :
+    ({ : idx.get < 0; unit } ~
+     { :
+       `ss = sops.at(idx.get);
+       ({ : ss.hasParam = Bool.true;
+          `pp = ss.param.pos + 1;
+          ({ : pp > pLen.get; pLen := pp } ~ { : unit })(unit)
+        } ~ { : unit })(unit);
+       ({ : ss.hasChoicePos = Bool.true;
+          `cp = ss.choicePos + 1;
+          ({ : cp > pLen.get; pLen := cp } ~ { : unit })(unit)
+        } ~ { : unit })(unit);
+       `myNextPoss = ({ : ss.occur = "repeating0"; listConcat(nextPoss.get, ss.subop) } ~
+                      { : ss.occur = "repeating1"; listConcat(nextPoss.get, ss.subop) } ~
+                      { : nextPoss.get })(unit);
+       `upd = @<SSsubop :
+         subop = ss.subop;
+         occur = ss.occur;
+         hasParam = ss.hasParam;
+         param = ss.param;
+         hasChoicePos = ss.hasChoicePos;
+         choicePos = ss.choicePos;
+         hasNextMand = nextManHas.get;
+         nextMandatory = nextMan.get;
+         nextPossibles = myNextPoss;
+         prepend = ss.prepend;
+         associative = ss.associative;
+       >;
+       revOut := listAppend(revOut.get, upd);
+       ({ : ss.occur = "mandatory";
+          nextManHas := Bool.true;
+          nextMan := ss.subop;
+          nextPoss := ss.subop
+        } ~
+        { : ss.occur = "repeating1";
+          nextManHas := Bool.true;
+          nextMan := ss.subop;
+          nextPoss := ss.subop
+        } ~
+        { :
+          nextPoss := listConcat(ss.subop, nextPoss.get)
+        })(unit);
+       idx -:= 1;
+       loop()
+     })(unit)
+  };
+  loop();
+  (listReverse(revOut.get), pLen.get)
+};
+
+# Entry tokens: leading optional/repeating0 subops plus first mandatory/repeating1 subop
+`computeEntryTokens = { List(SSsubop)`sops ~>> List(String) :
+  `out = local List(String) [];
+  `done = local(Bool, Bool.false);
+  for `ss in sops do
+    ({ : done.get = Bool.true; unit } ~
+     { :
+       for `ch in ss.subop do
+         ({ : listContains(out.get, ch) = Bool.false; out := listAppend(out.get, ch) } ~ { : unit })(unit)
+       od;
+       ({ : ss.occur = "mandatory"; done := Bool.true } ~
+        { : ss.occur = "repeating1"; done := Bool.true } ~
+        { : unit })(unit)
+     })(unit)
+  od;
+  out.get
+};
+
+`countOpKeywords = { Bool`hasLeft * Any`left * List(SSsubop)`sops ~>> Nat :
+  `c = local Nat 0;
+  ({ : hasLeft = Bool.true; left.hasKeyword = Bool.true; c +:= 1 } ~ { : unit })(unit);
+  for `ss in sops do
+    ({ : ss.hasParam = Bool.true; ss.param.hasKeyword = Bool.true; c +:= 1 } ~ { : unit })(unit)
+  od;
+  c.get
+};
+
+`isDuplicateOpInfo = { OpInfo`a * OpInfo`b ~>> Bool :
+  ({ : a.hasLeft ≠ b.hasLeft; Bool.false } ~
+   { : a.paramLen ≠ b.paramLen; Bool.false } ~
+   { : a.astFunKind ≠ b.astFunKind; Bool.false } ~
+   { : a.astFunName ≠ b.astFunName; Bool.false } ~
+   { : a.subops.length ≠ b.subops.length; Bool.false } ~
+   { : a.hasLeft = Bool.true;
+       ({ : a.left.hasPrec ≠ b.left.hasPrec; Bool.false } ~
+        { : a.left.hasPrec = Bool.true; a.left.prec ≠ b.left.prec; Bool.false } ~
+        { : a.left.hasKeyword ≠ b.left.hasKeyword; Bool.false } ~
+        { : a.left.hasKeyword = Bool.true; a.left.keyword ≠ b.left.keyword; Bool.false } ~
+        { : @⊥ })(unit)
+   } ~
+   { :
+     `same = local(Bool, Bool.true);
+     `n = a.subops.length;
+     `i = local Nat 0;
+     `loop = { :
+       ({ : i.get >= n; unit } ~
+        { : same.get = Bool.false; unit } ~
+        { :
+          `s1 = a.subops.at(i.get);
+          `s2 = b.subops.at(i.get);
+          ({ : s1.subop ≠ s2.subop; same := Bool.false } ~
+           { : s1.occur ≠ s2.occur; same := Bool.false } ~
+           { : s1.prepend ≠ s2.prepend; same := Bool.false } ~
+           { : s1.associative ≠ s2.associative; same := Bool.false } ~
+           { : s1.hasParam ≠ s2.hasParam; same := Bool.false } ~
+           { : s1.hasParam = Bool.true;
+               ({ : s1.param.hasPrec ≠ s2.param.hasPrec; same := Bool.false } ~
+                { : s1.param.hasPrec = Bool.true; s1.param.prec ≠ s2.param.prec; same := Bool.false } ~
+                { : s1.param.hasKeyword ≠ s2.param.hasKeyword; same := Bool.false } ~
+                { : s1.param.hasKeyword = Bool.true; s1.param.keyword ≠ s2.param.keyword; same := Bool.false } ~
+                { : unit })(unit)
+           } ~
+           { : unit })(unit);
+          i +:= 1;
+          loop()
+        })(unit)
+     };
+     loop();
+     same.get
+   })(unit)
+};
+
+`opListHasDup = { List(OpInfo)`xs * OpInfo`cand ~>> Bool :
+  `found = local(Bool, Bool.false);
+  for `oi in xs do
+    ({ : found.get = Bool.false; isDuplicateOpInfo(oi, cand) = Bool.true; found := Bool.true } ~ { : unit })(unit)
+  od;
+  found.get
+};
+
+`insertOpIntoMap = { Map(String, List(OpInfo))`m * OpInfo`oi ~>> Map(String, List(OpInfo)) :
+  `cur = local Map(String, List(OpInfo)) m;
+  for `tok in oi.entryTokens do
+    `existing = ({ : cur.get.has(tok) = Bool.true; cur.get.get(tok) } ~ { : [] })(unit);
+    ({ : opListHasDup(existing, oi) = Bool.false;
+       cur := cur.get.put(tok, listAppend(existing, oi))
+     } ~ { : unit })(unit)
+  od;
+  cur.get
+};
+
+# Register a `%^operator` or `` `{...} `` declaration into `OpTable`
+`doOperatorCmd = { OpTable`tbl * String`astFunName * String`sopSpecText ~>> OpTable :
+  `items = scanSopItems(sopSpecText);
+  ({ : items.length = 0; tbl } ~
+   { :
+     `hasLeft = local(Bool, Bool.false);
+     `leftVal = local Any unit;
+     `restItems = local List(SopItem) items;
+     items.at(0) | (
+       { : $ = SopItem.param `lp;
+         hasLeft := Bool.true;
+         leftVal := lp;
+         restItems := listSlice(items, 1, items.length)
+       } ~
+       { : unit }
+     );
+     `paired = pairSopItems(restItems.get);
+     `initP = ({ : hasLeft.get = Bool.true; 1 } ~ { : 0 })(unit);
+     (`sops, `pLen) = fillMandPoss(paired, initP);
+     `entryToks = computeEntryTokens(sops);
+     `kwCnt = countOpKeywords(hasLeft.get, leftVal.get, sops);
+     `kind = ({ : astFunName = "None"; "none" } ~
+              { : isBuiltinAstOp(astFunName) = Bool.true; "builtin" } ~
+              { : "ident" })(unit);
+     `oi = @<OpInfo :
+       hasLeft = hasLeft.get;
+       left = leftVal.get;
+       astFunKind = kind;
+       astFunName = astFunName;
+       paramLen = pLen;
+       subops = sops;
+       entryTokens = entryToks;
+       kwCount = kwCnt;
+     >;
+     ({ : hasLeft.get = Bool.true;
+        @<OpTable :
+          noLeft = tbl.noLeft;
+          withLeft = insertOpIntoMap(tbl.withLeft, oi);
+          declaredOpIds = tbl.declaredOpIds;
+        >
+      } ~
+      { :
+        @<OpTable :
+          noLeft = insertOpIntoMap(tbl.noLeft, oi);
+          withLeft = tbl.withLeft;
+          declaredOpIds = tbl.declaredOpIds;
+        >
+      })(unit)
+   })(unit)
+};
+
+# `%^overrideOperator "+" "-" ...`: drop matching operators from `withLeft`
+`listIntersects = { List(String)`a * List(String)`b ~>> Bool :
+  `hit = local(Bool, Bool.false);
+  for `x in a do
+    ({ : hit.get = Bool.false; listContains(b, x) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+  od;
+  hit.get
+};
+
+`removeOperatorsByTokens = { OpTable`tbl * List(String)`toks ~>> OpTable :
+  `newWith = local Map(String, List(OpInfo)) emptyMap;
+  for `k in tbl.withLeft.keys do
+    `ois = tbl.withLeft.get(k);
+    `kept = local List(OpInfo) [];
+    for `oi in ois do
+      ({ : listIntersects(oi.entryTokens, toks) = Bool.false;
+         kept := listAppend(kept.get, oi)
+       } ~ { : unit })(unit)
+    od;
+    ({ : kept.get.length > 0; newWith := newWith.get.put(k, kept.get) } ~ { : unit })(unit)
+  od;
+  @<OpTable :
+    noLeft = tbl.noLeft;
+    withLeft = newWith.get;
+    declaredOpIds = tbl.declaredOpIds;
+  >
+};
+
+# Register a `NewOperator` / `ValueOperator` token `{...}` and return `(internalId, updatedOpTable)`
+`registerNewOpToken = { OpTable`tbl * String`specText ~>> (String * OpTable) :
+  `baseId = "{" + specText + "}";
+  `cnt = ({ : tbl.declaredOpIds.has(baseId) = Bool.true; tbl.declaredOpIds.get(baseId) } ~ { : 0 })(unit);
+  `internalId = ({ : cnt = 0; baseId } ~ { : baseId + "#ov" + toString(cnt) })(unit);
+  `tbl1 = @<OpTable :
+    noLeft = tbl.noLeft;
+    withLeft = tbl.withLeft;
+    declaredOpIds = tbl.declaredOpIds.put(baseId, cnt + 1);
+  >;
+  `tbl2 = doOperatorCmd(tbl1, internalId, specText);
+  (internalId, tbl2)
+};
+
+# Lookup matching `OpInfo`s for `tokText`, stably sorted by `kwCount` descending
+`getMatchingOpInfos = { Map(String, List(OpInfo))`opMap * String`tokText ~>> List(OpInfo) :
+  ({ : opMap.has(tokText) = Bool.false; [] } ~
+   { :
+     `raw = opMap.get(tokText);
+     ({ : raw.length <= 1; raw } ~
+      { :
+        # Stable insertion sort descending by `kwCount` (lists are tiny, typically 1-4 entries)
+        `sorted = local List(OpInfo) [];
+        for `oi in raw do
+          `ins = local List(OpInfo) [];
+          `placed = local(Bool, Bool.false);
+          for `s in sorted.get do
+            ({ : placed.get = Bool.false; oi.kwCount > s.kwCount;
+               ins := listAppend(ins.get, oi);
+               placed := Bool.true;
+               ins := listAppend(ins.get, s)
+             } ~
+             { : ins := listAppend(ins.get, s) })(unit)
+          od;
+          ({ : placed.get = Bool.false; ins := listAppend(ins.get, oi) } ~ { : unit })(unit);
+          sorted := ins.get
+        od;
+        sorted.get
+      })(unit)
+   })(unit)
+};
+
+%^export all

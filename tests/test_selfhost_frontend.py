@@ -131,6 +131,43 @@ class TestSelfHostedFrontend(unittest.TestCase):
 
             self.assertGreater(total_tokens, 15000)
 
+    def test_native_selfhost_parser_differential_against_python(self) -> None:
+        parse_cli = os.path.join(ROOT, "compiler_w", "parse_cli.w")
+        wlib_dir = os.path.join(ROOT, "wlib")
+        targets = [
+            os.path.join(ROOT, "examples", "nat_monoid_clean.w"),
+            os.path.join(ROOT, "examples", "tla_counter_and_mutex.w"),
+            os.path.join(ROOT, "examples", "topos_and_classes.w"),
+            os.path.join(ROOT, "examples", "sciw_ga_tensor_units.w"),
+            os.path.join(ROOT, "compiler_w", "lex_cli.w"),
+            parse_cli,  # Self-parsing the self-hosted dynamic mixfix parser itself!
+        ]
+        with tempfile.TemporaryDirectory(prefix="wombat_selfhost_parse_") as tmp:
+            bin_path = os.path.join(tmp, "wombat_parse")
+            c_src = wcodegen.emit_c_from_file(parse_cli)
+            rc, _, cc_err = wcodegen.build_c_binary(c_src, bin_path, strict_warnings=True)
+            self.assertEqual(rc, 0, f"C compile failed:\n{cc_err}")
+            self.assertEqual(cc_err.strip(), "", f"unexpected compiler warnings:\n{cc_err}")
+
+            total_chars = 0
+            for target in targets:
+                res = subprocess.run(
+                    [bin_path, wlib_dir, target],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                c_ast = res.stdout.strip()
+                py_ast = str(C.parse_file(target)).strip()
+                self.assertEqual(
+                    c_ast,
+                    py_ast,
+                    f"AST mismatch between native Wombat4 parser and Python parser on {target}",
+                )
+                total_chars += len(c_ast)
+
+            self.assertGreater(total_chars, 400000)
+
 
 if __name__ == "__main__":
     unittest.main()

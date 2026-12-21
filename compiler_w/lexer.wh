@@ -112,7 +112,21 @@
              { : endP +:= 1; findEnd() })(unit)
           };
           findEnd();
-          `tok = strSlice(spec, start, endP.get);
+          `rawTok = strSlice(spec, start, endP.get);
+          `tokBuf = local String "";
+          `ri = local Nat 0;
+          `rn = rawTok.length;
+          `unescLoop = { :
+            ({ : ri.get >= rn; unit } ~
+             { : rawTok.charAt(ri.get) = "\\"; ri.get + 1 < rn;
+               tokBuf := tokBuf.get + rawTok.charAt(ri.get + 1);
+               ri +:= 2;
+               unescLoop()
+             } ~
+             { : tokBuf := tokBuf.get + rawTok.charAt(ri.get); ri +:= 1; unescLoop() })(unit)
+          };
+          unescLoop();
+          `tok = tokBuf.get;
           ({ : tok.length > 0;
              ({ : tok = " "; unit } ~
               { : startsWith(tok, "!") = Bool.true; unit } ~
@@ -199,13 +213,43 @@
 };
 
 # Scan optional universe-level suffix (`↑...` or `^^...` or superscript digits)
+`matchSupDigitLen = { String`s =>> Nat :
+  ({ : startsWith(s, "⁰") = Bool.true; "⁰".length } ~
+   { : startsWith(s, "¹") = Bool.true; "¹".length } ~
+   { : startsWith(s, "²") = Bool.true; "²".length } ~
+   { : startsWith(s, "³") = Bool.true; "³".length } ~
+   { : startsWith(s, "⁴") = Bool.true; "⁴".length } ~
+   { : startsWith(s, "⁵") = Bool.true; "⁵".length } ~
+   { : startsWith(s, "⁶") = Bool.true; "⁶".length } ~
+   { : startsWith(s, "⁷") = Bool.true; "⁷".length } ~
+   { : startsWith(s, "⁸") = Bool.true; "⁸".length } ~
+   { : startsWith(s, "⁹") = Bool.true; "⁹".length } ~
+   { : 0 })(unit)
+};
+
 `scanUnivSuffix = { String`line * Nat`start ~>> String :
   `n = line.length;
   `rest = strSlice(line, start, n);
   `prefixLen = ({ : startsWith(rest, "↑") = Bool.true; "↑".length } ~
                 { : startsWith(rest, "^^") = Bool.true; 2 } ~
                 { : 0 })(unit);
-  ({ : prefixLen = 0; "" } ~
+  ({ : prefixLen = 0;
+     `supLen0 = matchSupDigitLen(rest);
+     ({ : supLen0 = 0; "" } ~
+      { :
+        `sp = local Nat (start + supLen0);
+        `sLoop = { :
+          ({ : sp.get < n;
+             `dl = matchSupDigitLen(strSlice(line, sp.get, n));
+             dl > 0;
+             sp +:= dl;
+             sLoop()
+           } ~ { : unit })(unit)
+        };
+        sLoop();
+        strSlice(line, start, sp.get)
+      })(unit)
+   } ~
    { :
      `p = local Nat (start + prefixLen);
      ({ : p.get < n; line.charAt(p.get) = "(";

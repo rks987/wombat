@@ -12,6 +12,8 @@
 `AstStreamData = < : `isAction : Bool; `hasElem : Bool; `elem : Any; `body : Any; >;
 `AstForData = < : `pattern : Any; `streamExpr : Any; `body : Any; >;
 `AstForeachData = < : `bindings : List(Any); `body : Any; >;
+`AstIdListData = < : `ids : List(Any); `typeExpr : Any; >;
+`AstLevelData = < : `inner : Any; `lvl : String; >;
 
 `AstNode = DisjointUnion(
   .ident -> String,
@@ -30,44 +32,102 @@
   .streamGen -> AstStreamData,
   .forLoop -> AstForData,
   .foreach -> AstForeachData,
-  .successTarget -> Any
+  .idListType -> AstIdListData,
+  .successTarget -> Any,
+  .withLevel -> AstLevelData
 );
 
-`astToString = { Any`n =>> String :
+# Normalize raw universe-level annotation token suffix (`↑+1`, `^^0`, `²`, etc.) to canonical `↑...`
+`normalizeLevelAnnot = { String`raw =>> String :
+  ({ : raw.length = 0; "" } ~
+   { :
+     `s0 = ({ : startsWith(raw, "↑") = Bool.true; strSlice(raw, "↑".length, raw.length) } ~
+            { : startsWith(raw, "^^") = Bool.true; strSlice(raw, 2, raw.length) } ~
+            { : raw })(unit);
+     `s1 = strReplace(strReplace(strReplace(strReplace(strReplace(s0, "⁰", "0"), "¹", "1"), "²", "2"), "³", "3"), "⁴", "4");
+     `s2 = strReplace(strReplace(strReplace(strReplace(strReplace(s1, "⁵", "5"), "⁶", "6"), "⁷", "7"), "⁸", "8"), "⁹", "9");
+     "↑" + s2
+   })(unit)
+};
+
+`attachLevel = { Any`node * String`rawLvl =>> Any :
+  `lvl = normalizeLevelAnnot(rawLvl);
+  ({ : lvl.length = 0; node } ~
+   { : AstNode.withLevel(@<AstLevelData : inner = node; lvl = lvl;>) })(unit)
+};
+
+# Construct flattened AstNode.semi (matching Python `AstSemicolon.__init__`)
+`mkSemicolon = { List(Any)`stmts ~>> Any :
+  `flat = local List(Any) [];
+  for `s in stmts do
+    s | (
+      { : $ = AstNode.semi `inner;
+        for `it in inner do
+          flat := listAppend(flat.get, it)
+        od
+      } ~
+      { : flat := listAppend(flat.get, s) }
+    )
+  od;
+  AstNode.semi(flat.get)
+};
+
+`astToStringWithLvl = { Any`n * String`lvl =>> String :
   n | (
-    { : $ = AstNode.ident `s; s } ~
-    { : $ = AstNode.newIdent `s; "`" + s } ~
-    { : $ = AstNode.freeIdent `s; "``" + s } ~
+    { : $ = AstNode.withLevel `wl; astToStringWithLvl(wl.inner, wl.lvl) } ~
+    { : $ = AstNode.ident `s; s + lvl } ~
+    { : $ = AstNode.newIdent `s; "`" + s + lvl } ~
+    { : $ = AstNode.freeIdent `s; "``" + s + lvl } ~
     { : $ = AstNode.literal `s; s } ~
     { : $ = AstNode.clParam _; "$in" } ~
     { : $ = AstNode.clRslt _; "$out" } ~
     { : $ = AstNode.underscore _; "_" } ~
-    { : $ = AstNode.tuple `ms; "(" + strJoin(", ", listMap(astToString, ms)) + ")" } ~
-    { : $ = AstNode.semi `ss; "(; " + strJoin(" ; ", listMap(astToString, ss)) + ")" } ~
-    { : $ = AstNode.equal `p; "(" + astToString(p.left) + " = " + astToString(p.right) + ")" } ~
-    { : $ = AstNode.call `p; "CALL(" + astToString(p.left) + ", " + astToString(p.right) + ")" } ~
-    { : $ = AstNode.successTarget `e; "(| " + astToString(e) + ")" } ~
+    { : $ = AstNode.tuple `ms; "(" + strJoin(", ", listMap({ Any`x =>> String : astToStringWithLvl(x, "") }, ms)) + ")" } ~
+    { : $ = AstNode.semi `ss; "(; " + strJoin(" ; ", listMap({ Any`x =>> String : astToStringWithLvl(x, "") }, ss)) + ")" } ~
+    { : $ = AstNode.equal `p; "(" + astToStringWithLvl(p.left, "") + " = " + astToStringWithLvl(p.right, "") + ")" } ~
+    { : $ = AstNode.call `p; "CALL" + lvl + "(" + astToStringWithLvl(p.left, "") + ", " + astToStringWithLvl(p.right, "") + ")" } ~
+    { : $ = AstNode.successTarget `e; "(| " + astToStringWithLvl(e, "") + ")" } ~
     { : $ = AstNode.closure `c;
-      ({ : c.hasDomain = Bool.false; "{: " + astToString(c.body) + "}" } ~
-       { : c.hasArrow = Bool.false; "{" + astToString(c.domain) + " : " + astToString(c.body) + "}" } ~
-       { : "{" + astToString(c.domain) + " " + c.arrow + " " + astToString(c.codomain) + " : " + astToString(c.body) + "}" })(unit)
+      ({ : c.hasDomain = Bool.false; "{" + lvl + ": " + astToStringWithLvl(c.body, "") + "}" } ~
+       { : c.hasArrow = Bool.false; "{" + lvl + astToStringWithLvl(c.domain, "") + " : " + astToStringWithLvl(c.body, "") + "}" } ~
+       { : "{" + lvl + astToStringWithLvl(c.domain, "") + " " + c.arrow + " " + astToStringWithLvl(c.codomain, "") + " : " + astToStringWithLvl(c.body, "") + "}" })(unit)
     } ~
     { : $ = AstNode.structType `s;
-      ({ : s.hasParent = Bool.false; "<: " + astToString(s.body) + ">" } ~
-       { : "<" + astToString(s.parent) + " : " + astToString(s.body) + ">" })(unit)
+      ({ : s.hasParent = Bool.false; "<" + lvl + ": " + astToStringWithLvl(s.body, "") + ">" } ~
+       { : "<" + lvl + astToStringWithLvl(s.parent, "") + " : " + astToStringWithLvl(s.body, "") + ">" })(unit)
     } ~
     { : $ = AstNode.streamGen `sg;
       `op = ({ : sg.isAction = Bool.true; "{~'" } ~ { : "{'" })(unit);
-      ({ : sg.hasElem = Bool.false; op + ": " + astToString(sg.body) + "}" } ~
-       { : op + astToString(sg.elem) + " : " + astToString(sg.body) + "}" })(unit)
+      ({ : sg.hasElem = Bool.false; op + lvl + ": " + astToStringWithLvl(sg.body, "") + "}" } ~
+       { : op + lvl + astToStringWithLvl(sg.elem, "") + " : " + astToStringWithLvl(sg.body, "") + "}" })(unit)
     } ~
     { : $ = AstNode.forLoop `fl;
-      "for " + astToString(fl.pattern) + " in " + astToString(fl.streamExpr) + " do " + astToString(fl.body) + " od"
+      "for" + lvl + " " + astToStringWithLvl(fl.pattern, "") + " in " + astToStringWithLvl(fl.streamExpr, "") + " do " + astToStringWithLvl(fl.body, "") + " od"
     } ~
     { : $ = AstNode.foreach `fe;
-      "foreach " + strJoin(", ", listMap(astToString, fe.bindings)) + " do " + astToString(fe.body) + " od"
+      "foreach" + lvl + " " + strJoin(", ", listMap({ Any`x =>> String : astToStringWithLvl(x, "") }, fe.bindings)) + " do " + astToStringWithLvl(fe.body, "") + " od"
+    } ~
+    { : $ = AstNode.idListType `il;
+      "(" + strJoin(":,", listMap({ Any`x =>> String : astToStringWithLvl(x, "") }, il.ids)) + " : " + astToStringWithLvl(il.typeExpr, "") + ")"
     } ~
     { : "<ast>" }
+  )
+};
+
+`astToString = { Any`n =>> String :
+  astToStringWithLvl(n, "")
+};
+
+# Extract raw literal text (stripping outer quotes) plus optional level suffix (for closure arrows)
+`astArrowToString = { Any`n =>> String :
+  n | (
+    { : $ = AstNode.withLevel `wl; astArrowToString(wl.inner) + wl.lvl } ~
+    { : $ = AstNode.literal `s;
+      ({ : s.length >= 2; startsWith(s, "\"") = Bool.true; endsWith(s, "\"") = Bool.true;
+         strSlice(s, 1, s.length - 1) } ~
+       { : s })(unit)
+    } ~
+    { : strTrim(astToString(n)) }
   )
 };
 
