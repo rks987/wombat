@@ -192,6 +192,55 @@ class TestStage0CodegenC(unittest.TestCase):
             self.assertEqual(cp_run.returncode, 0, cp_run.stderr)
             self.assertEqual(cp_run.stdout.strip(), "100")
 
+    def test_optimizations_tco_hamt_inline_fallback_and_methods(self) -> None:
+        code = """
+        %^import wombat.std.map
+        %^import wombat.std.list
+        %^import wombat.std.string
+
+        # Class 4: 200,000-iteration self tail-recursive loop (constant stack space via `_w_tco:`)
+        `runBigLoop = { Nat`limit ~>> Nat :
+            `i = local Nat 0;
+            `acc = local Nat 0;
+            `loop = { :
+                ({ : i.get > limit; acc.get } ~
+                 { : acc +:= i.get; i +:= 1; loop() })(unit)
+            };
+            loop()
+        };
+
+        # Class 1: Persistent 32-way HAMT Map & FinSet across 1,000 keys
+        `testHamt = { Unit _ ~>> (Nat * Bool * Nat) :
+            `m = local Map(Nat, Nat) emptyMap;
+            `s = local FinSet(Nat) emptyFinSet;
+            `k = local Nat 0;
+            `fill = { :
+                ({ : k.get >= 1000; unit } ~
+                 { : m := m.get.put(k.get, k.get × 3);
+                     s := s.get.add(k.get);
+                     k +:= 1;
+                     fill() })(unit)
+            };
+            fill();
+            `snap = m.get;
+            `m2 = snap.put(500, 999999);
+            # Verify persistence: `snap` unchanged while `m2` updated
+            (snap.get(500), s.get.has(777), m2.get(500))
+        };
+
+        (runBigLoop(200000), testHamt(unit))
+        """
+        c_src = CG.emit_c_from_source(code)
+        # Verify Class 2 & Class 4 optimizations actually fired in generated C!
+        self.assertIn("_w_tco:", c_src)
+        self.assertIn("w_map_put(", c_src)
+        self.assertIn("w_method_has(", c_src)
+
+        rc, out, err, cc_warn = _compile_and_run_c(code)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(cc_warn.strip(), "", f"unexpected compiler warnings:\n{cc_warn}")
+        self.assertEqual(out, "(20000100000, (1500, true, 999999))")
+
 
 if __name__ == "__main__":
     unittest.main()

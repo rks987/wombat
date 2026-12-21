@@ -33,6 +33,32 @@ static void *w_xrealloc(void *ptr, size_t n) {
     return p;
 }
 
+/* Fast bump-arena allocator for persistent/immutable runtime objects (WList, WStr,
+ * WTuple, WStruct, WVariant, WClosure, WHamtNode): 2-instruction allocation,
+ * zero per-object malloc header overhead, sequential cache-local layout. */
+#define W_ARENA_CHUNK_SIZE (4U * 1024U * 1024U)
+static unsigned char *g_arena_cur = NULL;
+static unsigned char *g_arena_end = NULL;
+
+static inline void *w_arena_alloc(size_t n) {
+    size_t sz = (n + 7U) & ~(size_t)7U;
+    if (sz == 0) sz = 8;
+    if (sz > (W_ARENA_CHUNK_SIZE / 4U)) return w_xmalloc(sz);
+    if (!g_arena_cur || (size_t)(g_arena_end - g_arena_cur) < sz) {
+        g_arena_cur = (unsigned char *)w_xmalloc(W_ARENA_CHUNK_SIZE);
+        g_arena_end = g_arena_cur + W_ARENA_CHUNK_SIZE;
+    }
+    void *p = g_arena_cur;
+    g_arena_cur += sz;
+    return p;
+}
+
+static inline void *w_arena_calloc(size_t n) {
+    void *p = w_arena_alloc(n);
+    if (n > 0) memset(p, 0, n);
+    return p;
+}
+
 /* -------------------------------------------------------------------------
  * Global CLI Args, Owner Tree, Generational Slot Table & Undo Log
  * ------------------------------------------------------------------------- */
@@ -45,6 +71,7 @@ typedef struct {
     uint32_t first_child;
     uint32_t next_sibling;
     bool is_region;
+    uint32_t inline_slots[4];
     uint32_t *slots;
     size_t slot_len;
     size_t slot_cap;
@@ -77,10 +104,52 @@ static WUndoEntry *g_undo = NULL;
 static size_t g_undo_len = 0;
 static size_t g_undo_cap = 0;
 static int g_tx_depth = 0;
+static uint32_t *g_tx_owner_marks = NULL;
+static size_t g_tx_owner_cap = 0;
+
+static uint64_t w_fnv1a(const char *data, size_t len) {
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (uint64_t)(unsigned char)data[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static char g_byte_chars[256][2];
+static WStr g_byte_strs[256];
+static WStr g_empty_str;
+static bool g_str_tables_init = false;
+
+static void w_init_str_tables(void) {
+    if (g_str_tables_init) return;
+    g_empty_str.len = 0;
+    g_empty_str.data = (char *)"";
+    g_empty_str.hash = w_fnv1a("", 0);
+    g_empty_str.has_hash = true;
+    for (int i = 0; i < 256; i++) {
+        g_byte_chars[i][0] = (char)i;
+        g_byte_chars[i][1] = '\0';
+        g_byte_strs[i].len = 1;
+        g_byte_strs[i].data = g_byte_chars[i];
+        g_byte_strs[i].hash = w_fnv1a(g_byte_chars[i], 1);
+        g_byte_strs[i].has_hash = true;
+    }
+    g_str_tables_init = true;
+}
+
+static inline uint64_t w_str_hash(WStr *s) {
+    if (!s->has_hash) {
+        s->hash = w_fnv1a(s->data, s->len);
+        s->has_hash = true;
+    }
+    return s->hash;
+}
 
 void w_rt_init(int argc, char **argv) {
     g_argc = argc;
     g_argv = argv;
+    w_init_str_tables();
     if (g_owner_len == 0) {
         g_owner_cap = 64;
         g_owners = (WOwner *)calloc(g_owner_cap, sizeof(WOwner));
@@ -100,11 +169,14 @@ void w_rt_set_cli_args(int argc, char **argv) {
 
 static void w_undo_record(uint32_t slot_id) {
     if (g_tx_depth <= 0) return;
+    WSlot *s = &g_slots[slot_id];
+    /* Any local/region slot created AFTER the innermost tx started cannot escape
+     * that tx, so rollback never needs to restore its previous value. */
+    if (s->owner_id != 0 && s->owner_id >= g_tx_owner_marks[g_tx_depth - 1]) return;
     if (g_undo_len >= g_undo_cap) {
         g_undo_cap = g_undo_cap ? g_undo_cap * 2 : 64;
         g_undo = (WUndoEntry *)w_xrealloc(g_undo, g_undo_cap * sizeof(WUndoEntry));
     }
-    WSlot *s = &g_slots[slot_id];
     WUndoEntry e;
     e.slot_id = slot_id;
     e.prev_val = s->val;
@@ -114,7 +186,11 @@ static void w_undo_record(uint32_t slot_id) {
 }
 
 size_t w_tx_begin(void) {
-    g_tx_depth++;
+    if ((size_t)g_tx_depth >= g_tx_owner_cap) {
+        g_tx_owner_cap = g_tx_owner_cap ? g_tx_owner_cap * 2 : 64;
+        g_tx_owner_marks = (uint32_t *)w_xrealloc(g_tx_owner_marks, g_tx_owner_cap * sizeof(uint32_t));
+    }
+    g_tx_owner_marks[g_tx_depth++] = (uint32_t)g_owner_len;
     return g_undo_len;
 }
 
@@ -257,8 +333,9 @@ WRes w_check_no_escape_from_owner(WVal val, uint32_t closed_owner) {
 void w_close_owner(uint32_t owner_id) {
     if (owner_id == 0 || owner_id >= g_owner_len) return;
     WOwner *ow = &g_owners[owner_id];
+    uint32_t *sarr = ow->slots ? ow->slots : ow->inline_slots;
     for (size_t i = 0; i < ow->slot_len; i++) {
-        uint32_t sid = ow->slots[i];
+        uint32_t sid = sarr[i];
         w_undo_record(sid);
         g_slots[sid].gen++;
     }
@@ -291,11 +368,19 @@ WRes w_alloc(uint8_t lifetime, uint32_t owner_id, bool has_init, WVal init_val, 
     g_slots[sid].owner_id = owner_id;
     if (owner_id != 0 && owner_id < g_owner_len) {
         WOwner *ow = &g_owners[owner_id];
-        if (ow->slot_len >= ow->slot_cap) {
-            ow->slot_cap = ow->slot_cap ? ow->slot_cap * 2 : 16;
-            ow->slots = (uint32_t *)w_xrealloc(ow->slots, ow->slot_cap * sizeof(uint32_t));
+        if (!ow->slots && ow->slot_len < 4) {
+            ow->inline_slots[ow->slot_len++] = sid;
+        } else {
+            if (!ow->slots) {
+                ow->slot_cap = 16;
+                ow->slots = (uint32_t *)w_xmalloc(ow->slot_cap * sizeof(uint32_t));
+                memcpy(ow->slots, ow->inline_slots, 4 * sizeof(uint32_t));
+            } else if (ow->slot_len >= ow->slot_cap) {
+                ow->slot_cap *= 2;
+                ow->slots = (uint32_t *)w_xrealloc(ow->slots, ow->slot_cap * sizeof(uint32_t));
+            }
+            ow->slots[ow->slot_len++] = sid;
         }
-        ow->slots[ow->slot_len++] = sid;
     }
     WVal ref_v;
     ref_v.tag = W_REF;
@@ -419,13 +504,24 @@ WRes w_region_new(WVal reg_val, bool has_init, WVal init_val, bool is_ptr) {
  * ------------------------------------------------------------------------- */
 
 WVal w_str_new(const char *s, size_t len) {
-    WStr *ws = (WStr *)w_xmalloc(sizeof(WStr));
-    ws->len = len;
-    ws->data = (char *)w_xmalloc(len + 1);
-    if (len > 0) memcpy(ws->data, s, len);
-    ws->data[len] = '\0';
+    if (!g_str_tables_init) w_init_str_tables();
     WVal v;
     v.tag = W_STR;
+    if (len == 0) {
+        v.as.str = &g_empty_str;
+        return v;
+    }
+    if (len == 1) {
+        v.as.str = &g_byte_strs[(unsigned char)s[0]];
+        return v;
+    }
+    WStr *ws = (WStr *)w_arena_alloc(sizeof(WStr));
+    ws->len = len;
+    ws->data = (char *)w_arena_alloc(len + 1);
+    memcpy(ws->data, s, len);
+    ws->data[len] = '\0';
+    ws->hash = 0;
+    ws->has_hash = false;
     v.as.str = ws;
     return v;
 }
@@ -436,9 +532,9 @@ WVal w_str_cstr(const char *s) {
 
 WVal w_tuple_new(size_t n, const WVal *items) {
     if (n == 0) return w_unit();
-    WTuple *t = (WTuple *)w_xmalloc(sizeof(WTuple));
+    WTuple *t = (WTuple *)w_arena_alloc(sizeof(WTuple));
     t->len = n;
-    t->items = (WVal *)w_xmalloc(n * sizeof(WVal));
+    t->items = (WVal *)w_arena_alloc(n * sizeof(WVal));
     memcpy(t->items, items, n * sizeof(WVal));
     bool hr = false;
     for (size_t i = 0; i < n; i++) {
@@ -456,19 +552,27 @@ WVal w_pair(WVal a, WVal b) {
     return w_tuple_new(2, items);
 }
 
+static WList g_empty_list_val = { 0, 0, NULL, false };
+
 WVal w_list_new(size_t n, const WVal *items) {
-    WListBuf *b = (WListBuf *)w_xmalloc(sizeof(WListBuf));
+    if (n == 0) {
+        WVal v;
+        v.tag = W_LIST;
+        v.as.list = &g_empty_list_val;
+        return v;
+    }
+    WListBuf *b = (WListBuf *)w_arena_alloc(sizeof(WListBuf));
     b->used = n;
     b->cap = n < 8 ? 8 : n;
     b->items = (WVal *)w_xmalloc(b->cap * sizeof(WVal));
     bool hr = false;
-    if (n > 0 && items) {
+    if (items) {
         memcpy(b->items, items, n * sizeof(WVal));
         for (size_t i = 0; i < n; i++) {
             if (w_val_has_ref(items[i])) { hr = true; break; }
         }
     }
-    WList *l = (WList *)w_xmalloc(sizeof(WList));
+    WList *l = (WList *)w_arena_alloc(sizeof(WList));
     l->offset = 0;
     l->len = n;
     l->buf = b;
@@ -480,14 +584,17 @@ WVal w_list_new(size_t n, const WVal *items) {
 }
 
 WVal w_list_empty(void) {
-    return w_list_new(0, NULL);
+    WVal v;
+    v.tag = W_LIST;
+    v.as.list = &g_empty_list_val;
+    return v;
 }
 
 WVal w_struct_new(const char *type_name, size_t n, const char **names, const WVal *vals) {
-    WStruct *st = (WStruct *)w_xmalloc(sizeof(WStruct));
+    WStruct *st = (WStruct *)w_arena_alloc(sizeof(WStruct));
     st->type_name = type_name;
     st->len = n;
-    st->fields = n ? (WField *)w_xmalloc(n * sizeof(WField)) : NULL;
+    st->fields = n ? (WField *)w_arena_alloc(n * sizeof(WField)) : NULL;
     bool hr = false;
     for (size_t i = 0; i < n; i++) {
         st->fields[i].name = names[i];
@@ -502,7 +609,7 @@ WVal w_struct_new(const char *type_name, size_t n, const char **names, const WVa
 }
 
 WVal w_variant_new(const char *union_name, const char *tag, WVal payload) {
-    WVariant *vr = (WVariant *)w_xmalloc(sizeof(WVariant));
+    WVariant *vr = (WVariant *)w_arena_alloc(sizeof(WVariant));
     vr->union_name = union_name;
     vr->tag = tag;
     vr->payload = payload;
@@ -514,10 +621,10 @@ WVal w_variant_new(const char *union_name, const char *tag, WVal payload) {
 }
 
 WVal w_closure_new(WFnPtr fn, size_t env_len, const WVal *env, const char *name) {
-    WClosure *cl = (WClosure *)w_xmalloc(sizeof(WClosure));
+    WClosure *cl = (WClosure *)w_arena_alloc(sizeof(WClosure));
     cl->fn = fn;
     cl->env_len = env_len;
-    cl->env = env_len ? (WVal *)w_xmalloc(env_len * sizeof(WVal)) : NULL;
+    cl->env = env_len ? (WVal *)w_arena_alloc(env_len * sizeof(WVal)) : NULL;
     if (env_len > 0 && env) memcpy(cl->env, env, env_len * sizeof(WVal));
     cl->name = name;
     WVal v;
@@ -527,10 +634,10 @@ WVal w_closure_new(WFnPtr fn, size_t env_len, const WVal *env, const char *name)
 }
 
 WVal w_closure_new_empty(WFnPtr fn, size_t env_len, const char *name) {
-    WClosure *cl = (WClosure *)w_xmalloc(sizeof(WClosure));
+    WClosure *cl = (WClosure *)w_arena_alloc(sizeof(WClosure));
     cl->fn = fn;
     cl->env_len = env_len;
-    cl->env = env_len ? (WVal *)calloc(env_len, sizeof(WVal)) : NULL;
+    cl->env = env_len ? (WVal *)w_arena_calloc(env_len * sizeof(WVal)) : NULL;
     cl->name = name;
     WVal v;
     v.tag = W_CLOSURE;
@@ -549,6 +656,9 @@ WRes w_deref(WVal v) {
     return w_ok(v);
 }
 
+static bool w_hamt_eq_map(const WHamtNode *a, WVal b_map);
+static bool w_hamt_eq_set(const WHamtNode *a, WVal b_set);
+
 bool w_eq(WVal a, WVal b) {
     if (a.tag == W_INT && b.tag == W_FLOAT) return (double)a.as.i == b.as.f;
     if (a.tag == W_FLOAT && b.tag == W_INT) return a.as.f == (double)b.as.i;
@@ -558,10 +668,12 @@ bool w_eq(WVal a, WVal b) {
         case W_BOOL: return a.as.b == b.as.b;
         case W_INT: return a.as.i == b.as.i;
         case W_FLOAT: return a.as.f == b.as.f;
-        case W_ATOM: return strcmp(a.as.atom, b.as.atom) == 0;
+        case W_ATOM: return a.as.atom == b.as.atom || strcmp(a.as.atom, b.as.atom) == 0;
         case W_STR:
-            return a.as.str->len == b.as.str->len &&
-                   memcmp(a.as.str->data, b.as.str->data, a.as.str->len) == 0;
+            if (a.as.str == b.as.str) return true;
+            if (a.as.str->len != b.as.str->len) return false;
+            if (a.as.str->has_hash && b.as.str->has_hash && a.as.str->hash != b.as.str->hash) return false;
+            return memcmp(a.as.str->data, b.as.str->data, a.as.str->len) == 0;
         case W_TUPLE:
             if (a.as.tup->len != b.as.tup->len) return false;
             for (size_t i = 0; i < a.as.tup->len; i++) {
@@ -575,19 +687,13 @@ bool w_eq(WVal a, WVal b) {
             }
             return true;
         case W_MAP:
+            if (a.as.map == b.as.map) return true;
             if (a.as.map->len != b.as.map->len) return false;
-            for (size_t i = 0; i < a.as.map->len; i++) {
-                WRes gv = w_map_get(b, a.as.map->entries[i].key);
-                if (!gv.ok || !w_eq(a.as.map->entries[i].val, gv.val)) return false;
-            }
-            return true;
+            return w_hamt_eq_map(a.as.map->root, b);
         case W_FINSET:
+            if (a.as.finset == b.as.finset) return true;
             if (a.as.finset->len != b.as.finset->len) return false;
-            for (size_t i = 0; i < a.as.finset->len; i++) {
-                WRes hv = w_finset_has(b, a.as.finset->items[i]);
-                if (!hv.ok || !hv.val.as.b) return false;
-            }
-            return true;
+            return w_hamt_eq_set(a.as.finset->root, b);
         case W_STRUCT:
             if (a.as.st->len != b.as.st->len) return false;
             for (size_t i = 0; i < a.as.st->len; i++) {
@@ -840,7 +946,7 @@ WRes w_list_uncons(WVal xs, WVal *out_head, WVal *out_tail) {
     if (dx.val.tag != W_LIST || dx.val.as.list->len == 0) return w_fail("cannot destructure empty List");
     WList *ol = dx.val.as.list;
     *out_head = w_list_get_unchecked(ol, 0);
-    WList *tl = (WList *)w_xmalloc(sizeof(WList));
+    WList *tl = (WList *)w_arena_alloc(sizeof(WList));
     tl->offset = ol->offset + 1;
     tl->len = ol->len - 1;
     tl->buf = ol->buf;
@@ -1202,6 +1308,18 @@ WRes w_str_slice(WVal s, WVal a, WVal b) {
     if (i < 0) i = 0;
     if (j > n) j = n;
     if (j <= i) return w_ok(w_str_new("", 0));
+    if (i == 0 && j == n) return w_ok(ds.val);
+    if (j == n && (j - i) > 1) {
+        WStr *ws = (WStr *)w_arena_alloc(sizeof(WStr));
+        ws->len = (size_t)(j - i);
+        ws->data = ds.val.as.str->data + i;
+        ws->hash = 0;
+        ws->has_hash = false;
+        WVal v;
+        v.tag = W_STR;
+        v.as.str = ws;
+        return w_ok(v);
+    }
     return w_ok(w_str_new(ds.val.as.str->data + i, (size_t)(j - i)));
 }
 
@@ -1477,7 +1595,7 @@ WRes w_list_append(WVal xs, WVal item) {
             b->items = (WVal *)w_xrealloc(b->items, b->cap * sizeof(WVal));
         }
         b->items[b->used++] = di.val;
-        WList *nl = (WList *)w_xmalloc(sizeof(WList));
+        WList *nl = (WList *)w_arena_alloc(sizeof(WList));
         nl->offset = ol->offset;
         nl->len = ol->len + 1;
         nl->buf = b;
@@ -1534,7 +1652,7 @@ WRes w_list_slice(WVal xs, WVal a, WVal b) {
     if (i < 0) i = 0;
     if (j > n) j = n;
     if (j <= i) return w_ok(w_list_empty());
-    WList *sl = (WList *)w_xmalloc(sizeof(WList));
+    WList *sl = (WList *)w_arena_alloc(sizeof(WList));
     sl->offset = dx.val.as.list->offset + (size_t)i;
     sl->len = (size_t)(j - i);
     sl->buf = dx.val.as.list->buf;
@@ -1659,17 +1777,311 @@ WRes w_list_all_true(WVal xs) {
 }
 
 /* -------------------------------------------------------------------------
- * Phase 0 Stdlib: Persistent Map & FinSet
+ * Phase 0 Stdlib: Persistent 32-way HAMT for Map & FinSet (Class 1 Rigid Spec Opt)
  * ------------------------------------------------------------------------- */
 
+struct WHamtNode {
+    bool is_leaf;
+    uint32_t bitmap;        /* internal node child presence mask (5 bits/level) */
+    uint64_t leaf_hash;     /* leaf bucket hash */
+    size_t count;           /* number of entries (leaf) or children (internal) */
+    union {
+        WMapEntry *entries;
+        WHamtNode **children;
+    } u;
+};
+
+static inline uint32_t w_popcount32(uint32_t x) {
+    x = x - ((x >> 1) & 0x55555555U);
+    x = (x & 0x33333333U) + ((x >> 2) & 0x33333333U);
+    return (((x + (x >> 4)) & 0x0F0F0F0FU) * 0x01010101U) >> 24;
+}
+
+static uint64_t w_splitmix64(uint64_t x) {
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+static uint64_t w_val_hash(WVal v) {
+    switch (v.tag) {
+        case W_UNIT: return 0x1111ULL;
+        case W_BOOL: return v.as.b ? 0x2223ULL : 0x2222ULL;
+        case W_INT:  return w_splitmix64((uint64_t)v.as.i);
+        case W_FLOAT: {
+            uint64_t bits = 0;
+            memcpy(&bits, &v.as.f, sizeof(bits));
+            return w_splitmix64(bits);
+        }
+        case W_ATOM: return w_fnv1a(v.as.atom, strlen(v.as.atom));
+        case W_STR:  return w_str_hash(v.as.str);
+        case W_TUPLE: {
+            uint64_t h = 0x3333ULL;
+            for (size_t i = 0; i < v.as.tup->len; i++) h = w_splitmix64(h ^ w_val_hash(v.as.tup->items[i]));
+            return h;
+        }
+        case W_LIST: {
+            uint64_t h = 0x4444ULL;
+            for (size_t i = 0; i < v.as.list->len; i++) h = w_splitmix64(h ^ w_val_hash(w_list_get_unchecked(v.as.list, i)));
+            return h;
+        }
+        case W_STRUCT: {
+            uint64_t h = 0x5555ULL;
+            for (size_t i = 0; i < v.as.st->len; i++) h = w_splitmix64(h ^ w_val_hash(v.as.st->fields[i].val));
+            return h;
+        }
+        case W_VARIANT:
+            return w_splitmix64(w_fnv1a(v.as.var->tag, strlen(v.as.var->tag)) ^ w_val_hash(v.as.var->payload));
+        case W_REF:
+            return w_splitmix64(((uint64_t)v.as.ref.slot_id << 32) | v.as.ref.gen);
+        default:
+            return 0x9999ULL;
+    }
+}
+
+static WHamtNode *w_hamt_leaf1(uint64_t hash, WVal k, WVal v) {
+    WHamtNode *n = (WHamtNode *)w_arena_alloc(sizeof(WHamtNode));
+    n->is_leaf = true;
+    n->bitmap = 0;
+    n->leaf_hash = hash;
+    n->count = 1;
+    n->u.entries = (WMapEntry *)w_arena_alloc(sizeof(WMapEntry));
+    n->u.entries[0].key = k;
+    n->u.entries[0].val = v;
+    return n;
+}
+
+static const WMapEntry *w_hamt_find(const WHamtNode *node, uint64_t hash, WVal k, unsigned shift) {
+    while (node != NULL) {
+        if (node->is_leaf) {
+            if (node->leaf_hash != hash) return NULL;
+            for (size_t i = 0; i < node->count; i++) {
+                if (w_eq(node->u.entries[i].key, k)) return &node->u.entries[i];
+            }
+            return NULL;
+        }
+        uint32_t bit = 1U << ((hash >> shift) & 31U);
+        if ((node->bitmap & bit) == 0) return NULL;
+        uint32_t idx = w_popcount32(node->bitmap & (bit - 1U));
+        node = node->u.children[idx];
+        shift += 5;
+    }
+    return NULL;
+}
+
+static WHamtNode *w_hamt_put(WHamtNode *node, uint64_t hash, WVal k, WVal v, unsigned shift, bool *added) {
+    if (node == NULL) {
+        *added = true;
+        return w_hamt_leaf1(hash, k, v);
+    }
+    if (node->is_leaf) {
+        if (node->leaf_hash == hash) {
+            for (size_t i = 0; i < node->count; i++) {
+                if (w_eq(node->u.entries[i].key, k)) {
+                    *added = false;
+                    WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+                    *nn = *node;
+                    nn->u.entries = (WMapEntry *)w_xmalloc(node->count * sizeof(WMapEntry));
+                    memcpy(nn->u.entries, node->u.entries, node->count * sizeof(WMapEntry));
+                    nn->u.entries[i].val = v;
+                    return nn;
+                }
+            }
+            *added = true;
+            WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+            nn->is_leaf = true;
+            nn->bitmap = 0;
+            nn->leaf_hash = hash;
+            nn->count = node->count + 1;
+            nn->u.entries = (WMapEntry *)w_xmalloc(nn->count * sizeof(WMapEntry));
+            memcpy(nn->u.entries, node->u.entries, node->count * sizeof(WMapEntry));
+            nn->u.entries[node->count].key = k;
+            nn->u.entries[node->count].val = v;
+            return nn;
+        }
+        /* Split leaf into internal node at current shift */
+        uint32_t old_frag = (uint32_t)((node->leaf_hash >> shift) & 31U);
+        uint32_t new_frag = (uint32_t)((hash >> shift) & 31U);
+        WHamtNode *in = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+        in->is_leaf = false;
+        in->leaf_hash = 0;
+        if (old_frag == new_frag) {
+            in->bitmap = 1U << old_frag;
+            in->count = 1;
+            in->u.children = (WHamtNode **)w_xmalloc(sizeof(WHamtNode *));
+            in->u.children[0] = w_hamt_put(node, hash, k, v, shift + 5, added);
+        } else {
+            *added = true;
+            WHamtNode *nl = w_hamt_leaf1(hash, k, v);
+            in->bitmap = (1U << old_frag) | (1U << new_frag);
+            in->count = 2;
+            in->u.children = (WHamtNode **)w_xmalloc(2 * sizeof(WHamtNode *));
+            if (old_frag < new_frag) {
+                in->u.children[0] = node;
+                in->u.children[1] = nl;
+            } else {
+                in->u.children[0] = nl;
+                in->u.children[1] = node;
+            }
+        }
+        return in;
+    }
+    uint32_t bit = 1U << ((hash >> shift) & 31U);
+    uint32_t idx = w_popcount32(node->bitmap & (bit - 1U));
+    WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+    nn->is_leaf = false;
+    nn->leaf_hash = 0;
+    if (node->bitmap & bit) {
+        WHamtNode *new_child = w_hamt_put(node->u.children[idx], hash, k, v, shift + 5, added);
+        nn->bitmap = node->bitmap;
+        nn->count = node->count;
+        nn->u.children = (WHamtNode **)w_xmalloc(node->count * sizeof(WHamtNode *));
+        memcpy(nn->u.children, node->u.children, node->count * sizeof(WHamtNode *));
+        nn->u.children[idx] = new_child;
+    } else {
+        *added = true;
+        nn->bitmap = node->bitmap | bit;
+        nn->count = node->count + 1;
+        nn->u.children = (WHamtNode **)w_xmalloc(nn->count * sizeof(WHamtNode *));
+        if (idx > 0) memcpy(nn->u.children, node->u.children, idx * sizeof(WHamtNode *));
+        nn->u.children[idx] = w_hamt_leaf1(hash, k, v);
+        if (idx < node->count) memcpy(nn->u.children + idx + 1, node->u.children + idx, (node->count - idx) * sizeof(WHamtNode *));
+    }
+    return nn;
+}
+
+static WHamtNode *w_hamt_remove(WHamtNode *node, uint64_t hash, WVal k, unsigned shift, bool *removed) {
+    if (node == NULL) return NULL;
+    if (node->is_leaf) {
+        if (node->leaf_hash != hash) return node;
+        for (size_t i = 0; i < node->count; i++) {
+            if (w_eq(node->u.entries[i].key, k)) {
+                *removed = true;
+                if (node->count == 1) return NULL;
+                WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+                nn->is_leaf = true;
+                nn->bitmap = 0;
+                nn->leaf_hash = hash;
+                nn->count = node->count - 1;
+                nn->u.entries = (WMapEntry *)w_xmalloc(nn->count * sizeof(WMapEntry));
+                size_t dst = 0;
+                for (size_t j = 0; j < node->count; j++) {
+                    if (j != i) nn->u.entries[dst++] = node->u.entries[j];
+                }
+                return nn;
+            }
+        }
+        return node;
+    }
+    uint32_t bit = 1U << ((hash >> shift) & 31U);
+    if ((node->bitmap & bit) == 0) return node;
+    uint32_t idx = w_popcount32(node->bitmap & (bit - 1U));
+    WHamtNode *new_child = w_hamt_remove(node->u.children[idx], hash, k, shift + 5, removed);
+    if (!*removed) return node;
+    if (new_child == NULL) {
+        if (node->count == 1) return NULL;
+        if (node->count == 2) {
+            WHamtNode *other = node->u.children[1 - idx];
+            if (other->is_leaf) return other;
+        }
+        WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+        nn->is_leaf = false;
+        nn->leaf_hash = 0;
+        nn->bitmap = node->bitmap & ~bit;
+        nn->count = node->count - 1;
+        nn->u.children = (WHamtNode **)w_xmalloc(nn->count * sizeof(WHamtNode *));
+        if (idx > 0) memcpy(nn->u.children, node->u.children, idx * sizeof(WHamtNode *));
+        if (idx + 1 < node->count) memcpy(nn->u.children + idx, node->u.children + idx + 1, (node->count - idx - 1) * sizeof(WHamtNode *));
+        return nn;
+    }
+    WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+    nn->is_leaf = false;
+    nn->leaf_hash = 0;
+    nn->bitmap = node->bitmap;
+    nn->count = node->count;
+    nn->u.children = (WHamtNode **)w_xmalloc(node->count * sizeof(WHamtNode *));
+    memcpy(nn->u.children, node->u.children, node->count * sizeof(WHamtNode *));
+    nn->u.children[idx] = new_child;
+    return nn;
+}
+
+static void w_hamt_collect(const WHamtNode *node, WVal *out, size_t *pos, int mode) {
+    /* mode: 0=keys, 1=vals, 2=pairs */
+    if (!node) return;
+    if (node->is_leaf) {
+        for (size_t i = 0; i < node->count; i++) {
+            if (mode == 0) out[(*pos)++] = node->u.entries[i].key;
+            else if (mode == 1) out[(*pos)++] = node->u.entries[i].val;
+            else out[(*pos)++] = w_pair(node->u.entries[i].key, node->u.entries[i].val);
+        }
+        return;
+    }
+    for (size_t i = 0; i < node->count; i++) w_hamt_collect(node->u.children[i], out, pos, mode);
+}
+
+static bool w_hamt_eq_map(const WHamtNode *a, WVal b_map) {
+    if (!a) return true;
+    if (a->is_leaf) {
+        for (size_t i = 0; i < a->count; i++) {
+            const WMapEntry *be = w_hamt_find(b_map.as.map->root, a->leaf_hash, a->u.entries[i].key, 0);
+            if (!be || !w_eq(a->u.entries[i].val, be->val)) return false;
+        }
+        return true;
+    }
+    for (size_t i = 0; i < a->count; i++) {
+        if (!w_hamt_eq_map(a->u.children[i], b_map)) return false;
+    }
+    return true;
+}
+
+static bool w_hamt_eq_set(const WHamtNode *a, WVal b_set) {
+    if (!a) return true;
+    if (a->is_leaf) {
+        for (size_t i = 0; i < a->count; i++) {
+            if (!w_hamt_find(b_set.as.finset->root, a->leaf_hash, a->u.entries[i].key, 0)) return false;
+        }
+        return true;
+    }
+    for (size_t i = 0; i < a->count; i++) {
+        if (!w_hamt_eq_set(a->u.children[i], b_set)) return false;
+    }
+    return true;
+}
+
+static void w_hamt_fprint(FILE *fp, const WHamtNode *node, bool is_map, bool *first) {
+    if (!node) return;
+    if (node->is_leaf) {
+        for (size_t i = 0; i < node->count; i++) {
+            if (!*first) fputs(", ", fp);
+            *first = false;
+            w_fprint_val(fp, node->u.entries[i].key);
+            if (is_map) {
+                fputs(" -> ", fp);
+                w_fprint_val(fp, node->u.entries[i].val);
+            }
+        }
+        return;
+    }
+    for (size_t i = 0; i < node->count; i++) w_hamt_fprint(fp, node->u.children[i], is_map, first);
+}
+
+static WMap g_empty_map = { 0, NULL };
+static WFinSet g_empty_finset = { 0, NULL };
+
 WVal w_map_empty(void) {
-    WMap *m = (WMap *)w_xmalloc(sizeof(WMap));
-    m->len = 0;
-    m->entries = NULL;
     WVal v;
     v.tag = W_MAP;
-    v.as.map = m;
+    v.as.map = &g_empty_map;
     return v;
+}
+
+WRes w_method_has(WVal obj, WVal k) {
+    WRes do_ = w_deref(obj);
+    if (!do_.ok) return do_;
+    if (do_.val.tag == W_MAP) return w_map_has(do_.val, k);
+    if (do_.val.tag == W_FINSET) return w_finset_has(do_.val, k);
+    return w_fail(".has expects Map or FinSet");
 }
 
 WRes w_map_put(WVal m, WVal k, WVal v) {
@@ -1678,28 +2090,12 @@ WRes w_map_put(WVal m, WVal k, WVal v) {
     if (!dk.ok) return dk;
     if (!dv.ok) return dv;
     if (dm.val.tag != W_MAP) return w_fail("map.put on non-Map");
-    WMap *old = dm.val.as.map;
-    size_t n = old->len;
-    WMapEntry *ents = (WMapEntry *)w_xmalloc((n + 1) * sizeof(WMapEntry));
-    bool found = false;
-    for (size_t i = 0; i < n; i++) {
-        if (w_eq(old->entries[i].key, dk.val)) {
-            ents[i].key = dk.val;
-            ents[i].val = dv.val;
-            found = true;
-        } else {
-            ents[i] = old->entries[i];
-        }
-    }
-    size_t new_len = n;
-    if (!found) {
-        ents[new_len].key = dk.val;
-        ents[new_len].val = dv.val;
-        new_len++;
-    }
-    WMap *nm = (WMap *)w_xmalloc(sizeof(WMap));
-    nm->len = new_len;
-    nm->entries = ents;
+    bool added = false;
+    uint64_t h = w_val_hash(dk.val);
+    WHamtNode *nr = w_hamt_put(dm.val.as.map->root, h, dk.val, dv.val, 0, &added);
+    WMap *nm = (WMap *)w_arena_alloc(sizeof(WMap));
+    nm->len = dm.val.as.map->len + (added ? 1 : 0);
+    nm->root = nr;
     WVal res;
     res.tag = W_MAP;
     res.as.map = nm;
@@ -1711,9 +2107,8 @@ WRes w_map_get(WVal m, WVal k) {
     if (!dm.ok) return dm;
     if (!dk.ok) return dk;
     if (dm.val.tag != W_MAP) return w_fail("map.get on non-Map");
-    for (size_t i = 0; i < dm.val.as.map->len; i++) {
-        if (w_eq(dm.val.as.map->entries[i].key, dk.val)) return w_ok(dm.val.as.map->entries[i].val);
-    }
+    const WMapEntry *e = w_hamt_find(dm.val.as.map->root, w_val_hash(dk.val), dk.val, 0);
+    if (e) return w_ok(e->val);
     return w_fail("map key not found");
 }
 
@@ -1723,9 +2118,8 @@ WRes w_map_get_or(WVal m, WVal k, WVal def) {
     if (!dk.ok) return dk;
     if (!dd.ok) return dd;
     if (dm.val.tag != W_MAP) return w_fail("map.getOr on non-Map");
-    for (size_t i = 0; i < dm.val.as.map->len; i++) {
-        if (w_eq(dm.val.as.map->entries[i].key, dk.val)) return w_ok(dm.val.as.map->entries[i].val);
-    }
+    const WMapEntry *e = w_hamt_find(dm.val.as.map->root, w_val_hash(dk.val), dk.val, 0);
+    if (e) return w_ok(e->val);
     return w_ok(dd.val);
 }
 
@@ -1734,10 +2128,8 @@ WRes w_map_has(WVal m, WVal k) {
     if (!dm.ok) return dm;
     if (!dk.ok) return dk;
     if (dm.val.tag != W_MAP) return w_fail("map.has on non-Map");
-    for (size_t i = 0; i < dm.val.as.map->len; i++) {
-        if (w_eq(dm.val.as.map->entries[i].key, dk.val)) return w_ok(w_bool(true));
-    }
-    return w_ok(w_bool(false));
+    const WMapEntry *e = w_hamt_find(dm.val.as.map->root, w_val_hash(dk.val), dk.val, 0);
+    return w_ok(w_bool(e != NULL));
 }
 
 WRes w_map_remove(WVal m, WVal k) {
@@ -1745,15 +2137,13 @@ WRes w_map_remove(WVal m, WVal k) {
     if (!dm.ok) return dm;
     if (!dk.ok) return dk;
     if (dm.val.tag != W_MAP) return w_fail("map.remove on non-Map");
-    WMap *old = dm.val.as.map;
-    WMapEntry *ents = old->len ? (WMapEntry *)w_xmalloc(old->len * sizeof(WMapEntry)) : NULL;
-    size_t len = 0;
-    for (size_t i = 0; i < old->len; i++) {
-        if (!w_eq(old->entries[i].key, dk.val)) ents[len++] = old->entries[i];
-    }
+    bool removed = false;
+    WHamtNode *nr = w_hamt_remove(dm.val.as.map->root, w_val_hash(dk.val), dk.val, 0, &removed);
+    if (!removed) return w_ok(dm.val);
+    if (nr == NULL) return w_ok(w_map_empty());
     WMap *nm = (WMap *)w_xmalloc(sizeof(WMap));
-    nm->len = len;
-    nm->entries = ents;
+    nm->len = dm.val.as.map->len - 1;
+    nm->root = nr;
     WVal res;
     res.tag = W_MAP;
     res.as.map = nm;
@@ -1771,10 +2161,10 @@ WRes w_map_keys(WVal m) {
     WRes dm = w_deref(m);
     if (!dm.ok) return dm;
     if (dm.val.tag != W_MAP) return w_fail("map.keys on non-Map");
-    size_t n = dm.val.as.map->len;
+    size_t n = dm.val.as.map->len, pos = 0;
     WVal *ks = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
-    for (size_t i = 0; i < n; i++) ks[i] = dm.val.as.map->entries[i].key;
-    WVal r = w_list_new(n, ks);
+    w_hamt_collect(dm.val.as.map->root, ks, &pos, 0);
+    WVal r = w_list_new(pos, ks);
     free(ks);
     return w_ok(r);
 }
@@ -1783,10 +2173,10 @@ WRes w_map_values(WVal m) {
     WRes dm = w_deref(m);
     if (!dm.ok) return dm;
     if (dm.val.tag != W_MAP) return w_fail("map.values on non-Map");
-    size_t n = dm.val.as.map->len;
+    size_t n = dm.val.as.map->len, pos = 0;
     WVal *vs = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
-    for (size_t i = 0; i < n; i++) vs[i] = dm.val.as.map->entries[i].val;
-    WVal r = w_list_new(n, vs);
+    w_hamt_collect(dm.val.as.map->root, vs, &pos, 1);
+    WVal r = w_list_new(pos, vs);
     free(vs);
     return w_ok(r);
 }
@@ -1795,10 +2185,10 @@ WRes w_map_entries(WVal m) {
     WRes dm = w_deref(m);
     if (!dm.ok) return dm;
     if (dm.val.tag != W_MAP) return w_fail("map.entries on non-Map");
-    size_t n = dm.val.as.map->len;
+    size_t n = dm.val.as.map->len, pos = 0;
     WVal *ps = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
-    for (size_t i = 0; i < n; i++) ps[i] = w_pair(dm.val.as.map->entries[i].key, dm.val.as.map->entries[i].val);
-    WVal r = w_list_new(n, ps);
+    w_hamt_collect(dm.val.as.map->root, ps, &pos, 2);
+    WVal r = w_list_new(pos, ps);
     free(ps);
     return w_ok(r);
 }
@@ -1819,12 +2209,9 @@ WRes w_map_from_list(WVal xs) {
 }
 
 WVal w_finset_empty(void) {
-    WFinSet *s = (WFinSet *)w_xmalloc(sizeof(WFinSet));
-    s->len = 0;
-    s->items = NULL;
     WVal v;
     v.tag = W_FINSET;
-    v.as.finset = s;
+    v.as.finset = &g_empty_finset;
     return v;
 }
 
@@ -1833,10 +2220,8 @@ WRes w_finset_has(WVal s, WVal x) {
     if (!ds.ok) return ds;
     if (!dx.ok) return dx;
     if (ds.val.tag != W_FINSET) return w_fail("finset.has on non-FinSet");
-    for (size_t i = 0; i < ds.val.as.finset->len; i++) {
-        if (w_eq(ds.val.as.finset->items[i], dx.val)) return w_ok(w_bool(true));
-    }
-    return w_ok(w_bool(false));
+    const WMapEntry *e = w_hamt_find(ds.val.as.finset->root, w_val_hash(dx.val), dx.val, 0);
+    return w_ok(w_bool(e != NULL));
 }
 
 WRes w_finset_add(WVal s, WVal x) {
@@ -1844,14 +2229,13 @@ WRes w_finset_add(WVal s, WVal x) {
     if (!ds.ok) return ds;
     if (!dx.ok) return dx;
     if (ds.val.tag != W_FINSET) return w_fail("finset.add on non-FinSet");
-    if (w_finset_has(ds.val, dx.val).val.as.b) return w_ok(ds.val);
-    size_t n = ds.val.as.finset->len;
-    WVal *buf = (WVal *)w_xmalloc((n + 1) * sizeof(WVal));
-    if (n > 0) memcpy(buf, ds.val.as.finset->items, n * sizeof(WVal));
-    buf[n] = dx.val;
+    uint64_t h = w_val_hash(dx.val);
+    if (w_hamt_find(ds.val.as.finset->root, h, dx.val, 0) != NULL) return w_ok(ds.val);
+    bool added = false;
+    WHamtNode *nr = w_hamt_put(ds.val.as.finset->root, h, dx.val, w_unit(), 0, &added);
     WFinSet *ns = (WFinSet *)w_xmalloc(sizeof(WFinSet));
-    ns->len = n + 1;
-    ns->items = buf;
+    ns->len = ds.val.as.finset->len + (added ? 1 : 0);
+    ns->root = nr;
     WVal v;
     v.tag = W_FINSET;
     v.as.finset = ns;
@@ -1863,14 +2247,13 @@ WRes w_finset_remove(WVal s, WVal x) {
     if (!ds.ok) return ds;
     if (!dx.ok) return dx;
     if (ds.val.tag != W_FINSET) return w_fail("finset.remove on non-FinSet");
-    size_t n = ds.val.as.finset->len, len = 0;
-    WVal *buf = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
-    for (size_t i = 0; i < n; i++) {
-        if (!w_eq(ds.val.as.finset->items[i], dx.val)) buf[len++] = ds.val.as.finset->items[i];
-    }
+    bool removed = false;
+    WHamtNode *nr = w_hamt_remove(ds.val.as.finset->root, w_val_hash(dx.val), dx.val, 0, &removed);
+    if (!removed) return w_ok(ds.val);
+    if (nr == NULL) return w_ok(w_finset_empty());
     WFinSet *ns = (WFinSet *)w_xmalloc(sizeof(WFinSet));
-    ns->len = len;
-    ns->items = buf;
+    ns->len = ds.val.as.finset->len - 1;
+    ns->root = nr;
     WVal v;
     v.tag = W_FINSET;
     v.as.finset = ns;
@@ -1888,7 +2271,12 @@ WRes w_finset_to_list(WVal s) {
     WRes ds = w_deref(s);
     if (!ds.ok) return ds;
     if (ds.val.tag != W_FINSET) return w_fail("finset.toList on non-FinSet");
-    return w_ok(w_list_new(ds.val.as.finset->len, ds.val.as.finset->items));
+    size_t n = ds.val.as.finset->len, pos = 0;
+    WVal *xs = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
+    w_hamt_collect(ds.val.as.finset->root, xs, &pos, 0);
+    WVal r = w_list_new(pos, xs);
+    free(xs);
+    return w_ok(r);
 }
 
 WRes w_finset_from_list(WVal xs) {
@@ -1907,9 +2295,10 @@ WRes w_finset_union(WVal a, WVal b) {
     if (!da.ok) return da;
     if (!db.ok) return db;
     if (da.val.tag != W_FINSET || db.val.tag != W_FINSET) return w_fail("finset.union expects FinSets");
+    WVal bl = w_finset_to_list(db.val).val;
     WVal s = da.val;
-    for (size_t i = 0; i < db.val.as.finset->len; i++) {
-        s = w_finset_add(s, db.val.as.finset->items[i]).val;
+    for (size_t i = 0; i < bl.as.list->len; i++) {
+        s = w_finset_add(s, w_list_get_unchecked(bl.as.list, i)).val;
     }
     return w_ok(s);
 }
@@ -1919,11 +2308,11 @@ WRes w_finset_inter(WVal a, WVal b) {
     if (!da.ok) return da;
     if (!db.ok) return db;
     if (da.val.tag != W_FINSET || db.val.tag != W_FINSET) return w_fail("finset.inter expects FinSets");
+    WVal al = w_finset_to_list(da.val).val;
     WVal s = w_finset_empty();
-    for (size_t i = 0; i < da.val.as.finset->len; i++) {
-        if (w_finset_has(db.val, da.val.as.finset->items[i]).val.as.b) {
-            s = w_finset_add(s, da.val.as.finset->items[i]).val;
-        }
+    for (size_t i = 0; i < al.as.list->len; i++) {
+        WVal item = w_list_get_unchecked(al.as.list, i);
+        if (w_finset_has(db.val, item).val.as.b) s = w_finset_add(s, item).val;
     }
     return w_ok(s);
 }
@@ -1933,11 +2322,11 @@ WRes w_finset_diff(WVal a, WVal b) {
     if (!da.ok) return da;
     if (!db.ok) return db;
     if (da.val.tag != W_FINSET || db.val.tag != W_FINSET) return w_fail("finset.diff expects FinSets");
+    WVal al = w_finset_to_list(da.val).val;
     WVal s = w_finset_empty();
-    for (size_t i = 0; i < da.val.as.finset->len; i++) {
-        if (!w_finset_has(db.val, da.val.as.finset->items[i]).val.as.b) {
-            s = w_finset_add(s, da.val.as.finset->items[i]).val;
-        }
+    for (size_t i = 0; i < al.as.list->len; i++) {
+        WVal item = w_list_get_unchecked(al.as.list, i);
+        if (!w_finset_has(db.val, item).val.as.b) s = w_finset_add(s, item).val;
     }
     return w_ok(s);
 }
@@ -2123,24 +2512,20 @@ void w_fprint_val(FILE *fp, WVal v) {
             }
             fputc(']', fp);
             break;
-        case W_MAP:
+        case W_MAP: {
             fputc('{', fp);
-            for (size_t i = 0; i < v.as.map->len; i++) {
-                if (i > 0) fputs(", ", fp);
-                w_fprint_val(fp, v.as.map->entries[i].key);
-                fputs(" -> ", fp);
-                w_fprint_val(fp, v.as.map->entries[i].val);
-            }
+            bool first = true;
+            w_hamt_fprint(fp, v.as.map->root, true, &first);
             fputc('}', fp);
             break;
-        case W_FINSET:
+        }
+        case W_FINSET: {
             fputc('{', fp);
-            for (size_t i = 0; i < v.as.finset->len; i++) {
-                if (i > 0) fputs(", ", fp);
-                w_fprint_val(fp, v.as.finset->items[i]);
-            }
+            bool first = true;
+            w_hamt_fprint(fp, v.as.finset->root, false, &first);
             fputc('}', fp);
             break;
+        }
         case W_STRUCT:
             fprintf(fp, "@<%s:", v.as.st->type_name);
             for (size_t i = 0; i < v.as.st->len; i++) {

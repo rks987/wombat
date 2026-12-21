@@ -276,6 +276,11 @@ class _FnContext:
     owner_var: str = "0"
     uses_local: bool = False
     yield_acc_var: Optional[str] = None  # non-None when emitting inside a stream generator
+    fail_label: str = ""
+    fail_res_var: str = ""
+    fail_used: bool = False
+    tco_name: str = ""
+    tco_used: bool = False
 
     def tmp(self, prefix: str = "t") -> str:
         self.tmp_counter += 1
@@ -283,6 +288,21 @@ class _FnContext:
 
     def emit(self, line: str) -> None:
         self.lines.append("    " + line)
+
+    def fail_on_err(self, r_var: str) -> str:
+        if self.fail_label:
+            self.fail_used = True
+            return f"if (!{r_var}.ok) {{ {self.fail_res_var} = {r_var}; goto {self.fail_label}; }}"
+        return f"if (!{r_var}.ok) return {r_var};"
+
+    def fail_now(self, r_expr: str) -> str:
+        if self.fail_label:
+            self.fail_used = True
+            return f"{{ {self.fail_res_var} = {r_expr}; goto {self.fail_label}; }}"
+        return f"return {r_expr};"
+
+    def fail_msg(self, msg: str) -> str:
+        return self.fail_now(f"w_fail({_c_escape_str(msg)})")
 
 
 class CCodegen:
@@ -499,14 +519,14 @@ class CCodegen:
             if isinstance(p, A.AstTuple):
                 for i, m in enumerate(p.members):
                     t_i = ctx.tmp("pt")
-                    ctx.emit(f"WRes {t_i} = w_tuple_get({val_expr}, {i}); if (!{t_i}.ok) return {t_i};")
+                    ctx.emit(f"WRes {t_i} = w_tuple_get({val_expr}, {i}); {ctx.fail_on_err(t_i)}")
                     self._emit_pat_bind(m, f"{t_i}.val", ctx)
                 return
         if _is_op(pat, OP_COMMA) or isinstance(pat, A.AstTuple):
             members = _unpack_comma(pat)
             for i, m in enumerate(members):
                 t_i = ctx.tmp("pt")
-                ctx.emit(f"WRes {t_i} = w_tuple_get({val_expr}, {i}); if (!{t_i}.ok) return {t_i};")
+                ctx.emit(f"WRes {t_i} = w_tuple_get({val_expr}, {i}); {ctx.fail_on_err(t_i)}")
                 self._emit_pat_bind(m, f"{t_i}.val", ctx)
             return
         if _is_op(pat, OP_LIST_CONS):
@@ -516,7 +536,7 @@ class CCodegen:
                 tl = ctx.tmp("tl")
                 ur = ctx.tmp("uc")
                 ctx.emit(f"WVal {hd}, {tl};")
-                ctx.emit(f"WRes {ur} = w_list_uncons({val_expr}, &{hd}, &{tl}); if (!{ur}.ok) return {ur};")
+                ctx.emit(f"WRes {ur} = w_list_uncons({val_expr}, &{hd}, &{tl}); {ctx.fail_on_err(ur)}")
                 self._emit_pat_bind(p.members[0], hd, ctx)
                 self._emit_pat_bind(p.members[1], tl, ctx)
                 return
@@ -540,8 +560,8 @@ class CCodegen:
             ):
                 tag = fn.param().const
                 dv = ctx.tmp("vd")
-                ctx.emit(f"WRes {dv} = w_deref({val_expr}); if (!{dv}.ok) return {dv};")
-                ctx.emit(f'if ({dv}.val.tag != W_VARIANT || strcmp({dv}.val.as.var->tag, {_c_escape_str(tag)}) != 0) return w_fail("variant mismatch");')
+                ctx.emit(f"WRes {dv} = w_deref({val_expr}); {ctx.fail_on_err(dv)}")
+                ctx.emit(f"if ({dv}.val.tag != W_VARIANT || strcmp({dv}.val.as.var->tag, {_c_escape_str(tag)}) != 0) {ctx.fail_msg('variant mismatch')}")
                 self._emit_pat_bind(arg, f"{dv}.val.as.var->payload", ctx)
                 return
             if _is_type_expr_node(fn, self.known_types):
@@ -550,19 +570,19 @@ class CCodegen:
                     val_use = val_expr
                     if not (isinstance(fn, A.AstCall) and isinstance(fn.funct(), A.AstIdentifier) and fn.funct().identifier in ("Assignable", "Pointer")):
                         dv = ctx.tmp("pd")
-                        ctx.emit(f"WRes {dv} = w_deref({val_expr}); if (!{dv}.ok) return {dv};")
+                        ctx.emit(f"WRes {dv} = w_deref({val_expr}); {ctx.fail_on_err(dv)}")
                         val_use = f"{dv}.val"
                     self._emit_pat_bind(arg, val_use, ctx)
                     return
                 if isinstance(arg, A.AstLiteral):
                     lit_v = self._emit_expr(arg, ctx)
                     eq_r = ctx.tmp("peq")
-                    ctx.emit(f"WRes {eq_r} = w_eq_or_fail({val_expr}, {lit_v}); if (!{eq_r}.ok) return {eq_r};")
+                    ctx.emit(f"WRes {eq_r} = w_eq_or_fail({val_expr}, {lit_v}); {ctx.fail_on_err(eq_r)}")
                     return
         if isinstance(pat, A.AstLiteral):
             lit_v = self._emit_expr(pat, ctx)
             eq_r = ctx.tmp("peq")
-            ctx.emit(f"WRes {eq_r} = w_eq_or_fail({val_expr}, {lit_v}); if (!{eq_r}.ok) return {eq_r};")
+            ctx.emit(f"WRes {eq_r} = w_eq_or_fail({val_expr}, {lit_v}); {ctx.fail_on_err(eq_r)}")
             return
         # Bare type name in domain header (e.g. `{ Nat =>> Nat : ... }`): no binding, just deref check
         if isinstance(pat, A.AstIdentifier) and pat.identifier in self.known_types:
@@ -570,7 +590,7 @@ class CCodegen:
         # Otherwise equality match against an already-bound variable/expression
         rhs_v = self._emit_expr(pat, ctx)
         eq_r = ctx.tmp("peq")
-        ctx.emit(f"WRes {eq_r} = w_eq_or_fail({val_expr}, {rhs_v}); if (!{eq_r}.ok) return {eq_r};")
+        ctx.emit(f"WRes {eq_r} = w_eq_or_fail({val_expr}, {rhs_v}); {ctx.fail_on_err(eq_r)}")
 
     def _emit_closure(self, node: A.AstClosure, ctx: _FnContext, name_hint: str = "closure", self_name: Optional[str] = None) -> str:
         fn_name = self._new_fn_name(name_hint)
@@ -584,6 +604,8 @@ class CCodegen:
 
         sub_ctx = _FnContext(fn_name=fn_name)
         sub_ctx.uses_local = self._uses_local(node.expr)
+        if self_name and not sub_ctx.uses_local and node.codomain is None:
+            sub_ctx.tco_name = self_name
         for idx, fv in enumerate(free_vars):
             sub_ctx.locals_map[fv] = f"env[{idx}]"
         sub_ctx.locals_map["$"] = "arg"
@@ -594,7 +616,7 @@ class CCodegen:
             sub_ctx.emit("uint32_t _frame_owner = w_new_owner(0, false);")
 
         self._emit_pat_bind(node.domain, "arg", sub_ctx)
-        res_expr = self._emit_expr(node.expr, sub_ctx)
+        res_expr = self._emit_expr(node.expr, sub_ctx, is_tail=bool(sub_ctx.tco_name))
 
         # Auto-deref trailing Assignable if explicit non-Assignable codomain (e.g. `sum = { ... ~>> Nat : ... ; s }`)
         cod_is_non_ref = (
@@ -614,7 +636,10 @@ class CCodegen:
 
         sub_ctx.emit(f"return w_ok({res_expr});")
         self.fn_decls.append(f"static WRes {fn_name}(WVal *env, WVal arg);")
-        body_lines = [f"static WRes {fn_name}(WVal *env, WVal arg) {{", "    (void)env; (void)arg;"] + sub_ctx.lines + ["}"]
+        hdr = [f"static WRes {fn_name}(WVal *env, WVal arg) {{", "    (void)env; (void)arg;"]
+        if sub_ctx.tco_used:
+            hdr.append("    _w_tco: ;")
+        body_lines = hdr + sub_ctx.lines + ["}"]
         self.fn_defs.append("\n".join(body_lines))
 
         cl_var = ctx.tmp("cl")
@@ -686,11 +711,107 @@ class CCodegen:
         r = ctx.tmp("al")
         ctx.emit(
             f"WRes {r} = w_alloc({lifetime_c}, {owner_expr}, {'true' if has_init else 'false'}, {init_expr}, {'true' if is_ptr else 'false'}); "
-            f"if (!{r}.ok) return {r};"
+            f"{ctx.fail_on_err(r)}"
         )
         return f"{r}.val"
 
-    def _emit_expr(self, node: A.AstNode, ctx: _FnContext, name_hint: str = "") -> str:
+    def _flatten_inline_closures(self, node: A.AstNode) -> Optional[List[A.AstClosure]]:
+        if isinstance(node, A.AstClosure):
+            return [node]
+        if _is_fallback_op(node):
+            p = node.param()
+            if isinstance(p, A.AstTuple) and len(p.members) == 2:
+                lhs = self._flatten_inline_closures(p.members[0])
+                rhs = self._flatten_inline_closures(p.members[1])
+                if lhs is not None and rhs is not None:
+                    return lhs + rhs
+        return None
+
+    def _emit_inline_fallback(self, branches: List[A.AstClosure], arg_node: A.AstNode, ctx: _FnContext, discard: bool = False, is_tail: bool = False) -> str:
+        """Beta-reduce `(C1 ~ ... ~ Ck)(arg)` / `arg | (C1 ~ ... ~ Ck)` directly inline (Class 2 opt)."""
+        arg_v = self._emit_expr(arg_node, ctx)
+        fb_arg = ctx.tmp("fba")
+        fb_res = ctx.tmp("fbr")
+        fb_err = ctx.tmp("fbe")
+        fb_ok = ctx.tmp("fbo")
+        ctx.emit(f"WVal {fb_arg} = {arg_v}; (void){fb_arg};")
+        ctx.emit(f"WVal {fb_res} = w_unit();")
+        ctx.emit(f"WRes {fb_err} = w_fail(\"fallback exhausted\");")
+        ctx.emit(f"bool {fb_ok} = false;")
+        saved_locals = dict(ctx.locals_map)
+        saved_owner = ctx.owner_var
+        saved_fl = ctx.fail_label
+        saved_fr = ctx.fail_res_var
+        saved_fu = ctx.fail_used
+
+        for b_idx, br in enumerate(branches):
+            is_last_br = (b_idx == len(branches) - 1)
+            need_tx = not is_last_br
+            flbl = ctx.tmp("fbfail")
+            dlbl = ctx.tmp("fbdone")
+            txv = ctx.tmp("fbtx")
+            b_uses_local = self._uses_local(br.expr)
+            ctx.emit(f"if (!{fb_ok}) {{")
+            if need_tx:
+                ctx.emit(f"size_t {txv} = w_tx_begin();")
+            if b_uses_local:
+                bo = ctx.tmp("fbown")
+                ctx.emit(f"uint32_t {bo} = w_new_owner({saved_owner}, false);")
+                ctx.owner_var = bo
+            else:
+                bo = ""
+                ctx.owner_var = saved_owner
+            ctx.locals_map = dict(saved_locals)
+            ctx.locals_map["$"] = fb_arg
+            ctx.locals_map["$in"] = fb_arg
+            ctx.fail_label = flbl
+            ctx.fail_res_var = fb_err
+            ctx.fail_used = False
+
+            self._emit_pat_bind(br.domain, fb_arg, ctx)
+            can_tco = is_tail and is_last_br and not need_tx and not b_uses_local and br.codomain is None
+            res_expr = self._emit_expr(br.expr, ctx, discard=(discard and not b_uses_local), is_tail=can_tco)
+
+            cod_is_non_ref = (
+                br.codomain is not None
+                and not (isinstance(br.codomain, A.AstCall) and isinstance(br.codomain.funct(), A.AstIdentifier) and br.codomain.funct().identifier in ("Assignable", "Pointer"))
+            )
+            if cod_is_non_ref:
+                dv = ctx.tmp("retd")
+                ctx.emit(f"WRes {dv} = w_deref({res_expr}); {ctx.fail_on_err(dv)}")
+                res_expr = f"{dv}.val"
+
+            if b_uses_local:
+                esc = ctx.tmp("esc")
+                ctx.emit(f"WRes {esc} = w_check_no_escape_from_owner({res_expr}, {bo});")
+                ctx.emit(f"if (!{esc}.ok) {{ {fb_err} = {esc}; goto {flbl}; }}")
+                ctx.fail_used = True
+                ctx.emit(f"w_close_owner({bo});")
+
+            if need_tx:
+                ctx.emit(f"w_tx_commit({txv});")
+            ctx.emit(f"{fb_res} = {res_expr};")
+            ctx.emit(f"{fb_ok} = true;")
+            if ctx.fail_used:
+                ctx.emit(f"goto {dlbl};")
+                ctx.emit(f"{flbl}: ;")
+                if b_uses_local:
+                    ctx.emit(f"w_close_owner({bo});")
+                if need_tx:
+                    ctx.emit(f"w_tx_rollback({txv});")
+                ctx.emit(f"{dlbl}: ;")
+            ctx.emit("}")
+
+        ctx.locals_map = saved_locals
+        ctx.owner_var = saved_owner
+        ctx.fail_label = saved_fl
+        ctx.fail_res_var = saved_fr
+        ctx.fail_used = saved_fu
+        ctx.emit(f"if (!{fb_ok}) {ctx.fail_now(fb_err)}")
+        ctx.emit(f"(void){fb_res};")
+        return fb_res
+
+    def _emit_expr(self, node: A.AstNode, ctx: _FnContext, name_hint: str = "", discard: bool = False, is_tail: bool = False) -> str:
         # 1. Literals
         if isinstance(node, A.AstLiteral):
             raw = node.const
@@ -725,7 +846,7 @@ class CCodegen:
                 return "w_unit()"
             if nm in ("$Bottom", '{["⊥"]}'):
                 r = ctx.tmp("bot")
-                ctx.emit(f'WRes {r} = w_fail("⊥"); return {r};')
+                ctx.emit(f'WRes {r} = w_fail("⊥"); {ctx.fail_now(r)}')
                 return "w_unit()"
             if nm in ctx.locals_map:
                 return ctx.locals_map[nm]
@@ -767,8 +888,9 @@ class CCodegen:
             if not stmts:
                 return "w_unit()"
             last = "w_unit()"
-            for s in stmts:
-                last = self._emit_expr(s, ctx)
+            for i, s in enumerate(stmts):
+                is_last = (i == len(stmts) - 1)
+                last = self._emit_expr(s, ctx, discard=(discard if is_last else True), is_tail=(is_tail if is_last else False))
             return last
 
         # 6. Success target `| expr`
@@ -776,7 +898,7 @@ class CCodegen:
             v = self._emit_expr(node.expr, ctx)
             tv = ctx.tmp("st")
             ctx.emit(f"WVal {tv} = {v};")
-            ctx.emit(f'if ({tv}.tag == W_BOOL && !{tv}.as.b) return w_fail("success target received Bool.false");')
+            ctx.emit(f"if ({tv}.tag == W_BOOL && !{tv}.as.b) {ctx.fail_msg('success target received Bool.false')}")
             return tv
 
         # 7. Closure literal
@@ -786,22 +908,43 @@ class CCodegen:
         # 8. Stream generator `{' ... }` / `{~' ... }`
         if isinstance(node, A.AstStreamGen):
             acc_r = ctx.tmp("sref")
-            ctx.emit(f"WRes _sr_{acc_r} = w_alloc(W_LT_HEAP, 0, true, w_list_empty(), false); if (!_sr_{acc_r}.ok) return _sr_{acc_r};")
+            ctx.emit(f"WRes _sr_{acc_r} = w_alloc(W_LT_HEAP, 0, true, w_list_empty(), false); {ctx.fail_on_err(f'_sr_{acc_r}')}")
             ctx.emit(f"WVal {acc_r} = _sr_{acc_r}.val;")
             old_acc = ctx.yield_acc_var
             ctx.yield_acc_var = f"__REF__{acc_r}"
             self._emit_expr(node.expr, ctx)
             ctx.yield_acc_var = old_acc
             rd = ctx.tmp("srd")
-            ctx.emit(f"WRes {rd} = w_read_ref({acc_r}); if (!{rd}.ok) return {rd};")
+            ctx.emit(f"WRes {rd} = w_read_ref({acc_r}); {ctx.fail_on_err(rd)}")
             return f"w_stream_from_list({rd}.val)"
 
         # 9. `for pat in iterable do body od`
         if isinstance(node, A.AstForLoop):
             it_v = self._emit_expr(node.stream_expr, ctx)
+            if discard and ctx.yield_acc_var is None and not self._uses_local(node.body):
+                di = ctx.tmp("fdi")
+                fl = ctx.tmp("fl")
+                fi = ctx.tmp("fi")
+                fitem = ctx.tmp("fit")
+                ctx.emit(f"WRes {di} = w_deref({it_v}); {ctx.fail_on_err(di)}")
+                ctx.emit(f"if ({di}.val.tag == W_LIST) {{")
+                ctx.emit(f"WList *{fl} = {di}.val.as.list;")
+                ctx.emit(f"for (size_t {fi} = 0; {fi} < {fl}->len; {fi}++) {{")
+                ctx.emit(f"WVal {fitem} = w_list_get_unchecked({fl}, {fi}); (void){fitem};")
+                saved_l = dict(ctx.locals_map)
+                self._emit_pat_bind(node.pattern, fitem, ctx)
+                self._emit_expr(node.body, ctx, discard=True)
+                ctx.locals_map = saved_l
+                ctx.emit("}")
+                ctx.emit("} else {")
+                body_cl = self._emit_for_body_closure(node, ctx, yield_acc_ref=ctx.yield_acc_var)
+                fr = ctx.tmp("for")
+                ctx.emit(f"WRes {fr} = w_for_each({di}.val, {body_cl}); {ctx.fail_on_err(fr)}")
+                ctx.emit("}")
+                return "w_unit()"
             body_cl = self._emit_for_body_closure(node, ctx, yield_acc_ref=ctx.yield_acc_var)
             fr = ctx.tmp("for")
-            ctx.emit(f"WRes {fr} = w_for_each({it_v}, {body_cl}); if (!{fr}.ok) return {fr};")
+            ctx.emit(f"WRes {fr} = w_for_each({it_v}, {body_cl}); {ctx.fail_on_err(fr)}")
             return f"{fr}.val"
 
         # 10. Equality / Binding `lhs = rhs`
@@ -810,7 +953,7 @@ class CCodegen:
 
         # 11. Calls & Operators
         if isinstance(node, A.AstCall):
-            return self._emit_call(node, ctx, name_hint=name_hint)
+            return self._emit_call(node, ctx, name_hint=name_hint, discard=discard, is_tail=is_tail)
 
         raise ValueError(f"wcodegen: unsupported AST node {type(node).__name__}: {node}")
 
@@ -891,10 +1034,10 @@ class CCodegen:
         lv = self._emit_expr(node.lhs, ctx)
         rv = self._emit_expr(node.rhs, ctx)
         er = ctx.tmp("eq")
-        ctx.emit(f"WRes {er} = w_eq_or_fail({lv}, {rv}); if (!{er}.ok) return {er};")
+        ctx.emit(f"WRes {er} = w_eq_or_fail({lv}, {rv}); {ctx.fail_on_err(er)}")
         return f"{er}.val"
 
-    def _emit_call(self, node: A.AstCall, ctx: _FnContext, name_hint: str = "") -> str:
+    def _emit_call(self, node: A.AstCall, ctx: _FnContext, name_hint: str = "", discard: bool = False, is_tail: bool = False) -> str:
         fn = node.funct()
         param = node.param()
 
@@ -912,7 +1055,7 @@ class CCodegen:
             lv = self._emit_expr(parts[0], ctx)
             rv = self._emit_expr(parts[1], ctx)
             r = ctx.tmp("wr")
-            ctx.emit(f"WRes {r} = w_write_ref({lv}, {rv}); if (!{r}.ok) return {r};")
+            ctx.emit(f"WRes {r} = w_write_ref({lv}, {rv}); {ctx.fail_on_err(r)}")
             return f"{r}.val"
         for op_id, sym in ((OP_ADD_ASSIGN, "+"), (OP_SUB_ASSIGN, "-"), (OP_MUL_ASSIGN, "*")):
             if _is_op(node, op_id):
@@ -920,7 +1063,7 @@ class CCodegen:
                 lv = self._emit_expr(parts[0], ctx)
                 rv = self._emit_expr(parts[1], ctx)
                 r = ctx.tmp("cwr")
-                ctx.emit(f'WRes {r} = w_compound_assign("{sym}", {lv}, {rv}); if (!{r}.ok) return {r};')
+                ctx.emit(f'WRes {r} = w_compound_assign("{sym}", {lv}, {rv}); {ctx.fail_on_err(r)}')
                 return f"{r}.val"
 
         # 3. `@<Struct : f1 = v1; ...>` / `@⊤` / `@⊥`
@@ -944,7 +1087,7 @@ class CCodegen:
                 return f"w_struct_new({_c_escape_str(tname)}, 0, NULL, NULL)"
             if isinstance(param, A.AstIdentifier) and param.identifier in ("$Bottom", '{["⊥"]}'):
                 r = ctx.tmp("bot")
-                ctx.emit(f'WRes {r} = w_fail("@⊥"); return {r};')
+                ctx.emit(f'WRes {r} = w_fail("@⊥"); {ctx.fail_now(r)}')
                 return "w_unit()"
             if isinstance(param, A.AstIdentifier) and param.identifier in ("$Top", '{["⊤"]}'):
                 return "w_unit()"
@@ -980,7 +1123,7 @@ class CCodegen:
             hv = self._emit_expr(parts[0], ctx)
             tv = self._emit_expr(parts[1], ctx)
             r = ctx.tmp("lc")
-            ctx.emit(f"WRes {r} = w_list_cons({hv}, {tv}); if (!{r}.ok) return {r};")
+            ctx.emit(f"WRes {r} = w_list_cons({hv}, {tv}); {ctx.fail_on_err(r)}")
             return f"{r}.val"
 
         # 6. Fallback `~` and Combine `+`
@@ -994,7 +1137,7 @@ class CCodegen:
             lv = self._emit_expr(parts[0], ctx)
             rv = self._emit_expr(parts[1], ctx)
             r = ctx.tmp("add")
-            ctx.emit(f"WRes {r} = w_add({lv}, {rv}); if (!{r}.ok) return {r};")
+            ctx.emit(f"WRes {r} = w_add({lv}, {rv}); {ctx.fail_on_err(r)}")
             return f"{r}.val"
         for op_id, cfn in ((OP_SUB, "w_sub"), (OP_MUL, "w_mul"), (OP_DIV, "w_div"), (OP_POW, "w_pow")):
             if _is_op(node, op_id):
@@ -1002,7 +1145,7 @@ class CCodegen:
                 lv = self._emit_expr(parts[0], ctx)
                 rv = self._emit_expr(parts[1], ctx)
                 r = ctx.tmp("ar")
-                ctx.emit(f"WRes {r} = {cfn}({lv}, {rv}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = {cfn}({lv}, {rv}); {ctx.fail_on_err(r)}")
                 return f"{r}.val"
 
         # 7. Approximate repeating arithmetic chains `a +' b -' c` / `a ×' b /' c`
@@ -1016,17 +1159,21 @@ class CCodegen:
                 cfn = {"+'": "w_add", "-'": "w_sub", "×'": "w_mul", "/'": "w_div"}[osym]
                 rv = self._emit_expr(val_n, ctx)
                 r = ctx.tmp("ap")
-                ctx.emit(f"WRes {r} = {cfn}({acc}, {rv}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = {cfn}({acc}, {rv}); {ctx.fail_on_err(r)}")
                 acc = f"{r}.val"
             return acc
 
-        # 8. Pipe `x | f`
+        # 8. Pipe `x | f` (inline beta-reduction when `f` is an inline closure or `~` chain!)
         if _is_op(node, OP_PIPE):
             parts = list(param.members) if isinstance(param, A.AstTuple) else []
+            if ctx.yield_acc_var is None:
+                in_brs = self._flatten_inline_closures(parts[1])
+                if in_brs is not None:
+                    return self._emit_inline_fallback(in_brs, parts[0], ctx, discard=discard, is_tail=is_tail)
             xv = self._emit_expr(parts[0], ctx)
             fv = self._emit_expr(parts[1], ctx)
             r = ctx.tmp("pipe")
-            ctx.emit(f"WRes {r} = w_call({fv}, {xv}); if (!{r}.ok) return {r};")
+            ctx.emit(f"WRes {r} = w_call({fv}, {xv}); {ctx.fail_on_err(r)}")
             return f"{r}.val"
 
         # 9. Comparison chains (`<`, `<=`, `>`, `>=`, `≠` and `<?`, `==`, ...)
@@ -1040,14 +1187,14 @@ class CCodegen:
                 for i, op_n in enumerate(ops_m):
                     osym = op_n.const.strip('"') if isinstance(op_n, A.AstLiteral) else str(op_n)
                     r = ctx.tmp("cmp")
-                    ctx.emit(f"WRes {r} = w_cmp_op({_c_escape_str(osym)}, {cvals[i]}, {cvals[i+1]}, false); if (!{r}.ok) return {r};")
+                    ctx.emit(f"WRes {r} = w_cmp_op({_c_escape_str(osym)}, {cvals[i]}, {cvals[i+1]}, false); {ctx.fail_on_err(r)}")
                 return cvals[0]
             res_b = ctx.tmp("cb")
             ctx.emit(f"bool {res_b} = true;")
             for i, op_n in enumerate(ops_m):
                 osym = op_n.const.strip('"') if isinstance(op_n, A.AstLiteral) else str(op_n)
                 r = ctx.tmp("cmp")
-                ctx.emit(f"if ({res_b}) {{ WRes {r} = w_cmp_op({_c_escape_str(osym)}, {cvals[i]}, {cvals[i+1]}, true); if (!{r}.ok) return {r}; {res_b} = {r}.val.as.b; }}")
+                ctx.emit(f"if ({res_b}) {{ WRes {r} = w_cmp_op({_c_escape_str(osym)}, {cvals[i]}, {cvals[i+1]}, true); {ctx.fail_on_err(r)} {res_b} = {r}.val.as.b; }}")
             return f"w_bool({res_b})"
 
         # 10. Membership `in` / `in?`
@@ -1056,16 +1203,16 @@ class CCodegen:
             iv = self._emit_expr(parts[0], ctx)
             cv = self._emit_expr(parts[1], ctx)
             r = ctx.tmp("in")
-            ctx.emit(f"WRes {r} = w_list_contains({cv}, {iv}); if (!{r}.ok) return {r};")
+            ctx.emit(f"WRes {r} = w_list_contains({cv}, {iv}); {ctx.fail_on_err(r)}")
             if _is_op(node, OP_IN_FAIL):
-                ctx.emit(f'if (!{r}.val.as.b) return w_fail("in check failed");')
+                ctx.emit(f"if (!{r}.val.as.b) {ctx.fail_msg('in check failed')}")
                 return iv
             return f"{r}.val"
 
         # 11. `yield(x)` / `yieldFrom(s)` inside stream generator
         if isinstance(fn, A.AstIdentifier) and fn.identifier == "yield":
             if ctx.yield_acc_var is None:
-                ctx.emit('return w_fail("yield outside stream generator");')
+                ctx.emit(ctx.fail_now('w_fail("yield outside stream generator")'))
                 return "w_unit()"
             yv = self._emit_expr(param, ctx)
             if ctx.yield_acc_var.startswith("__REF__"):
@@ -1073,37 +1220,37 @@ class CCodegen:
                 r1 = ctx.tmp("yr")
                 r2 = ctx.tmp("ya")
                 r3 = ctx.tmp("yw")
-                ctx.emit(f"WRes {r1} = w_read_ref({ref_e}); if (!{r1}.ok) return {r1};")
-                ctx.emit(f"WRes {r2} = w_list_append({r1}.val, {yv}); if (!{r2}.ok) return {r2};")
-                ctx.emit(f"WRes {r3} = w_write_ref({ref_e}, {r2}.val); if (!{r3}.ok) return {r3};")
+                ctx.emit(f"WRes {r1} = w_read_ref({ref_e}); {ctx.fail_on_err(r1)}")
+                ctx.emit(f"WRes {r2} = w_list_append({r1}.val, {yv}); {ctx.fail_on_err(r2)}")
+                ctx.emit(f"WRes {r3} = w_write_ref({ref_e}, {r2}.val); {ctx.fail_on_err(r3)}")
             else:
                 r = ctx.tmp("ya")
-                ctx.emit(f"WRes {r} = w_list_append({ctx.yield_acc_var}, {yv}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = w_list_append({ctx.yield_acc_var}, {yv}); {ctx.fail_on_err(r)}")
                 ctx.emit(f"{ctx.yield_acc_var} = {r}.val;")
             return "w_unit()"
 
         if isinstance(fn, A.AstIdentifier) and fn.identifier == "yieldFrom":
             if ctx.yield_acc_var is None:
-                ctx.emit('return w_fail("yieldFrom outside stream generator");')
+                ctx.emit(ctx.fail_now('w_fail("yieldFrom outside stream generator")'))
                 return "w_unit()"
             sv = self._emit_expr(param, ctx)
             rl = ctx.tmp("yfl")
             ctx.emit(f"WVal {rl} = {sv};")
-            ctx.emit(f"if ({rl}.tag == W_STREAM) {{ WRes _tl = w_stream_to_list({rl}); if (!_tl.ok) return _tl; {rl} = _tl.val; }}")
+            ctx.emit(f"if ({rl}.tag == W_STREAM) {{ WRes _tl = w_stream_to_list({rl}); {ctx.fail_on_err('_tl')} {rl} = _tl.val; }}")
             ref_e = ctx.yield_acc_var[7:]
             r1 = ctx.tmp("yfr")
             r2 = ctx.tmp("yfc")
             r3 = ctx.tmp("yfw")
-            ctx.emit(f"WRes {r1} = w_read_ref({ref_e}); if (!{r1}.ok) return {r1};")
-            ctx.emit(f"WRes {r2} = w_list_concat({r1}.val, {rl}); if (!{r2}.ok) return {r2};")
-            ctx.emit(f"WRes {r3} = w_write_ref({ref_e}, {r2}.val); if (!{r3}.ok) return {r3};")
+            ctx.emit(f"WRes {r1} = w_read_ref({ref_e}); {ctx.fail_on_err(r1)}")
+            ctx.emit(f"WRes {r2} = w_list_concat({r1}.val, {rl}); {ctx.fail_on_err(r2)}")
+            ctx.emit(f"WRes {r3} = w_write_ref({ref_e}, {r2}.val); {ctx.fail_on_err(r3)}")
             return "w_unit()"
 
         # 12. `withRegion { `r : ... }` and `regionNew(r, ...)`
         if isinstance(fn, A.AstIdentifier) and fn.identifier == "withRegion":
             fv = self._emit_expr(param, ctx)
             r = ctx.tmp("reg")
-            ctx.emit(f"WRes {r} = w_with_region({fv}, {ctx.owner_var}); if (!{r}.ok) return {r};")
+            ctx.emit(f"WRes {r} = w_with_region({fv}, {ctx.owner_var}); {ctx.fail_on_err(r)}")
             return f"{r}.val"
 
         if isinstance(fn, A.AstIdentifier) and fn.identifier == "regionNew":
@@ -1113,16 +1260,16 @@ class CCodegen:
                 is_p = _is_pointer_type_ast(parts[1])
                 iv = self._emit_expr(parts[2], ctx)
                 r = ctx.tmp("rn")
-                ctx.emit(f"WRes {r} = w_region_new({rv}, true, {iv}, {'true' if is_p else 'false'}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = w_region_new({rv}, true, {iv}, {'true' if is_p else 'false'}); {ctx.fail_on_err(r)}")
                 return f"{r}.val"
             if len(parts) == 2 and _is_type_expr_node(parts[1], self.known_types):
                 is_p = _is_pointer_type_ast(parts[1])
                 r = ctx.tmp("rn")
-                ctx.emit(f"WRes {r} = w_region_new({rv}, false, w_unit(), {'true' if is_p else 'false'}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = w_region_new({rv}, false, w_unit(), {'true' if is_p else 'false'}); {ctx.fail_on_err(r)}")
                 return f"{r}.val"
             iv = self._emit_expr(parts[1], ctx)
             r = ctx.tmp("rn")
-            ctx.emit(f"WRes {r} = w_region_new({rv}, true, {iv}, false); if (!{r}.ok) return {r};")
+            ctx.emit(f"WRes {r} = w_region_new({rv}, true, {iv}, false); {ctx.fail_on_err(r)}")
             return f"{r}.val"
 
         # 13. `Bool.true` / `Bool.false` and `DisjointUnion.tag(payload)`
@@ -1159,7 +1306,7 @@ class CCodegen:
                 return f"w_closure_new({vfn}, 0, NULL, {_c_escape_str(uname + tag)})"
             ov = self._emit_expr(fn, ctx)
             r = ctx.tmp("fld")
-            ctx.emit(f"WRes {r} = w_field_get({ov}, {_c_escape_str(param.const)}); if (!{r}.ok) return {r};")
+            ctx.emit(f"WRes {r} = w_field_get({ov}, {_c_escape_str(param.const)}); {ctx.fail_on_err(r)}")
             return f"{r}.val"
 
         # 15. Direct builtin function call (zero closure overhead!)
@@ -1171,7 +1318,7 @@ class CCodegen:
                 if c_fn == "_builtin_is_alive":
                     return f"w_is_alive({a0})"
                 r = ctx.tmp("bi")
-                ctx.emit(f"WRes {r} = {c_fn}({a0}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = {c_fn}({a0}); {ctx.fail_on_err(r)}")
                 return f"{r}.val"
             if arity == 2 and len(parts) == 2:
                 a0 = self._emit_expr(parts[0], ctx)
@@ -1179,32 +1326,100 @@ class CCodegen:
                 if c_fn == "_builtin_take_stream":
                     return f"w_stream_take_lazy({a0}, {a1})"
                 r = ctx.tmp("bi")
-                ctx.emit(f"WRes {r} = {c_fn}({a0}, {a1}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = {c_fn}({a0}, {a1}); {ctx.fail_on_err(r)}")
                 return f"{r}.val"
             if arity == 3 and len(parts) == 3:
                 a0 = self._emit_expr(parts[0], ctx)
                 a1 = self._emit_expr(parts[1], ctx)
                 a2 = self._emit_expr(parts[2], ctx)
                 r = ctx.tmp("bi")
-                ctx.emit(f"WRes {r} = {c_fn}({a0}, {a1}, {a2}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = {c_fn}({a0}, {a1}, {a2}); {ctx.fail_on_err(r)}")
                 return f"{r}.val"
             if c_fn == "_builtin_index_of":
                 a0 = self._emit_expr(parts[0], ctx)
                 a1 = self._emit_expr(parts[1], ctx)
                 a2 = self._emit_expr(parts[2], ctx) if len(parts) == 3 else "w_int(0)"
                 r = ctx.tmp("bi")
-                ctx.emit(f"WRes {r} = w_str_index_of({a0}, {a1}, {a2}); if (!{r}.ok) return {r};")
+                ctx.emit(f"WRes {r} = w_str_index_of({a0}, {a1}, {a2}); {ctx.fail_on_err(r)}")
                 return f"{r}.val"
 
         # 16. Type constructor call used as value (e.g. `Pointer(Nat)` inside `r.new(Pointer(Nat), 10)`)
         if isinstance(fn, A.AstIdentifier) and fn.identifier in ("Pointer", "Assignable", "List", "Map", "FinSet", "Stream", "ActionStream"):
             return f"w_type({_c_escape_str(fn.identifier)})"
 
+        # 16b. Direct method calls without allocating bound-method thunks (`xs.at(i)`, `s.charAt(i)`,
+        # `m.has(k)`, `m.get(k)`, `m.put(k, v)`, `m.getOr(k, d)`, `fs.add(x)`) — Class 2 opt!
+        if (
+            isinstance(fn, A.AstCall)
+            and isinstance(fn.param(), A.AstLiteral)
+            and fn.param().const in (".at", ".charAt", ".has", ".get", ".put", ".getOr", ".add")
+            and not (isinstance(fn.funct(), A.AstIdentifier) and fn.funct().identifier in self.union_tags)
+        ):
+            mname = fn.param().const
+            parts = _unpack_comma(param)
+            if mname == ".at":
+                ov = self._emit_expr(fn.funct(), ctx)
+                av = self._emit_expr(param, ctx)
+                r = ctx.tmp("mat")
+                ctx.emit(f"WRes {r} = w_list_at({ov}, {av}); {ctx.fail_on_err(r)}")
+                return f"{r}.val"
+            if mname == ".charAt":
+                ov = self._emit_expr(fn.funct(), ctx)
+                av = self._emit_expr(param, ctx)
+                r = ctx.tmp("mca")
+                ctx.emit(f"WRes {r} = w_str_char_at({ov}, {av}); {ctx.fail_on_err(r)}")
+                return f"{r}.val"
+            if mname == ".has":
+                ov = self._emit_expr(fn.funct(), ctx)
+                av = self._emit_expr(param, ctx)
+                r = ctx.tmp("mhs")
+                ctx.emit(f"WRes {r} = w_method_has({ov}, {av}); {ctx.fail_on_err(r)}")
+                return f"{r}.val"
+            if mname == ".get":
+                ov = self._emit_expr(fn.funct(), ctx)
+                av = self._emit_expr(param, ctx)
+                r = ctx.tmp("mgt")
+                ctx.emit(f"WRes {r} = w_map_get({ov}, {av}); {ctx.fail_on_err(r)}")
+                return f"{r}.val"
+            if mname == ".add":
+                ov = self._emit_expr(fn.funct(), ctx)
+                av = self._emit_expr(param, ctx)
+                r = ctx.tmp("mad")
+                ctx.emit(f"WRes {r} = w_finset_add({ov}, {av}); {ctx.fail_on_err(r)}")
+                return f"{r}.val"
+            if mname == ".put" and len(parts) == 2:
+                ov = self._emit_expr(fn.funct(), ctx)
+                kv = self._emit_expr(parts[0], ctx)
+                vv = self._emit_expr(parts[1], ctx)
+                r = ctx.tmp("mpt")
+                ctx.emit(f"WRes {r} = w_map_put({ov}, {kv}, {vv}); {ctx.fail_on_err(r)}")
+                return f"{r}.val"
+            if mname == ".getOr" and len(parts) == 2:
+                ov = self._emit_expr(fn.funct(), ctx)
+                kv = self._emit_expr(parts[0], ctx)
+                dv = self._emit_expr(parts[1], ctx)
+                r = ctx.tmp("mgo")
+                ctx.emit(f"WRes {r} = w_map_get_or({ov}, {kv}, {dv}); {ctx.fail_on_err(r)}")
+                return f"{r}.val"
+
+        # 16c. Immediately-invoked inline closure or `~` chain: `(C1 ~ ... ~ Ck)(arg)` (Class 2 opt)
+        if ctx.yield_acc_var is None:
+            in_brs = self._flatten_inline_closures(fn)
+            if in_brs is not None:
+                return self._emit_inline_fallback(in_brs, param, ctx, discard=discard, is_tail=is_tail)
+
+        # 16d. Self tail-call elimination (`loop()` -> `arg = av; goto _w_tco;`, Class 4 opt)
+        if is_tail and ctx.tco_name and isinstance(fn, A.AstIdentifier) and fn.identifier == ctx.tco_name:
+            av = self._emit_expr(param, ctx)
+            ctx.tco_used = True
+            ctx.emit(f"arg = {av}; goto _w_tco;")
+            return "w_unit()"
+
         # 17. General procedure call `fn(arg)`
         fv = self._emit_expr(fn, ctx)
         av = self._emit_expr(param, ctx)
         r = ctx.tmp("call")
-        ctx.emit(f"WRes {r} = w_call({fv}, {av}); if (!{r}.ok) return {r};")
+        ctx.emit(f"WRes {r} = w_call({fv}, {av}); {ctx.fail_on_err(r)}")
         return f"{r}.val"
 
     def emit_program(self, ast: A.AstClosure) -> str:
@@ -1226,8 +1441,8 @@ class CCodegen:
 
         main_ctx = _FnContext(fn_name="w_main")
         last_val = "w_unit()"
-        for st in user_stmts:
-            last_val = self._emit_expr(st, main_ctx)
+        for i, st in enumerate(user_stmts):
+            last_val = self._emit_expr(st, main_ctx, discard=(i < len(user_stmts) - 1))
         main_ctx.emit(f"return w_ok({last_val});")
 
         parts: List[str] = [

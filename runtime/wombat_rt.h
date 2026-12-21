@@ -98,6 +98,8 @@ typedef WRes (*WFnPtr)(WVal *env, WVal arg);
 struct WStr {
     size_t len;
     char *data;
+    uint64_t hash;
+    bool has_hash;
 };
 
 struct WTuple {
@@ -128,14 +130,16 @@ typedef struct {
     WVal val;
 } WMapEntry;
 
+typedef struct WHamtNode WHamtNode;
+
 struct WMap {
     size_t len;
-    WMapEntry *entries;
+    WHamtNode *root;
 };
 
 struct WFinSet {
     size_t len;
-    WVal *items;
+    WHamtNode *root;
 };
 
 typedef struct {
@@ -337,6 +341,7 @@ WRes w_map_put(WVal m, WVal k, WVal v);
 WRes w_map_get(WVal m, WVal k);
 WRes w_map_get_or(WVal m, WVal k, WVal def);
 WRes w_map_has(WVal m, WVal k);
+WRes w_method_has(WVal obj, WVal k);
 WRes w_map_remove(WVal m, WVal k);
 WRes w_map_size(WVal m);
 WRes w_map_keys(WVal m);
