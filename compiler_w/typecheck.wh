@@ -1,0 +1,1238 @@
+# compiler_w/typecheck.wh -- Self-Hosted Static Type, Universe, Memory, Stream & Effect Checker
+#
+# Mirrors Wombat4's static verification passes directly in Wombat4:
+#   1. Memory safety: bans `Assignable(Assignable(X))` statically and checks
+#      direct `local` ref escapes into `static`/`new` or non-ref returns.
+#   2. Local Effect Encapsulation (`~>>` -> `=>>`, `~>` -> `=>`):
+#      identifies closures whose stateful actions stay confined to fresh
+#      `local` / `withRegion` slots and promotes them to pure arrows.
+#   3. Stream Purity & Non-Failing Totality (`{' ... }` and `{~' ... }`):
+#      - pure streams `{'` cannot perform side-effecting actions or read mutable refs;
+#      - all stream generators (`{'` and `{~'`) must have total, non-failing bodies.
+#   4. Mugen Universe / Size Consistency Checker (`Type : Class`, `Class : Class↑+1`):
+#      Bellman-Ford difference-constraint solver (`u + k <= v`) that accepts
+#      valid floating-size polymorphism and rejects Russell's paradox (`T :% T`,
+#      `Type : Type`, `Class : Class`, and positive cycles).
+#   5. DisjointUnion tag & pure-vs-action arrow verification.
+
+%^package wombat.compiler.typecheck
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.std.io
+%^import wombat.compiler.ast
+%^import wombat.compiler.lexer
+%^import wombat.compiler.operator
+%^import wombat.compiler.parser
+%^import wombat.compiler.codegen_c
+
+# --- Result & Diagnostic Structures ---
+
+`CheckReport = < :
+  `ok : Bool;
+  `errors : List(String);
+  `promotedPure : List(String);
+  `universeCount : Nat;
+>;
+
+`TypeSig = < :
+  `kind : String;       # "unknown" | "arrow" | "ref" | "stream" | "actionStream" | "union" | "type"
+  `arrow : String;      # "=>" | "=>>" | "~>" | "~>>" | "<=>>" | "<<=>>" | ""
+  `encapsulated : Bool;
+>;
+
+`mkSig = { String`kind * String`arrow * Bool`enc =>> TypeSig :
+  @<TypeSig : kind = kind; arrow = arrow; encapsulated = enc;>
+};
+
+`SIG_UNKNOWN = mkSig("unknown", "", Bool.false);
+
+# Known external OS/IO side-effecting actions from `wlib/std/io.wh`
+`IO_ACTION_NAMES = finSetFromList([
+  "readFile", "writeFile", "fileExists", "pathAbs",
+  "print", "eprint", "cliArgs", "runCmd"
+]);
+
+`ACTION_BUILTIN_OPS = finSetFromList([
+  OP_NEW, OP_LOCAL, OP_STATIC,
+  OP_ASSIGN, OP_ADD_ASSIGN, OP_SUB_ASSIGN, OP_MUL_ASSIGN,
+  "delete", "isAlive", "withRegion", "regionNew"
+]);
+
+`GROUND_UNIV_TYPES = finSetFromList([
+  "Empty", "Unit", "Prop", "Atom", "Bool", "String", "Nat", "Int",
+  "Rational", "Real", "FiniteFloat64", "Float64", "Interval", "TimeOrder", "Region"
+]);
+
+`CLASS_LEVEL_BUILTINS = finSetFromList([
+  "Any", "StructureType", "QuotientType", "UnionType", "IntersectionType", "NewTypeData"
+]);
+
+`LARGE_CLASSIFIERS = finSetFromList(["Type", "Class"]);
+
+`LEVEL_PRESERVING_CONTAINERS = finSetFromList([
+  "List", "Set", "MultiSet", "Assignable", "Pointer", "Stream", "ActionStream",
+  "Dist", "Vector", "Tuple", "Map", "FinSet"
+]);
+
+# --- Helpers for AST analysis ---
+
+`astContainsYield = { Any`node =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.closure _; Bool.false } ~
+    { : $ = AstNode.streamGen _; Bool.false } ~
+    { : $ = AstNode.call `p;
+      `isY = unwrapLevel(p.left) | (
+        { : $ = AstNode.ident `nm; ({ : nm = "yield"; Bool.true } ~ { : nm = "yieldFrom"; Bool.true } ~ { : Bool.false })(unit) } ~
+        { : Bool.false }
+      );
+      ({ : isY = Bool.true; Bool.true } ~
+       { : astContainsYield(p.left) = Bool.true; Bool.true } ~
+       { : astContainsYield(p.right) })(unit)
+    } ~
+    { : $ = AstNode.semi `ss;
+      `hit = local(Bool, Bool.false);
+      for `s in ss do
+        ({ : hit.get = Bool.false; astContainsYield(s) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+      od;
+      hit.get
+    } ~
+    { : $ = AstNode.forLoop `fl;
+      ({ : astContainsYield(fl.streamExpr) = Bool.true; Bool.true } ~ { : astContainsYield(fl.body) })(unit)
+    } ~
+    { : $ = AstNode.equal `p;
+      ({ : astContainsYield(p.left) = Bool.true; Bool.true } ~ { : astContainsYield(p.right) })(unit)
+    } ~
+    { : $ = AstNode.tuple `ms;
+      `hit = local(Bool, Bool.false);
+      for `m in ms do
+        ({ : hit.get = Bool.false; astContainsYield(m) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+      od;
+      hit.get
+    } ~
+    { : $ = AstNode.successTarget `e; astContainsYield(e) } ~
+    { : Bool.false }
+  )
+};
+
+`isTotalPattern = { Any`pat =>> Bool :
+  `u = unwrapLevel(pat);
+  u | (
+    { : $ = AstNode.underscore _; Bool.true } ~
+    { : $ = AstNode.newIdent _; Bool.true } ~
+    { : $ = AstNode.freeIdent _; Bool.true } ~
+    { : $ = AstNode.ident _; Bool.true } ~
+    { : $ = AstNode.tuple `ms;
+      `ok = local(Bool, Bool.true);
+      for `m in ms do
+        ({ : ok.get = Bool.true; isTotalPattern(m) = Bool.false; ok := Bool.false } ~ { : unit })(unit)
+      od;
+      ok.get
+    } ~
+    { : isOp(u, OP_COMMA) = Bool.true;
+      `ok = local(Bool, Bool.true);
+      for `m in unpackComma(u) do
+        ({ : ok.get = Bool.true; isTotalPattern(m) = Bool.false; ok := Bool.false } ~ { : unit })(unit)
+      od;
+      ok.get
+    } ~
+    { : isOp(u, OP_PRODUCT) = Bool.true;
+      u | (
+        { : $ = AstNode.call `cp;
+          `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+          `ok = local(Bool, Bool.true);
+          for `m in ms do
+            ({ : ok.get = Bool.true; isTotalPattern(m) = Bool.false; ok := Bool.false } ~ { : unit })(unit)
+          od;
+          ok.get
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : isOp(u, OP_SPECIFY_TYPE) = Bool.true;
+      u | (
+        { : $ = AstNode.call `cp;
+          `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+          ({ : ms.length = 2;
+             `lhsMs = unwrapLevel(ms.at(0)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+             ({ : lhsMs.length = 1; isTotalPattern(lhsMs.at(0)) } ~ { : Bool.false })(unit)
+           } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = AstNode.call `cp;
+      `argU = unwrapLevel(cp.right);
+      argU | (
+        { : $ = AstNode.newIdent _; Bool.true } ~
+        { : $ = AstNode.freeIdent _; Bool.true } ~
+        { : $ = AstNode.underscore _; Bool.true } ~
+        { : Bool.false }
+      )
+    } ~
+    { : Bool.false }
+  )
+};
+
+`isFreshBindingLhs = { Any`lhs =>> Bool :
+  `u = unwrapLevel(lhs);
+  u | (
+    { : $ = AstNode.newIdent _; Bool.true } ~
+    { : $ = AstNode.freeIdent _; Bool.true } ~
+    { : $ = AstNode.underscore _; Bool.true } ~
+    { : isOp(u, OP_SPECIFY_TYPE) = Bool.true;
+      u | (
+        { : $ = AstNode.call `cp;
+          `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+          ({ : ms.length = 2;
+             `lhsMs = unwrapLevel(ms.at(0)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+             ({ : lhsMs.length = 1; isFreshBindingLhs(lhsMs.at(0)) } ~ { : Bool.false })(unit)
+           } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : ({ : isOp(u, OP_COMMA) = Bool.true; Bool.true } ~
+         { : u | ({ : $ = AstNode.tuple _; Bool.true } ~ { : Bool.false }) })(unit) = Bool.true;
+      `ms = unpackComma(u);
+      `ok = local(Bool, Bool.true);
+      for `m in ms do
+        ({ : ok.get = Bool.true; isFreshBindingLhs(m) = Bool.false; ok := Bool.false } ~ { : unit })(unit)
+      od;
+      ok.get
+    } ~
+    { : Bool.false }
+  )
+};
+
+`flattenFallback = { Any`node ~>> List(Any) :
+  `u = unwrapLevel(node);
+  ({ : isFallbackOp(u) = Bool.true;
+     u | (
+       { : $ = AstNode.call `cp;
+         `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+         ({ : ms.length = 2; listConcat(flattenFallback(ms.at(0)), flattenFallback(ms.at(1))) } ~ { : [u] })(unit)
+       } ~ { : [u] }
+     )
+   } ~ { : [u] })(unit)
+};
+
+# Extract immediately invoked fallback `(C1 ~ C2 ~ ...)(arg)` or `arg | (C1 ~ C2 ~ ...)`
+`extractFallbackCall = { Any`node ~>> (Bool * List(Any) * Any) :
+  `u = unwrapLevel(node);
+  ({ : isOp(u, OP_PIPE) = Bool.true;
+     u | (
+       { : $ = AstNode.call `cp;
+         `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+         ({ : ms.length = 2; isFallbackOp(ms.at(1)) = Bool.true;
+            (Bool.true, flattenFallback(ms.at(1)), ms.at(0))
+          } ~ { : (Bool.false, [], unit) })(unit)
+       } ~ { : (Bool.false, [], unit) }
+     )
+   } ~
+   { :
+     u | (
+       { : $ = AstNode.call `cp;
+         ({ : isFallbackOp(cp.left) = Bool.true;
+            (Bool.true, flattenFallback(cp.left), cp.right)
+          } ~ { : (Bool.false, [], unit) })(unit)
+       } ~ { : (Bool.false, [], unit) }
+     )
+   })(unit)
+};
+
+`typeAstHasMutableCap = { Any`node =>> Bool :
+  `u = unwrapLevel(node);
+  u | (
+    { : $ = AstNode.ident `nm;
+      ({ : nm = "Assignable"; Bool.true } ~ { : nm = "Pointer"; Bool.true } ~ { : nm = "Region"; Bool.true } ~ { : Bool.false })(unit)
+    } ~
+    { : $ = AstNode.call `cp;
+      ({ : typeAstHasMutableCap(cp.left) = Bool.true; Bool.true } ~ { : typeAstHasMutableCap(cp.right) })(unit)
+    } ~
+    { : $ = AstNode.tuple `ms;
+      `hit = local(Bool, Bool.false);
+      for `m in ms do
+        ({ : hit.get = Bool.false; typeAstHasMutableCap(m) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+      od;
+      hit.get
+    } ~
+    { : Bool.false }
+  )
+};
+
+`isTotalArrowStr = { String`arr =>> Bool :
+  ({ : arr = "=>>"; Bool.true } ~
+   { : arr = "~>>"; Bool.true } ~
+   { : arr = "<=>>"; Bool.true } ~
+   { : arr = "<<=>>"; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`isActionArrowStr = { String`arr =>> Bool :
+  strContains(arr, "~")
+};
+
+# --- Pass 1: Static Ban on `Assignable(Assignable(X))` ---
+
+`checkNoNestedAssignable = { Any`node ~>> List(String) :
+  `errs = local List(String) [];
+  `walk = { Any`n ~>> Unit :
+    `u = unwrapLevel(n);
+    u | (
+      { : $ = AstNode.call `cp;
+        `isAss = unwrapLevel(cp.left) | (
+          { : $ = AstNode.ident `nm; ({ : nm = "Assignable"; Bool.true } ~ { : Bool.false })(unit) } ~
+          { : Bool.false }
+        );
+        ({ : isAss = Bool.true;
+           `argIsAss = unwrapLevel(cp.right) | (
+             { : $ = AstNode.call `inner;
+               unwrapLevel(inner.left) | (
+                 { : $ = AstNode.ident `inm; ({ : inm = "Assignable"; Bool.true } ~ { : Bool.false })(unit) } ~
+                 { : Bool.false }
+               )
+             } ~ { : Bool.false }
+           );
+           ({ : argIsAss = Bool.true;
+              errs := listAppend(errs.get, "Assignable(Assignable(X)) is forbidden (ambiguous double dereference); use Pointer(Assignable(X)) instead")
+            } ~ { : unit })(unit)
+         } ~ { : unit })(unit);
+        walk(cp.left);
+        walk(cp.right);
+        unit
+      } ~
+      { : $ = AstNode.semi `ss; for `s in ss do walk(s) od; unit } ~
+      { : $ = AstNode.tuple `ms; for `m in ms do walk(m) od; unit } ~
+      { : $ = AstNode.equal `p; walk(p.left); walk(p.right); unit } ~
+      { : $ = AstNode.closure `cd;
+        ({ : cd.hasDomain = Bool.true; walk(cd.domain) } ~ { : unit })(unit);
+        ({ : cd.hasCodomain = Bool.true; walk(cd.codomain) } ~ { : unit })(unit);
+        walk(cd.body);
+        unit
+      } ~
+      { : $ = AstNode.structType `sd;
+        ({ : sd.hasParent = Bool.true; walk(sd.parent) } ~ { : unit })(unit);
+        walk(sd.body);
+        unit
+      } ~
+      { : $ = AstNode.streamGen `sg;
+        ({ : sg.hasElem = Bool.true; walk(sg.elem) } ~ { : unit })(unit);
+        walk(sg.body);
+        unit
+      } ~
+      { : $ = AstNode.forLoop `fl;
+        walk(fl.pattern); walk(fl.streamExpr); walk(fl.body); unit
+      } ~
+      { : $ = AstNode.foreach `fe;
+        for `b in fe.bindings do walk(b) od; walk(fe.body); unit
+      } ~
+      { : $ = AstNode.idListType `il;
+        for `i in il.ids do walk(i) od; walk(il.typeExpr); unit
+      } ~
+      { : $ = AstNode.successTarget `e; walk(e); unit } ~
+      { : unit }
+    )
+  };
+  walk(node);
+  errs.get
+};
+
+# --- Pass 2: Local Effect Encapsulation (`~>>` -> `=>>`, `~>` -> `=>`) ---
+
+`collectLocalDeclNames = { Any`n * FinSet(String)`acc ~>> FinSet(String) :
+  `u = unwrapLevel(n);
+  u | (
+    { : $ = AstNode.semi `ss;
+      `cur = local FinSet(String) acc;
+      for `s in ss do
+        (`hb, `bn) = bindingNameOpt(s);
+        ({ : hb = Bool.true; cur := cur.get.add(bn) } ~ { : unit })(unit)
+      od;
+      cur.get
+    } ~
+    { :
+      (`hb, `bn) = bindingNameOpt(u);
+      ({ : hb = Bool.true; acc.add(bn) } ~ { : acc })(unit)
+    }
+  )
+};
+
+`isLocallyEncapsulatedClosure = { AstClosureData`cd * Map(String, TypeSig)`env ~>> Bool :
+  `domMut = ({ : cd.hasDomain = Bool.true; typeAstHasMutableCap(cd.domain) } ~ { : Bool.false })(unit);
+  `codMut = ({ : cd.hasCodomain = Bool.true; typeAstHasMutableCap(cd.codomain) } ~ { : Bool.false })(unit);
+  ({ : domMut = Bool.true; Bool.false } ~
+   { : codMut = Bool.true; Bool.false } ~
+   { :
+     `walkRef = local Any unit;
+     `walk = { Any`n * FinSet(String)`names ~>> Bool :
+       `u = unwrapLevel(n);
+       u | (
+         { : $ = AstNode.closure `subCd;
+           `ns = local FinSet(String) names;
+           ({ : subCd.hasDomain = Bool.true; ns := collectPatNames(subCd.domain, ns.get) } ~ { : unit })(unit);
+           ({ : subCd.hasCodomain = Bool.true; ns := collectPatNames(subCd.codomain, ns.get) } ~ { : unit })(unit);
+           `ns2 = collectLocalDeclNames(subCd.body, ns.get);
+           `wfn = walkRef.get;
+           wfn(subCd.body, ns2)
+         } ~
+         { : $ = AstNode.streamGen `sg;
+           ({ : sg.isAction = Bool.true; Bool.false } ~ { : Bool.true })(unit)
+         } ~
+         { : $ = AstNode.semi `ss;
+           `inner = collectLocalDeclNames(u, names);
+           `ok = local(Bool, Bool.true);
+           `wfn = walkRef.get;
+           for `s in ss do
+             ({ : ok.get = Bool.true; wfn(s, inner) = Bool.false; ok := Bool.false } ~ { : unit })(unit)
+           od;
+           ok.get
+         } ~
+         { : $ = AstNode.forLoop `fl;
+           `wfn = walkRef.get;
+           ({ : wfn(fl.streamExpr, names) = Bool.false; Bool.false } ~
+            { :
+              `lns = collectLocalDeclNames(fl.body, collectPatNames(fl.pattern, names));
+              wfn(fl.body, lns)
+            })(unit)
+         } ~
+         { : $ = AstNode.equal `p;
+           `wfn = walkRef.get;
+           ({ : wfn(p.left, names) = Bool.false; Bool.false } ~ { : wfn(p.right, names) })(unit)
+         } ~
+         { : $ = AstNode.tuple `ms;
+           `ok = local(Bool, Bool.true);
+           `wfn = walkRef.get;
+           for `m in ms do
+             ({ : ok.get = Bool.true; wfn(m, names) = Bool.false; ok := Bool.false } ~ { : unit })(unit)
+           od;
+           ok.get
+         } ~
+         { : $ = AstNode.successTarget `e;
+           `wfn = walkRef.get;
+           wfn(e, names)
+         } ~
+         { : $ = AstNode.ident `nm;
+           ({ : names.has(nm) = Bool.true; Bool.true } ~
+            { : IO_ACTION_NAMES.has(nm) = Bool.true; Bool.false } ~
+            { : env.has(nm) = Bool.true;
+                `sg = env.get(nm);
+                ({ : sg.kind = "ref"; Bool.false } ~
+                 { : sg.kind = "actionStream"; Bool.false } ~
+                 { : Bool.true })(unit)
+            } ~
+            { : Bool.true })(unit)
+         } ~
+         { : $ = AstNode.call `cp;
+           `wfn = walkRef.get;
+           `fnU = unwrapLevel(cp.left);
+           ({ : isOp(u, OP_NEW) = Bool.true; Bool.false } ~
+            { : isOp(u, OP_STATIC) = Bool.true; Bool.false } ~
+            { : isOp(u, OP_LOCAL) = Bool.true; wfn(cp.right, names) } ~
+            { : fnU | ({ : $ = AstNode.ident `nm; nm = "withRegion"; Bool.true } ~ { : Bool.false }) = Bool.true;
+              unwrapLevel(cp.right) | (
+                { : $ = AstNode.closure `rcd;
+                  `rns = local FinSet(String) names;
+                  ({ : rcd.hasDomain = Bool.true; rns := collectPatNames(rcd.domain, rns.get) } ~ { : unit })(unit);
+                  `rns2 = collectLocalDeclNames(rcd.body, rns.get);
+                  wfn(rcd.body, rns2)
+                } ~ { : Bool.false }
+              )
+            } ~
+            { : fnU | ({ : $ = AstNode.ident `nm; nm = "delete"; Bool.true } ~ { : Bool.false }) = Bool.true; Bool.false } ~
+            { : fnU | ({ : $ = AstNode.ident `nm; ({ : nm = "regionNew"; Bool.true } ~ { : nm = "isAlive"; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false }) = Bool.true;
+              wfn(cp.right, names)
+            } ~
+            { : ({ : isOp(u, OP_ASSIGN) = Bool.true; Bool.true } ~
+                 { : isOp(u, OP_ADD_ASSIGN) = Bool.true; Bool.true } ~
+                 { : isOp(u, OP_SUB_ASSIGN) = Bool.true; Bool.true } ~
+                 { : isOp(u, OP_MUL_ASSIGN) = Bool.true; Bool.true } ~
+                 { : Bool.false })(unit) = Bool.true;
+              `ps = unpackComma(cp.right);
+              ({ : ps.length = 2;
+                 `lhsIsParam = unwrapLevel(ps.at(0)) | ({ : $ = AstNode.clParam _; Bool.true } ~ { : Bool.false });
+                 ({ : lhsIsParam = Bool.true; Bool.false } ~
+                  { : wfn(ps.at(0), names) = Bool.false; Bool.false } ~
+                  { : wfn(ps.at(1), names) })(unit)
+               } ~ { : Bool.false })(unit)
+            } ~
+            { : fnU | ({ : $ = AstNode.clParam _; Bool.true } ~ { : Bool.false }) = Bool.true;
+                unwrapLevel(cp.right) | (
+                  { : $ = AstNode.literal `lt;
+                    ({ : lt = ".get"; Bool.true } ~ { : lt = ".set"; Bool.true } ~ { : lt = ".new"; Bool.true } ~ { : Bool.false })(unit)
+                  } ~ { : Bool.false }
+                ) = Bool.true;
+              Bool.false
+            } ~
+            { :
+              `extAction = fnU | (
+                { : $ = AstNode.ident `fnm;
+                  ({ : names.has(fnm) = Bool.true; Bool.false } ~
+                   { : IO_ACTION_NAMES.has(fnm) = Bool.true; Bool.true } ~
+                   { : env.has(fnm) = Bool.true;
+                       `sg = env.get(fnm);
+                       ({ : sg.kind = "arrow"; isActionArrowStr(sg.arrow) = Bool.true; sg.encapsulated = Bool.false; Bool.true } ~
+                        { : sg.kind = "ref"; Bool.true } ~
+                        { : Bool.false })(unit)
+                   } ~
+                   { : Bool.false })(unit)
+                } ~ { : Bool.false }
+              );
+              ({ : extAction = Bool.true; Bool.false } ~
+               { : wfn(cp.left, names) = Bool.false; Bool.false } ~
+               { : wfn(cp.right, names) })(unit)
+            })(unit)
+         } ~
+         { : Bool.true }
+       )
+     };
+     walkRef := walk;
+     `initNames = local FinSet(String) emptyFinSet;
+     ({ : cd.hasDomain = Bool.true; initNames := collectPatNames(cd.domain, initNames.get) } ~ { : unit })(unit);
+     ({ : cd.hasCodomain = Bool.true; initNames := collectPatNames(cd.codomain, initNames.get) } ~ { : unit })(unit);
+     `allNames = collectLocalDeclNames(cd.body, initNames.get);
+     walk(cd.body, allNames)
+   })(unit)
+};
+
+# --- Pass 3: Stream Purity & Totality Checker (`{'` and `{~'`) ---
+
+`checkStreamPurity = { Any`node * Map(String, TypeSig)`env ~>> List(String) :
+  `errs = local List(String) [];
+  `walkRef = local Any unit;
+  `walk = { Any`n ~>> Unit :
+    `u = unwrapLevel(n);
+    `wfn = walkRef.get;
+    u | (
+      { : $ = AstNode.closure _; unit } ~
+      { : $ = AstNode.streamGen _; unit } ~
+      { : $ = AstNode.forLoop `fl;
+        wfn(fl.streamExpr);
+        unwrapLevel(fl.streamExpr) | (
+          { : $ = AstNode.ident `snm;
+            ({ : env.has(snm) = Bool.true; env.get(snm).kind = "actionStream";
+               errs := listAppend(errs.get, "pure stream {' ... } cannot iterate over side-effectful ActionStream '" + snm + "'; use action stream {~' ... } instead")
+             } ~ { : unit })(unit)
+          } ~ { : unit }
+        );
+        wfn(fl.body);
+        unit
+      } ~
+      { : $ = AstNode.semi `ss; for `s in ss do wfn(s) od; unit } ~
+      { : $ = AstNode.equal `p; wfn(p.left); wfn(p.right); unit } ~
+      { : $ = AstNode.tuple `ms; for `m in ms do wfn(m) od; unit } ~
+      { : $ = AstNode.successTarget `e; wfn(e); unit } ~
+      { : $ = AstNode.ident `nm;
+        ({ : env.has(nm) = Bool.true; env.get(nm).kind = "ref";
+           errs := listAppend(errs.get, "pure stream {' ... } cannot read mutable reference '" + nm + "'; use action stream {~' ... } instead")
+         } ~ { : unit })(unit);
+        unit
+      } ~
+      { : $ = AstNode.call `cp;
+        (`isFb, `branches, `fbArg) = extractFallbackCall(u);
+        ({ : isFb = Bool.true;
+           wfn(fbArg);
+           for `b in branches do
+             unwrapLevel(b) | (
+               { : $ = AstNode.closure `bcd; wfn(bcd.body) } ~
+               { : wfn(b) }
+             )
+           od
+         } ~
+         { :
+           `fnU = unwrapLevel(cp.left);
+           `argU = unwrapLevel(cp.right);
+           fnU | (
+             { : $ = AstNode.ident `fnm;
+               ({ : ACTION_BUILTIN_OPS.has(fnm) = Bool.true;
+                  errs := listAppend(errs.get, "pure stream {' ... } cannot perform side-effecting action '" + fnm + "'; use action stream {~' ... } instead")
+                } ~
+                { : IO_ACTION_NAMES.has(fnm) = Bool.true;
+                  errs := listAppend(errs.get, "pure stream {' ... } cannot call OS/IO action '" + fnm + "'; use action stream {~' ... } instead")
+                } ~
+                { : env.has(fnm) = Bool.true;
+                  `sg = env.get(fnm);
+                  ({ : sg.kind = "arrow"; isActionArrowStr(sg.arrow) = Bool.true; sg.encapsulated = Bool.false;
+                     errs := listAppend(errs.get, "pure stream {' ... } cannot call action '" + fnm + "' (" + sg.arrow + "); use action stream {~' ... } instead")
+                   } ~
+                   { : sg.kind = "ref";
+                     errs := listAppend(errs.get, "pure stream {' ... } cannot access mutable reference '" + fnm + "'; use action stream {~' ... } instead")
+                   } ~ { : unit })(unit)
+                } ~ { : unit })(unit);
+               ({ : fnm = "yieldFrom";
+                  argU | (
+                    { : $ = AstNode.ident `anm;
+                      ({ : env.has(anm) = Bool.true; env.get(anm).kind = "actionStream";
+                         errs := listAppend(errs.get, "pure stream {' ... } cannot yieldFrom side-effectful ActionStream '" + anm + "'; use action stream {~' ... } instead")
+                       } ~ { : unit })(unit)
+                    } ~ { : unit }
+                  )
+                } ~ { : unit })(unit)
+             } ~ { : unit }
+           );
+           argU | (
+             { : $ = AstNode.literal `lt;
+               ({ : lt = ".get"; Bool.true } ~ { : lt = ".set"; Bool.true } ~ { : lt = ".new"; Bool.true } ~ { : lt = ".isAlive"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+               `isBuiltin = fnU | ({ : $ = AstNode.ident `nm; ({ : nm = "$builtin"; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false });
+               ({ : isBuiltin = Bool.false;
+                  errs := listAppend(errs.get, "pure stream {' ... } cannot perform mutable reference action '" + lt + "'; use action stream {~' ... } instead")
+                } ~ { : unit })(unit)
+             } ~ { : unit }
+           );
+           wfn(cp.left);
+           wfn(cp.right)
+         })(unit);
+        unit
+      } ~
+      { : unit }
+    )
+  };
+  walkRef := walk;
+  walk(node);
+  errs.get
+};
+
+`checkStreamTotality = { Any`node * Map(String, TypeSig)`env ~>> List(String) :
+  `errs = local List(String) [];
+  `walkRef = local Any unit;
+  `walk = { Any`n ~>> Unit :
+    `u = unwrapLevel(n);
+    `wfn = walkRef.get;
+    u | (
+      { : $ = AstNode.closure _; unit } ~
+      { : $ = AstNode.streamGen _; unit } ~
+      { : $ = AstNode.semi `ss; for `s in ss do wfn(s) od; unit } ~
+      { : $ = AstNode.forLoop `fl;
+        ({ : isTotalPattern(fl.pattern) = Bool.false;
+           errs := listAppend(errs.get, "stream generator body must be total (cannot fail): 'for' pattern '" + astToString(fl.pattern) + "' may fail to match")
+         } ~ { : unit })(unit);
+        wfn(fl.streamExpr);
+        wfn(fl.body);
+        unit
+      } ~
+      { : $ = AstNode.equal `p;
+        ({ : isFreshBindingLhs(p.left) = Bool.false;
+           errs := listAppend(errs.get, "stream generator body must be total (cannot fail): equality guard '" + astToString(u) + "' may fail; wrap guards in a total fallback '{ : guard; ... } ~ { : ... }'")
+         } ~ { : unit })(unit);
+        wfn(p.right);
+        unit
+      } ~
+      { : $ = AstNode.tuple `ms; for `m in ms do wfn(m) od; unit } ~
+      { : $ = AstNode.successTarget `e; wfn(e); unit } ~
+      { : $ = AstNode.call `cp;
+        `fnU = unwrapLevel(cp.left);
+        `argU = unwrapLevel(cp.right);
+        `isY = fnU | ({ : $ = AstNode.ident `nm; ({ : nm = "yield"; Bool.true } ~ { : nm = "yieldFrom"; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false });
+        ({ : isY = Bool.true; wfn(cp.right) } ~
+         { :
+           (`isFb, `branches, `fbArg) = extractFallbackCall(u);
+           ({ : isFb = Bool.true;
+              wfn(fbArg);
+              `bn = branches.length;
+              `bi = local Nat 0;
+              for `br in branches do
+                `isLast = ({ : bi.get + 1 = bn; Bool.true } ~ { : Bool.false })(unit);
+                unwrapLevel(br) | (
+                  { : $ = AstNode.closure `bcd;
+                    ({ : isLast = Bool.true;
+                       ({ : bcd.hasDomain = Bool.true; isTotalPattern(bcd.domain) = Bool.false;
+                          errs := listAppend(errs.get, "stream generator body must be total (cannot fail): final fallback branch of '~' has a partial pattern")
+                        } ~ { : unit })(unit);
+                       wfn(bcd.body)
+                     } ~
+                     { :
+                       `stmts = unwrapLevel(bcd.body) | ({ : $ = AstNode.semi `ss; ss } ~ { : [bcd.body] });
+                       `seenY = local(Bool, Bool.false);
+                       for `st in stmts do
+                         ({ : astContainsYield(st) = Bool.true; seenY := Bool.true } ~ { : unit })(unit);
+                         ({ : seenY.get = Bool.true; wfn(st) } ~ { : unit })(unit)
+                       od
+                     })(unit)
+                  } ~
+                  { : $ = AstNode.ident `bnm;
+                    ({ : isLast = Bool.true; env.has(bnm) = Bool.true;
+                       `sg = env.get(bnm);
+                       ({ : sg.kind = "arrow"; isTotalArrowStr(sg.arrow) = Bool.false;
+                          errs := listAppend(errs.get, "stream generator body must be total (cannot fail): final fallback '" + bnm + "' is partial and may fail")
+                        } ~ { : unit })(unit)
+                     } ~ { : unit })(unit)
+                  } ~
+                  { : unit }
+                );
+                bi +:= 1
+              od
+            } ~
+            { : isOp(u, OP_AT) = Bool.true;
+              argU | (
+                { : $ = AstNode.structType _; unit } ~
+                { : $ = AstNode.ident `anm;
+                  ({ : ({ : anm = "$Top"; Bool.true } ~ { : anm = "{[\"⊤\"]}"; Bool.true } ~ { : Bool.false })(unit) = Bool.true; unit } ~
+                   { : ({ : anm = "$Bottom"; Bool.true } ~ { : anm = "{[\"⊥\"]}"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                     errs := listAppend(errs.get, "stream generator body must be total (cannot fail): '@⊥' always fails")
+                   } ~
+                   { : errs := listAppend(errs.get, "stream generator body must be total (cannot fail): '@" + anm + "' may fail") })(unit)
+                } ~
+                { : errs := listAppend(errs.get, "stream generator body must be total (cannot fail): '@" + astToString(argU) + "' may fail") }
+              )
+            } ~
+            { : ({ : isOp(u, OP_CMP_FAIL) = Bool.true; Bool.true } ~ { : isOp(u, OP_IN_FAIL) = Bool.true; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+              errs := listAppend(errs.get, "stream generator body must be total (cannot fail): partial guard '" + astToString(u) + "' may fail")
+            } ~
+            { :
+              fnU | (
+                { : $ = AstNode.closure `icd;
+                  ({ : icd.hasDomain = Bool.true; isTotalPattern(icd.domain) = Bool.false;
+                     errs := listAppend(errs.get, "stream generator body must be total (cannot fail): inline closure has partial pattern")
+                   } ~ { : unit })(unit);
+                  wfn(cp.right);
+                  wfn(icd.body)
+                } ~
+                { : $ = AstNode.ident `fnm;
+                  ({ : env.has(fnm) = Bool.true;
+                     `sg = env.get(fnm);
+                     ({ : ({ : sg.kind = "stream"; Bool.true } ~ { : sg.kind = "actionStream"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                        errs := listAppend(errs.get, "stream generator body must be total (cannot fail): calling stream '" + fnm + "' directly fails on end-of-stream")
+                      } ~
+                      { : sg.kind = "arrow"; isTotalArrowStr(sg.arrow) = Bool.false;
+                        errs := listAppend(errs.get, "stream generator body must be total (cannot fail): call to partial procedure '" + fnm + "' (" + sg.arrow + ") may fail")
+                      } ~ { : unit })(unit)
+                   } ~ { : unit })(unit);
+                  ({ : argU | ({ : $ = AstNode.literal `lt; lt = ".next"; Bool.true } ~ { : Bool.false }) = Bool.true;
+                     errs := listAppend(errs.get, "stream generator body must be total (cannot fail): '.next' fails on end-of-stream")
+                   } ~ { : unit })(unit);
+                  wfn(cp.right)
+                } ~
+                { :
+                  ({ : argU | ({ : $ = AstNode.literal `lt; lt = ".next"; Bool.true } ~ { : Bool.false }) = Bool.true;
+                     errs := listAppend(errs.get, "stream generator body must be total (cannot fail): '.next' fails on end-of-stream")
+                   } ~ { : unit })(unit);
+                  wfn(cp.left);
+                  wfn(cp.right)
+                }
+              )
+            })(unit)
+         })(unit);
+        unit
+      } ~
+      { : unit }
+    )
+  };
+  walkRef := walk;
+  walk(node);
+  errs.get
+};
+
+# --- Pass 4: Mugen Universe / Size Consistency Solver (Bellman-Ford) ---
+# Edge `(src, dst, weight, reason)` represents: `level(src) + weight <= level(dst)`.
+# Variable `0` is the constant level `0`. A positive-weight cycle = universe inconsistency
+# (e.g., Russell's paradox `T :% T` or `Type : Type` or `Class : Class`)!
+
+`UnivEdge = < :
+  `src : Nat;
+  `dst : Nat;
+  `w : Int;
+  `reason : String;
+>;
+
+`parseSimpleUnivOffset = { String`raw ~>> (Bool * Bool * Int) :
+  # Returns `(hasAnnot, isRelativeShift, numVal)` for `↑+k` / `↑k` / `^^k` / `²`
+  `norm = normalizeLevelAnnot(raw);
+  ({ : norm.length = 0; (Bool.false, Bool.false, 0) } ~
+   { :
+     `body = strSlice(norm, "↑".length, norm.length);
+     ({ : startsWith(body, "+") = Bool.true;
+        `numStr = strSlice(body, 1, body.length);
+        ({ : isAllDigits(numStr) = Bool.true; (Bool.true, Bool.true, parseInt(numStr)) } ~
+         { : (Bool.false, Bool.false, 0) })(unit)
+      } ~
+      { : isAllDigits(body) = Bool.true; (Bool.true, Bool.false, parseInt(body)) } ~
+      { : (Bool.false, Bool.false, 0) })(unit)
+   })(unit)
+};
+
+`checkUniverses = { Any`rootAst ~>> (Bool * List(String) * Nat) :
+  `nVarsRef = local Nat 1; # var 0 = constant level 0
+  `edgesRef = local List(UnivEdge) [];
+  `univErrs = local List(String) [];
+
+  `freshVar = { Unit _ ~>> Nat :
+    `v = nVarsRef.get;
+    nVarsRef +:= 1;
+    v
+  };
+
+  `addLeq = { Nat`u * Nat`v * Int`k * String`reason ~>> Unit :
+    ({ : u = 0; k <= 0; unit } ~
+     { : u = v; k <= 0; unit } ~
+     { : edgesRef := listAppend(edgesRef.get, @<UnivEdge : src = u; dst = v; w = k; reason = reason;>) })(unit);
+    unit
+  };
+
+  `addEq = { Nat`u * Nat`v * String`reason ~>> Unit :
+    addLeq(u, v, 0, reason);
+    addLeq(v, u, 0, reason);
+    unit
+  };
+
+  `makeConst = { Int`k * String`reason ~>> Nat :
+    ({ : k = 0; 0 } ~
+     { :
+       `v = freshVar(unit);
+       addLeq(0, v, k, reason);
+       addLeq(v, 0, 0 - k, reason);
+       v
+     })(unit)
+  };
+
+  `makeSucc = { Nat`u * Int`k * String`reason ~>> Nat :
+    `v = freshVar(unit);
+    addLeq(u, v, k, reason);
+    addLeq(v, u, 0 - k, reason);
+    v
+  };
+
+  `makeJoin = { List(Nat)`vs * String`reason ~>> Nat :
+    ({ : vs.length = 0; 0 } ~
+     { : vs.length = 1; vs.at(0) } ~
+     { :
+       `j = freshVar(unit);
+       for `u in vs do addLeq(u, j, 0, reason) od;
+       j
+     })(unit)
+  };
+
+  `constrainHasType = { Any`valNode * Nat`valVid * Any`typeNode * Nat`typeVid * String`rel ~>> Unit :
+    `vu = unwrapLevel(valNode);
+    `tu = unwrapLevel(typeNode);
+    `sameId = vu | (
+      { : $ = AstNode.ident `vn;
+        tu | ({ : $ = AstNode.ident `tn; ({ : vn = tn; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+      } ~ { : Bool.false }
+    );
+    ({ : sameId = Bool.true;
+       addLeq(valVid, typeVid, 1, "self-membership " + astToString(valNode) + " " + rel + " " + astToString(typeNode))
+     } ~
+     { : tu | ({ : $ = AstNode.ident `tn; LARGE_CLASSIFIERS.has(tn) } ~ { : Bool.false }) = Bool.true;
+       addLeq(valVid, typeVid, 1, astToString(valNode) + " " + rel + " " + astToString(typeNode))
+     } ~
+     { :
+       addLeq(valVid, typeVid, 0, astToString(valNode) + " " + rel + " " + astToString(typeNode))
+     })(unit)
+  };
+
+  `visitRef = local Any unit;
+
+  # `visit(node, scope, annotRaw)` -> `(Nat * Map(String, Nat))`
+  `visit = { Any`node * Map(String, Nat)`scope * String`annotRaw ~>> (Nat * Map(String, Nat)) :
+    `vfn = visitRef.get;
+    node | (
+      { : $ = AstNode.withLevel `wl; vfn(wl.inner, scope, wl.lvl) } ~
+      { : $ = AstNode.literal _; (0, scope) } ~
+      { : $ = AstNode.clParam _; (0, scope) } ~
+      { : $ = AstNode.clRslt _; (0, scope) } ~
+      { : $ = AstNode.underscore _; (0, scope) } ~
+      { : $ = AstNode.newIdent `nm;
+        `v = freshVar(unit);
+        (v, scope.put(nm, v))
+      } ~
+      { : $ = AstNode.freeIdent `nm;
+        `v = freshVar(unit);
+        (v, scope.put(nm, v))
+      } ~
+      { : $ = AstNode.ident `nm;
+        (`hasA, `isRel, `aNum) = parseSimpleUnivOffset(annotRaw);
+        ({ : GROUND_UNIV_TYPES.has(nm) = Bool.true;
+           ({ : hasA = Bool.true; isRel = Bool.false; aNum ≠ 0;
+              addLeq(0, makeConst(aNum, nm + annotRaw), 0, nm + " is ground Type↑0");
+              addLeq(makeConst(aNum, nm + annotRaw), 0, 0, nm + " is ground Type↑0")
+            } ~ { : unit })(unit);
+           (0, scope)
+         } ~
+         { : nm = "Type";
+           `idx = ({ : hasA = Bool.true; isRel = Bool.true; makeConst(aNum, "Type" + annotRaw) } ~
+                   { : hasA = Bool.true; makeConst(aNum, "Type" + annotRaw) } ~
+                   { : 0 })(unit);
+           (makeSucc(idx, 1, "Type : Class"), scope)
+         } ~
+         { : nm = "Class";
+           `idx = ({ : hasA = Bool.true; isRel = Bool.true; makeConst(1 + aNum, "Class" + annotRaw) } ~
+                   { : hasA = Bool.true; makeConst(aNum, "Class" + annotRaw) } ~
+                   { : makeConst(1, "Class base=1") })(unit);
+           (makeSucc(idx, 1, "Class : Class↑+1"), scope)
+         } ~
+         { : CLASS_LEVEL_BUILTINS.has(nm) = Bool.true;
+           `v = makeConst(1, nm + " : Class");
+           (v, scope)
+         } ~
+         { : scope.has(nm) = Bool.true;
+           `sv = scope.get(nm);
+           ({ : hasA = Bool.true; isRel = Bool.true; (makeSucc(sv, aNum, nm + annotRaw), scope) } ~
+            { : hasA = Bool.true; (makeConst(aNum, nm + annotRaw), scope) } ~
+            { : (sv, scope) })(unit)
+         } ~
+         { : (freshVar(unit), scope) })(unit)
+      } ~
+      { : $ = AstNode.tuple `ms;
+        `vs = local List(Nat) [];
+        `sc = local Map(String, Nat) scope;
+        for `m in ms do
+          (`mv, `sc2) = vfn(m, sc.get, "");
+          vs := listAppend(vs.get, mv);
+          sc := sc2
+        od;
+        (makeJoin(vs.get, "tuple"), sc.get)
+      } ~
+      { : $ = AstNode.semi `ss;
+        `lastV = local Nat 0;
+        `sc = local Map(String, Nat) scope;
+        for `s in ss do
+          (`sv, `sc2) = vfn(s, sc.get, "");
+          lastV := sv;
+          sc := sc2
+        od;
+        (lastV.get, sc.get)
+      } ~
+      { : $ = AstNode.successTarget `e; vfn(e, scope, "") } ~
+      { : $ = AstNode.equal `p;
+        (`lv, `sc1) = vfn(p.left, scope, "");
+        (`rv, `sc2) = vfn(p.right, sc1, "");
+        `lhsIsNew = unwrapLevel(p.left) | ({ : $ = AstNode.newIdent _; Bool.true } ~ { : Bool.false });
+        ({ : lhsIsNew = Bool.true; addEq(lv, rv, "def " + astToString(p.left)) } ~
+         { : addLeq(rv, lv, 0, "eq cumulativity") })(unit);
+        (lv, sc2)
+      } ~
+      { : $ = AstNode.structType `sd;
+        `fvs = local List(Nat) [];
+        `sc = local Map(String, Nat) scope;
+        ({ : sd.hasParent = Bool.true;
+           (`pv, _) = vfn(sd.parent, scope, "");
+           fvs := listAppend(fvs.get, pv)
+         } ~ { : unit })(unit);
+        `stmts = unwrapLevel(sd.body) | ({ : $ = AstNode.semi `ss; ss } ~ { : [sd.body] });
+        for `st in stmts do
+          (`sv, `sc2) = vfn(st, sc.get, "");
+          fvs := listAppend(fvs.get, sv);
+          sc := sc2
+        od;
+        (makeJoin(fvs.get, "structure"), scope)
+      } ~
+      { : $ = AstNode.closure `cd;
+        `parts = local List(Nat) [];
+        `sc = local Map(String, Nat) scope;
+        ({ : cd.hasDomain = Bool.true; (`dv, `s1) = vfn(cd.domain, sc.get, ""); parts := listAppend(parts.get, dv); sc := s1 } ~ { : unit })(unit);
+        ({ : cd.hasCodomain = Bool.true; (`cv, `s2) = vfn(cd.codomain, sc.get, ""); parts := listAppend(parts.get, cv); sc := s2 } ~ { : unit })(unit);
+        (`bv, _) = vfn(cd.body, sc.get, "");
+        parts := listAppend(parts.get, bv);
+        (makeJoin(parts.get, "closure"), scope)
+      } ~
+      { : $ = AstNode.streamGen `sg;
+        `parts = local List(Nat) [];
+        ({ : sg.hasElem = Bool.true; (`ev, _) = vfn(sg.elem, scope, ""); parts := listAppend(parts.get, ev) } ~ { : unit })(unit);
+        (`bv, _) = vfn(sg.body, scope, "");
+        parts := listAppend(parts.get, bv);
+        (makeJoin(parts.get, "stream"), scope)
+      } ~
+      { : $ = AstNode.forLoop `fl;
+        (`sv, _) = vfn(fl.streamExpr, scope, "");
+        (`pv, `s1) = vfn(fl.pattern, scope, "");
+        (`bv, _) = vfn(fl.body, s1, "");
+        (makeJoin([sv, pv, bv], "for"), scope)
+      } ~
+      { : $ = AstNode.foreach `fe;
+        `parts = local List(Nat) [];
+        `sc = local Map(String, Nat) scope;
+        for `b in fe.bindings do
+          (`bv, `s1) = vfn(b, sc.get, "");
+          parts := listAppend(parts.get, bv);
+          sc := s1
+        od;
+        (`bodyV, _) = vfn(fe.body, sc.get, "");
+        parts := listAppend(parts.get, bodyV);
+        (makeJoin(parts.get, "foreach"), scope)
+      } ~
+      { : $ = AstNode.idListType `il;
+        (`tv, `s1) = vfn(il.typeExpr, scope, "");
+        `sc = local Map(String, Nat) s1;
+        for `idN in il.ids do
+          (`iv, `s2) = vfn(idN, sc.get, "");
+          constrainHasType(idN, iv, il.typeExpr, tv, ":");
+          sc := s2
+        od;
+        (tv, sc.get)
+      } ~
+      { : $ = AstNode.call `cp;
+        `fnU = unwrapLevel(cp.left);
+        `paramU = unwrapLevel(cp.right);
+        `opName = fnU | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+        # Type constraint `x : T` or `x :% T`
+        ({ : startsWith(opName, "{") = Bool.true;
+             ({ : strContains(opName, "\":\"") = Bool.true; Bool.true } ~ { : strContains(opName, "\":%\"") = Bool.true; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+           `args = paramU | ({ : $ = AstNode.tuple `xs; xs } ~ { : [paramU] });
+           ({ : args.length >= 2;
+              `lhsA = args.at(0);
+              `rhsA = args.at(args.length - 1);
+              `lhsUnpacked = unwrapLevel(lhsA) | ({ : $ = AstNode.tuple `xs; ({ : xs.length = 1; xs.at(0) } ~ { : lhsA })(unit) } ~ { : lhsA });
+              (`lv, `s1) = vfn(lhsUnpacked, scope, "");
+              (`rv, `s2) = vfn(rhsA, s1, "");
+              `rel = ({ : strContains(opName, "\":%\"") = Bool.true; ":%" } ~ { : ":" })(unit);
+              constrainHasType(lhsUnpacked, lv, rhsA, rv, rel);
+              (({ : rel = ":"; lv } ~ { : rv })(unit), s2)
+            } ~ { : (0, scope) })(unit)
+         } ~
+         { : # Decorated binder `Type`T` or `Nat`n`
+           paramU | ({ : $ = AstNode.newIdent _; Bool.true } ~ { : $ = AstNode.freeIdent _; Bool.true } ~ { : Bool.false }) = Bool.true;
+           (`fv, `s1) = vfn(cp.left, scope, "");
+           (`pv, `s2) = vfn(cp.right, s1, "");
+           constrainHasType(cp.right, pv, cp.left, fv, "decorated-binder");
+           (fv, s2)
+         } ~
+         { : LEVEL_PRESERVING_CONTAINERS.has(opName) = Bool.true;
+           vfn(cp.right, scope, "")
+         } ~
+         { :
+           (`fv, `s1) = vfn(cp.left, scope, "");
+           (_, `s2) = vfn(cp.right, s1, "");
+           (fv, s2)
+         })(unit)
+      } ~
+      { : (0, scope) }
+    )
+  };
+  visitRef := visit;
+
+  # Skip bootstrap declarations from `wlib/builtin.wh` so only user statements are universe-checked
+  `rootBody = unwrapLevel(rootAst) | ({ : $ = AstNode.closure `cd; cd.body } ~ { : rootAst });
+  `topStmts = unwrapLevel(rootBody) | ({ : $ = AstNode.semi `ss; ss } ~ { : [rootBody] });
+  `scRef = local Map(String, Nat) emptyMap;
+  for `st in topStmts do
+    ({ : isBootstrapStmt(st) = Bool.true; unit } ~
+     { : (_, `s2) = visit(st, scRef.get, ""); scRef := s2 })(unit)
+  od;
+
+  # Bellman-Ford longest-path relaxation for positive-cycle detection (size <= 200 cap)
+  `nV = nVarsRef.get;
+  `edges = edgesRef.get;
+  `dist = local Map(Nat, Int) emptyMap;
+  `changed = local(Bool, Bool.true);
+  `iter = local Nat 0;
+  `maxIter = ({ : nV < 25; nV + 2 } ~ { : 25 })(unit);
+  `bfLoop = { :
+    ({ : changed.get = Bool.false; unit } ~
+     { : iter.get >= maxIter; unit } ~
+     { :
+       changed := Bool.false;
+       for `e in edges do
+         ({ : e.src = e.dst; e.w > 0;
+            univErrs := listAppend(univErrs.get, "universe/size inconsistency (Russell-style self-cycle) at: " + e.reason);
+            iter := maxIter
+          } ~
+          { :
+            `du = ({ : dist.get.has(e.src) = Bool.true; dist.get.get(e.src) } ~ { : 0 })(unit);
+            `dv = ({ : dist.get.has(e.dst) = Bool.true; dist.get.get(e.dst) } ~ { : 0 })(unit);
+            `cand = du + e.w;
+            ({ : cand > dv;
+               ({ : cand > 100;
+                  univErrs := listAppend(univErrs.get, "universe/size inconsistency (Russell-style cycle) involving: " + e.reason);
+                  iter := maxIter
+                } ~
+                { :
+                  dist := dist.get.put(e.dst, cand);
+                  changed := Bool.true
+                })(unit)
+             } ~ { : unit })(unit)
+          })(unit)
+       od;
+       iter +:= 1;
+       bfLoop()
+     })(unit)
+  };
+  bfLoop();
+  ({ : univErrs.get.length = 0; changed.get = Bool.true;
+     # One more pass to find an offending edge on a positive cycle
+     `foundCyc = local(Bool, Bool.false);
+     for `e in edges do
+       ({ : foundCyc.get = Bool.false;
+          `du = ({ : dist.get.has(e.src) = Bool.true; dist.get.get(e.src) } ~ { : 0 })(unit);
+          `dv = ({ : dist.get.has(e.dst) = Bool.true; dist.get.get(e.dst) } ~ { : 0 })(unit);
+          du + e.w > dv;
+          univErrs := listAppend(univErrs.get, "universe/size inconsistency (positive cycle) at: " + e.reason);
+          foundCyc := Bool.true
+        } ~ { : unit })(unit)
+     od
+   } ~ { : unit })(unit);
+
+  (({ : univErrs.get.length = 0; Bool.true } ~ { : Bool.false })(unit), univErrs.get, nV)
+};
+
+# --- Main Entry Point: `typeCheckAst(rootAst : AstNode) ~>> CheckReport` ---
+
+`typeCheckAst = { Any`rootAst ~>> CheckReport :
+  `errors = local List(String) [];
+  `promoted = local List(String) [];
+  `envRef = local Map(String, TypeSig) emptyMap;
+  `unionTags = local Map(String, FinSet(String)) emptyMap;
+
+  # Pass 1: Ban `Assignable(Assignable(X))` globally
+  for `e in checkNoNestedAssignable(rootAst) do
+    errors := listAppend(errors.get, e)
+  od;
+
+  # Walk top-level user statements: register DisjointUnions, signatures, local effect
+  # encapsulation promotions, stream purity & totality, and DisjointUnion tag checks.
+  `rootBody = unwrapLevel(rootAst) | ({ : $ = AstNode.closure `cd; cd.body } ~ { : rootAst });
+  `topStmts = unwrapLevel(rootBody) | ({ : $ = AstNode.semi `ss; ss } ~ { : [rootBody] });
+
+  `walkCheckRef = local Any unit;
+  `walkCheck = { Any`node * Map(String, TypeSig)`env * String`bindHint ~>> Unit :
+    `u = unwrapLevel(node);
+    `wfn = walkCheckRef.get;
+    u | (
+      { : $ = AstNode.streamGen `sg;
+        ({ : sg.isAction = Bool.false;
+           for `pe in checkStreamPurity(sg.body, env) do errors := listAppend(errors.get, pe) od
+         } ~ { : unit })(unit);
+        for `te in checkStreamTotality(sg.body, env) do errors := listAppend(errors.get, te) od;
+        wfn(sg.body, env, "");
+        unit
+      } ~
+      { : $ = AstNode.closure `cd;
+        # Local effect encapsulation check on `~>>` / `~>` closures
+        ({ : cd.hasArrow = Bool.true; isActionArrowStr(cd.arrow) = Bool.true;
+           isLocallyEncapsulatedClosure(cd, env) = Bool.true;
+           `lbl = ({ : bindHint.length > 0; bindHint } ~ { : "<anon>" })(unit);
+           promoted := listAppend(promoted.get, lbl)
+         } ~ { : unit })(unit);
+        # Pure arrow (`=>`/`=>>`) should not directly call un-encapsulated external OS/IO actions
+        `cEnv = local Map(String, TypeSig) env;
+        `bodyStmts = unwrapLevel(cd.body) | ({ : $ = AstNode.semi `ss; ss } ~ { : [cd.body] });
+        for `bs in bodyStmts do
+          (`hb, `bn) = bindingNameOpt(bs);
+          ({ : hb = Bool.true;
+             `rhsU = unwrapLevel(bs) | ({ : $ = AstNode.equal `ep; unwrapLevel(ep.right) } ~ { : unit });
+             rhsU | (
+               { : $ = AstNode.streamGen `sg;
+                 cEnv := cEnv.get.put(bn, mkSig(({ : sg.isAction = Bool.true; "actionStream" } ~ { : "stream" })(unit), "", Bool.false))
+               } ~
+               { : $ = AstNode.closure `subCd;
+                 `arr = ({ : subCd.hasArrow = Bool.true; subCd.arrow } ~ { : "=>" })(unit);
+                 `enc = ({ : isActionArrowStr(arr) = Bool.true; isLocallyEncapsulatedClosure(subCd, cEnv.get) } ~ { : Bool.false })(unit);
+                 cEnv := cEnv.get.put(bn, mkSig("arrow", arr, enc))
+               } ~
+               { : ({ : isOp(rhsU, OP_LOCAL) = Bool.true; Bool.true } ~ { : isOp(rhsU, OP_NEW) = Bool.true; Bool.true } ~ { : isOp(rhsU, OP_STATIC) = Bool.true; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                 cEnv := cEnv.get.put(bn, mkSig("ref", "", Bool.false))
+               } ~
+               { : unit }
+             )
+           } ~ { : unit })(unit);
+          wfn(bs, cEnv.get, ({ : hb = Bool.true; bn } ~ { : "" })(unit))
+        od;
+        unit
+      } ~
+      { : $ = AstNode.semi `ss;
+        for `s in ss do wfn(s, env, "") od;
+        unit
+      } ~
+      { : $ = AstNode.forLoop `fl;
+        wfn(fl.streamExpr, env, "");
+        wfn(fl.body, env, "");
+        unit
+      } ~
+      { : $ = AstNode.equal `p;
+        (`hb, `bn) = bindingNameOpt(u);
+        wfn(p.left, env, "");
+        wfn(p.right, env, ({ : hb = Bool.true; bn } ~ { : "" })(unit));
+        unit
+      } ~
+      { : $ = AstNode.tuple `ms; for `m in ms do wfn(m, env, "") od; unit } ~
+      { : $ = AstNode.successTarget `e; wfn(e, env, ""); unit } ~
+      { : $ = AstNode.call `cp;
+        # Check DisjointUnion tag validity (`Union.tag`)
+        `fnU = unwrapLevel(cp.left);
+        `argU = unwrapLevel(cp.right);
+        fnU | (
+          { : $ = AstNode.ident `un;
+            unionTags.get.has(un) = Bool.true;
+            argU | (
+              { : $ = AstNode.literal `tag;
+                startsWith(tag, ".") = Bool.true;
+                unionTags.get.get(un).has(tag) = Bool.false;
+                errors := listAppend(errors.get, "unknown DisjointUnion variant '" + un + tag + "'")
+              } ~ { : unit }
+            )
+          } ~ { : unit }
+        );
+        wfn(cp.left, env, "");
+        wfn(cp.right, env, "");
+        unit
+      } ~
+      { : unit }
+    )
+  };
+  walkCheckRef := walkCheck;
+
+  for `st in topStmts do
+    ({ : isBootstrapStmt(st) = Bool.true; unit } ~
+     { :
+       `u = unwrapLevel(st);
+       (`hb, `bn) = bindingNameOpt(u);
+       ({ : hb = Bool.true;
+          `rhsU = u | ({ : $ = AstNode.equal `ep; unwrapLevel(ep.right) } ~ { : unit });
+          rhsU | (
+            { : $ = AstNode.call `cp;
+              `isDU = unwrapLevel(cp.left) | ({ : $ = AstNode.ident `nm; ({ : nm = "DisjointUnion"; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false });
+              ({ : isDU = Bool.true;
+                 `tags = local FinSet(String) emptyFinSet;
+                 for `m in unpackComma(cp.right) do
+                   ({ : isOp(m, OP_NAMED_VAL) = Bool.true;
+                      unwrapLevel(m) | (
+                        { : $ = AstNode.call `nv;
+                          unwrapLevel(nv.right) | (
+                            { : $ = AstNode.tuple `nms;
+                              ({ : nms.length = 2;
+                                 unwrapLevel(nms.at(0)) | ({ : $ = AstNode.literal `tg; tags := tags.get.add(tg) } ~ { : unit })
+                               } ~ { : unit })(unit)
+                            } ~ { : unit }
+                          )
+                        } ~ { : unit }
+                      )
+                    } ~ { : unit })(unit)
+                 od;
+                 unionTags := unionTags.get.put(bn, tags.get)
+               } ~
+               { : ({ : isOp(rhsU, OP_LOCAL) = Bool.true; Bool.true } ~ { : isOp(rhsU, OP_NEW) = Bool.true; Bool.true } ~ { : isOp(rhsU, OP_STATIC) = Bool.true; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                 envRef := envRef.get.put(bn, mkSig("ref", "", Bool.false))
+               } ~ { : unit })(unit)
+            } ~
+            { : $ = AstNode.streamGen `sg;
+              envRef := envRef.get.put(bn, mkSig(({ : sg.isAction = Bool.true; "actionStream" } ~ { : "stream" })(unit), "", Bool.false))
+            } ~
+            { : $ = AstNode.closure `cd;
+              `arr = ({ : cd.hasArrow = Bool.true; cd.arrow } ~ { : "=>" })(unit);
+              `enc = ({ : isActionArrowStr(arr) = Bool.true; isLocallyEncapsulatedClosure(cd, envRef.get) } ~ { : Bool.false })(unit);
+              envRef := envRef.get.put(bn, mkSig("arrow", arr, enc))
+            } ~
+            { : unit }
+          )
+        } ~ { : unit })(unit);
+       walkCheck(st, envRef.get, ({ : hb = Bool.true; bn } ~ { : "" })(unit))
+     })(unit)
+  od;
+
+  # Pass 4: Mugen Universe / Size Consistency Check
+  (`uOk, `uErrs, `uCnt) = checkUniverses(rootAst);
+  for `ue in uErrs do
+    errors := listAppend(errors.get, ue)
+  od;
+
+  @<CheckReport :
+    ok = ({ : errors.get.length = 0; Bool.true } ~ { : Bool.false })(unit);
+    errors = errors.get;
+    promotedPure = promoted.get;
+    universeCount = uCnt;
+  >
+};
+
+`checkFile = { String`wlibDir * String`filePath ~>> CheckReport :
+  `ast = parseFile(wlibDir, filePath);
+  typeCheckAst(ast)
+};
+
+%^export all

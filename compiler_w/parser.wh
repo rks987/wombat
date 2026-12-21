@@ -378,10 +378,11 @@
   # `getSubops(hasUp, upOpCtx, altOpInfos, hasLeft, leftAst)` -> `(OpInfo * List(SlotVal))`
   `getSubops = { Bool`hasUp * Any`upOpCtx * List(OpInfo)`initOiL * Bool`hasLeft * Any`leftAst ~>> (OpInfo * List(SlotVal)) :
     (`hasT0, `t0) = nextNonComment(unit);
-    ({ : hasT0 = Bool.false;
+    ({ : hasT0 = Bool.true; unit } ~
+     { :
        eprint("wombat parser error: unexpected EOF in getSubops");
        @⊥
-     } ~ { : unit })(unit);
+     })(unit);
 
     `oiLRef = local List(OpInfo) initOiL;
     ({ : hasLeft = Bool.true;
@@ -413,10 +414,11 @@
     `outerLoop = { :
       ({ : finished.get = Bool.true; unit } ~
        { :
-         ({ : tokHasRef.get = Bool.false;
+         ({ : tokHasRef.get = Bool.true; unit } ~
+          { :
             eprint("wombat parser error: unexpected EOF in getSubops loop");
             @⊥
-          } ~ { : unit })(unit);
+          })(unit);
          `curIdx = indxRef.get;
          `text = tokRef.get.text;
          `nextOiL = local List(OpInfo) [];
@@ -431,10 +433,11 @@
                        { : Bool.false })(unit);
            ({ : matches = Bool.true; nextOiL := listAppend(nextOiL.get, oi) } ~ { : unit })(unit)
          od;
-         ({ : nextOiL.get.length = 0;
+         ({ : nextOiL.get.length > 0; unit } ~
+          { :
             eprint("wombat parser error at line " + toString(tokRef.get.line) + ": failed to match suboperator '" + text + "'");
             @⊥
-          } ~ { : unit })(unit);
+          })(unit);
          oiLRef := nextOiL.get;
 
          `oi0 = oiLRef.get.at(0);
@@ -838,17 +841,17 @@
   getSubopsRef := getSubops;
 
   (`okRoot, `rootExpr) = getExpr(Bool.false, unit, Bool.false, 0, Bool.false, unit, Bool.false);
-  ({ : okRoot = Bool.false;
-     eprint("wombat parser error: empty root expression");
-     @⊥
-   } ~
-   { :
+  ({ : okRoot = Bool.true;
      AstNode.closure(@<AstClosureData :
        hasDomain = Bool.false; domain = unit;
        hasArrow = Bool.false; arrow = "";
        hasCodomain = Bool.false; codomain = unit;
        body = rootExpr;
      >)
+   } ~
+   { :
+     eprint("wombat parser error: empty root expression");
+     @⊥
    })(unit)
 };
 
