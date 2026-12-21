@@ -18,6 +18,8 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import re
+import subprocess
 import tempfile
 from dataclasses import dataclass
 from fractions import Fraction
@@ -1423,6 +1425,439 @@ def _wire_take_stream(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cel
             self.done = True
 
     eng.spawn(_TakeStreamProp(eng.next_prop_id(), scope, "takeStream"), [nc, sc, res_c])
+
+
+def _resolve_val_arg(eng: E.Engine, scope: E.Scope, v: T.WType, prefer: Tuple[T.WType, ...] = (T.STRING, T.NAT, T.INT, T.REAL)) -> T.WType:
+    """Deref Assignable and parse ConstantType against preferred ground types."""
+    v = _deref_val(eng, scope, v)
+    if isinstance(v, T.ConstantType):
+        for cand in prefer:
+            p = T.parse_constant(cand, v.raw)
+            if p is not T.EMPTY:
+                return p
+    return v
+
+
+def _wire_std_str_unary(op: str):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _StrUnaryProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                v = _resolve_val_arg(e, self.scope, e.read(arg_c, self.scope))
+                if self.scope.is_failed():
+                    self.done = True
+                    return
+                if v is T.ANY or isinstance(v, T.ConstantType):
+                    return
+                if op == "toString":
+                    if isinstance(v, T.SingletonType):
+                        if v.base is T.BOOL:
+                            txt = "true" if v.value else "false"
+                        else:
+                            txt = str(v.value)
+                    else:
+                        txt = v.display()
+                    e.narrow(res_c, T.SingletonType(T.STRING, txt), self.scope, "toString")
+                    self.done = True
+                    return
+                if op == "fromCharCode":
+                    nv = _num_val(_coerce_numeric(v))
+                    if nv is None or not isinstance(nv, int) or nv < 0 or nv > 0x10FFFF:
+                        e.fail_scope(self.scope, f"fromCharCode expects Unicode code point Nat, got {v.display()}")
+                    else:
+                        e.narrow(res_c, T.SingletonType(T.STRING, chr(nv)), self.scope, "fromCharCode")
+                    self.done = True
+                    return
+                sv = _coerce_string(v)
+                if not (isinstance(sv, T.SingletonType) and isinstance(sv.value, str)):
+                    e.fail_scope(self.scope, f"{op} expects String, got {v.display()}")
+                    self.done = True
+                    return
+                s = sv.value
+                if op == "strLen":
+                    e.narrow(res_c, T.make_number_singleton(len(s)), self.scope, "strLen")
+                elif op == "strTrim":
+                    e.narrow(res_c, T.SingletonType(T.STRING, s.strip()), self.scope, "strTrim")
+                elif op == "charCode":
+                    if not s:
+                        e.fail_scope(self.scope, "charCode on empty String")
+                    else:
+                        e.narrow(res_c, T.make_number_singleton(ord(s[0])), self.scope, "charCode")
+                elif op == "parseNat":
+                    if s.isdigit():
+                        e.narrow(res_c, T.make_number_singleton(int(s), T.NAT), self.scope, "parseNat")
+                    else:
+                        e.fail_scope(self.scope, f"parseNat failed on {s!r}")
+                elif op == "parseInt":
+                    try:
+                        n = int(s.strip())
+                        e.narrow(res_c, T.make_number_singleton(n, T.INT if n < 0 else T.NAT), self.scope, "parseInt")
+                    except ValueError:
+                        e.fail_scope(self.scope, f"parseInt failed on {s!r}")
+                elif op == "parseRat":
+                    try:
+                        fr = Fraction(s.strip())
+                        e.narrow(res_c, T.make_number_singleton(fr), self.scope, "parseRat")
+                    except ValueError:
+                        e.fail_scope(self.scope, f"parseRat failed on {s!r}")
+                elif op == "pathDirname":
+                    e.narrow(res_c, T.SingletonType(T.STRING, os.path.dirname(s)), self.scope, "pathDirname")
+                self.done = True
+        eng.spawn(_StrUnaryProp(eng.next_prop_id(), scope, op), [arg_c, res_c])
+    return _wire
+
+
+def _wire_std_str_nary(op: str):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _StrNaryProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                at = e.read(arg_c, self.scope)
+                if at is T.ANY or not isinstance(at, T.TupleType):
+                    return
+                if any(m is T.ANY for m in at.members):
+                    return
+                args = [_resolve_val_arg(e, self.scope, m) for m in at.members]
+                if self.scope.is_failed():
+                    self.done = True
+                    return
+                if any(a is T.ANY or isinstance(a, T.ConstantType) for a in args):
+                    return
+                if op == "charAt" and len(args) == 2:
+                    sv, iv = _coerce_string(args[0]), _num_val(_coerce_numeric(args[1]))
+                    if isinstance(sv, T.SingletonType) and isinstance(iv, int):
+                        if 0 <= iv < len(sv.value):
+                            e.narrow(res_c, T.SingletonType(T.STRING, sv.value[iv]), self.scope, "charAt")
+                        else:
+                            e.fail_scope(self.scope, f"charAt index {iv} out of bounds (len {len(sv.value)})")
+                        self.done = True
+                    return
+                if op == "strSlice" and len(args) == 3:
+                    sv = _coerce_string(args[0])
+                    a_i, b_i = _num_val(_coerce_numeric(args[1])), _num_val(_coerce_numeric(args[2]))
+                    if isinstance(sv, T.SingletonType) and isinstance(a_i, int) and isinstance(b_i, int):
+                        e.narrow(res_c, T.SingletonType(T.STRING, sv.value[a_i:b_i]), self.scope, "strSlice")
+                        self.done = True
+                    return
+                if op in ("startsWith", "endsWith", "strContains") and len(args) == 2:
+                    s1, s2 = _coerce_string(args[0]), _coerce_string(args[1])
+                    if isinstance(s1, T.SingletonType) and isinstance(s2, T.SingletonType):
+                        if op == "startsWith":
+                            ok = s1.value.startswith(s2.value)
+                        elif op == "endsWith":
+                            ok = s1.value.endswith(s2.value)
+                        else:
+                            ok = s2.value in s1.value
+                        e.narrow(res_c, T.SingletonType(T.BOOL, ok), self.scope, op)
+                        self.done = True
+                    return
+                if op == "indexOf" and len(args) in (2, 3):
+                    s1, s2 = _coerce_string(args[0]), _coerce_string(args[1])
+                    start = _num_val(_coerce_numeric(args[2])) if len(args) == 3 else 0
+                    if isinstance(s1, T.SingletonType) and isinstance(s2, T.SingletonType) and isinstance(start, int):
+                        pos = s1.value.find(s2.value, start)
+                        e.narrow(res_c, T.make_number_singleton(pos, T.INT if pos < 0 else T.NAT), self.scope, "indexOf")
+                        self.done = True
+                    return
+                if op == "strSplit" and len(args) == 2:
+                    s1, sep = _coerce_string(args[0]), _coerce_string(args[1])
+                    if isinstance(s1, T.SingletonType) and isinstance(sep, T.SingletonType):
+                        parts = list(s1.value) if sep.value == "" else s1.value.split(sep.value)
+                        elems = tuple(T.SingletonType(T.STRING, p) for p in parts)
+                        e.narrow(res_c, T.SingletonType(T.ListType(T.STRING), elems), self.scope, "strSplit")
+                        self.done = True
+                    return
+                if op == "strJoin" and len(args) == 2:
+                    sep = _coerce_string(args[0])
+                    xs = args[1]
+                    if isinstance(sep, T.SingletonType) and isinstance(xs, T.SingletonType) and isinstance(xs.base, T.ListType):
+                        pieces: List[str] = []
+                        for item in xs.value:
+                            si = _coerce_string(item)
+                            if not (isinstance(si, T.SingletonType) and isinstance(si.value, str)):
+                                e.fail_scope(self.scope, f"strJoin expects List(String), got element {item.display()}")
+                                self.done = True
+                                return
+                            pieces.append(si.value)
+                        e.narrow(res_c, T.SingletonType(T.STRING, sep.value.join(pieces)), self.scope, "strJoin")
+                        self.done = True
+                    return
+                if op == "strReplace" and len(args) == 3:
+                    s1, old, new = _coerce_string(args[0]), _coerce_string(args[1]), _coerce_string(args[2])
+                    if isinstance(s1, T.SingletonType) and isinstance(old, T.SingletonType) and isinstance(new, T.SingletonType):
+                        e.narrow(res_c, T.SingletonType(T.STRING, s1.value.replace(old.value, new.value)), self.scope, "strReplace")
+                        self.done = True
+                    return
+                if op == "pathJoin" and len(args) == 2:
+                    s1, s2 = _coerce_string(args[0]), _coerce_string(args[1])
+                    if isinstance(s1, T.SingletonType) and isinstance(s2, T.SingletonType):
+                        e.narrow(res_c, T.SingletonType(T.STRING, os.path.join(s1.value, s2.value)), self.scope, "pathJoin")
+                        self.done = True
+                    return
+                if op in ("regexMatchAt", "regexMatchFull") and len(args) == 3:
+                    pat_s, txt_s = _coerce_string(args[0]), _coerce_string(args[1])
+                    pos_i = _num_val(_coerce_numeric(args[2]))
+                    if isinstance(pat_s, T.SingletonType) and isinstance(txt_s, T.SingletonType) and isinstance(pos_i, int):
+                        try:
+                            m = re.compile(pat_s.value).match(txt_s.value, pos_i)
+                        except re.error as exc:
+                            e.fail_scope(self.scope, f"invalid regex {pat_s.value!r}: {exc}")
+                            self.done = True
+                            return
+                        if m is None:
+                            e.fail_scope(self.scope, f"regex {pat_s.value!r} did not match at pos {pos_i}")
+                            self.done = True
+                            return
+                        full_m = m.group(0)
+                        tok_m = m.group("token") if "token" in m.re.groupindex else full_m
+                        if op == "regexMatchAt":
+                            e.narrow(res_c, T.SingletonType(T.STRING, tok_m), self.scope, "regexMatchAt")
+                        else:
+                            e.narrow(
+                                res_c,
+                                T.make_tuple_type([T.SingletonType(T.STRING, full_m), T.SingletonType(T.STRING, tok_m)]),
+                                self.scope,
+                                "regexMatchFull",
+                            )
+                        self.done = True
+                    return
+        eng.spawn(_StrNaryProp(eng.next_prop_id(), scope, op), [arg_c, res_c])
+    return _wire
+
+
+def _wire_std_list_extra(op: str):
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _ListExtraProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                at = e.read(arg_c, self.scope)
+                if at is T.ANY:
+                    return
+                if op == "listReverse":
+                    xv = _resolve_val_arg(e, self.scope, at)
+                    if isinstance(xv, T.SingletonType) and isinstance(xv.base, T.ListType):
+                        rev_items = tuple(_resolve_val_arg(e, self.scope, x) for x in reversed(xv.value))
+                        et = T.join_all(rev_items) if rev_items else T.EMPTY
+                        e.narrow(res_c, T.SingletonType(T.ListType(et), rev_items), self.scope, "listReverse")
+                        self.done = True
+                    return
+                if not isinstance(at, T.TupleType) or any(m is T.ANY for m in at.members):
+                    return
+                args = [_resolve_val_arg(e, self.scope, m) for m in at.members]
+                if self.scope.is_failed() or any(a is T.ANY or isinstance(a, T.ConstantType) for a in args):
+                    return
+                if op == "listAppend" and len(args) == 2:
+                    xs, item = args
+                    if isinstance(xs, T.SingletonType) and isinstance(xs.base, T.ListType):
+                        items = tuple(_resolve_val_arg(e, self.scope, x) for x in xs.value) + (item,)
+                        e.narrow(res_c, T.SingletonType(T.ListType(T.join_all(items)), items), self.scope, "listAppend")
+                        self.done = True
+                    return
+                if op == "listSlice" and len(args) == 3:
+                    xs = args[0]
+                    a_i, b_i = _num_val(_coerce_numeric(args[1])), _num_val(_coerce_numeric(args[2]))
+                    if isinstance(xs, T.SingletonType) and isinstance(xs.base, T.ListType) and isinstance(a_i, int) and isinstance(b_i, int):
+                        sub = tuple(_resolve_val_arg(e, self.scope, x) for x in xs.value[a_i:b_i])
+                        et = T.join_all(sub) if sub else T.EMPTY
+                        e.narrow(res_c, T.SingletonType(T.ListType(et), sub), self.scope, "listSlice")
+                        self.done = True
+                    return
+                if op == "listZip" and len(args) == 2:
+                    a_l, b_l = args
+                    if (
+                        isinstance(a_l, T.SingletonType) and isinstance(a_l.base, T.ListType)
+                        and isinstance(b_l, T.SingletonType) and isinstance(b_l.base, T.ListType)
+                    ):
+                        pairs = tuple(
+                            T.make_tuple_type([_resolve_val_arg(e, self.scope, x), _resolve_val_arg(e, self.scope, y)])
+                            for x, y in zip(a_l.value, b_l.value)
+                        )
+                        et = T.join_all(pairs) if pairs else T.EMPTY
+                        e.narrow(res_c, T.SingletonType(T.ListType(et), pairs), self.scope, "listZip")
+                        self.done = True
+                    return
+                if op == "listContains" and len(args) == 2:
+                    xs, item = args
+                    if isinstance(xs, T.SingletonType) and isinstance(xs.base, T.ListType):
+                        norm_xs = tuple(_resolve_val_arg(e, self.scope, x) for x in xs.value)
+                        e.narrow(res_c, T.SingletonType(T.BOOL, item in norm_xs), self.scope, "listContains")
+                        self.done = True
+                    return
+        eng.spawn(_ListExtraProp(eng.next_prop_id(), scope, op), [arg_c, res_c])
+    return _wire
+
+
+def _wire_map_from_list(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _MapFromListProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            xv = _resolve_val_arg(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or xv is T.ANY:
+                return
+            if not (isinstance(xv, T.SingletonType) and isinstance(xv.base, T.ListType)):
+                return
+            entries: List[Tuple[T.WType, T.WType]] = []
+            for item in xv.value:
+                if not (isinstance(item, T.TupleType) and len(item.members) == 2):
+                    e.fail_scope(self.scope, f"mapFromList expects List(K * V), got {item.display()}")
+                    self.done = True
+                    return
+                k = _resolve_val_arg(e, self.scope, item.members[0])
+                v = _resolve_val_arg(e, self.scope, item.members[1])
+                replaced = False
+                for idx, (ek, _) in enumerate(entries):
+                    if ek == k:
+                        entries[idx] = (k, v)
+                        replaced = True
+                        break
+                if not replaced:
+                    entries.append((k, v))
+            kt = T.join_all([k for k, _ in entries]) if entries else T.EMPTY
+            vt = T.join_all([v for _, v in entries]) if entries else T.EMPTY
+            e.narrow(res_c, T.MapValueType(kt, vt, tuple(entries)), self.scope, "mapFromList")
+            self.done = True
+    eng.spawn(_MapFromListProp(eng.next_prop_id(), scope, "mapFromList"), [arg_c, res_c])
+
+
+def _wire_finset_from_list(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+    class _FinSetFromListProp(E.Propagator):
+        def step(self, e: E.Engine) -> None:
+            xv = _resolve_val_arg(e, self.scope, e.read(arg_c, self.scope))
+            if self.scope.is_failed() or xv is T.ANY:
+                return
+            if not (isinstance(xv, T.SingletonType) and isinstance(xv.base, T.ListType)):
+                return
+            items: List[T.WType] = []
+            for item in xv.value:
+                it = _resolve_val_arg(e, self.scope, item)
+                if it not in items:
+                    items.append(it)
+            et = T.join_all(items) if items else T.EMPTY
+            e.narrow(res_c, T.FinSetValueType(et, tuple(items)), self.scope, "finSetFromList")
+            self.done = True
+    eng.spawn(_FinSetFromListProp(eng.next_prop_id(), scope, "finSetFromList"), [arg_c, res_c])
+
+
+def _wire_io_action(op: str):
+    """Thin OS / File / Process I/O Action boundary (`~>` / `~>>`) ordered in `TimeOrder`."""
+    def _wire(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
+        class _IoProp(E.Propagator):
+            def step(self, e: E.Engine) -> None:
+                at = e.read(arg_c, self.scope)
+                if at is T.ANY:
+                    return
+                if op == "cliArgs":
+                    elems = tuple(T.SingletonType(T.STRING, a) for a in e.cli_args)
+                    t_s, t_e = e.tick_time()
+                    self.scope.action_trace.append(E.StateSnapshot(t_s, t_e, "io.cliArgs", e.snapshot_store(self.scope)))
+                    e.narrow(res_c, T.SingletonType(T.ListType(T.STRING), elems), self.scope, "io.cliArgs")
+                    self.done = True
+                    return
+                if op in ("print", "eprint"):
+                    v = _resolve_val_arg(e, self.scope, at)
+                    if self.scope.is_failed() or v is T.ANY or isinstance(v, T.ConstantType):
+                        return
+                    txt = v.value if (isinstance(v, T.SingletonType) and v.base is T.STRING) else v.display()
+                    t_s, t_e = e.tick_time()
+                    if op == "print":
+                        e.io_stdout.append(str(txt))
+                        if e.echo_io:
+                            print(txt)
+                    else:
+                        e.io_stderr.append(str(txt))
+                        if e.echo_io:
+                            import sys as _sys
+                            print(txt, file=_sys.stderr)
+                    self.scope.action_trace.append(E.StateSnapshot(t_s, t_e, f"io.{op}", e.snapshot_store(self.scope)))
+                    e.narrow(res_c, T.UNIT, self.scope, f"io.{op}")
+                    self.done = True
+                    return
+                if op in ("readFile", "fileExists", "pathAbs"):
+                    sv = _coerce_string(_resolve_val_arg(e, self.scope, at))
+                    if self.scope.is_failed():
+                        self.done = True
+                        return
+                    if not (isinstance(sv, T.SingletonType) and isinstance(sv.value, str)):
+                        return
+                    p = sv.value
+                    t_s, t_e = e.tick_time()
+                    if op == "fileExists":
+                        ok = os.path.exists(p)
+                        self.scope.action_trace.append(E.StateSnapshot(t_s, t_e, f"io.fileExists({p})", e.snapshot_store(self.scope)))
+                        e.narrow(res_c, T.SingletonType(T.BOOL, ok), self.scope, "io.fileExists")
+                    elif op == "pathAbs":
+                        ab = os.path.abspath(p)
+                        self.scope.action_trace.append(E.StateSnapshot(t_s, t_e, f"io.pathAbs({p})", e.snapshot_store(self.scope)))
+                        e.narrow(res_c, T.SingletonType(T.STRING, ab), self.scope, "io.pathAbs")
+                    else:  # readFile
+                        try:
+                            with open(p, "r", encoding="utf-8") as fh:
+                                data = fh.read()
+                        except OSError as exc:
+                            e.fail_scope(self.scope, f"readFile({p!r}) failed: {exc}")
+                            self.done = True
+                            return
+                        self.scope.action_trace.append(E.StateSnapshot(t_s, t_e, f"io.readFile({p})", e.snapshot_store(self.scope)))
+                        e.narrow(res_c, T.SingletonType(T.STRING, data), self.scope, "io.readFile")
+                    self.done = True
+                    return
+                if op == "writeFile":
+                    if not (isinstance(at, T.TupleType) and len(at.members) == 2):
+                        return
+                    if any(m is T.ANY for m in at.members):
+                        return
+                    p_s = _coerce_string(_resolve_val_arg(e, self.scope, at.members[0]))
+                    c_s = _coerce_string(_resolve_val_arg(e, self.scope, at.members[1]))
+                    if self.scope.is_failed():
+                        self.done = True
+                        return
+                    if not (isinstance(p_s, T.SingletonType) and isinstance(c_s, T.SingletonType)):
+                        return
+                    try:
+                        parent_dir = os.path.dirname(os.path.abspath(p_s.value))
+                        if parent_dir:
+                            os.makedirs(parent_dir, exist_ok=True)
+                        with open(p_s.value, "w", encoding="utf-8") as fh:
+                            fh.write(c_s.value)
+                    except OSError as exc:
+                        e.fail_scope(self.scope, f"writeFile({p_s.value!r}) failed: {exc}")
+                        self.done = True
+                        return
+                    t_s, t_e = e.tick_time()
+                    self.scope.action_trace.append(E.StateSnapshot(t_s, t_e, f"io.writeFile({p_s.value})", e.snapshot_store(self.scope)))
+                    e.narrow(res_c, T.UNIT, self.scope, "io.writeFile")
+                    self.done = True
+                    return
+                if op == "runCmd":
+                    xv = _resolve_val_arg(e, self.scope, at)
+                    if not (isinstance(xv, T.SingletonType) and isinstance(xv.base, T.ListType)):
+                        return
+                    argv: List[str] = []
+                    for item in xv.value:
+                        si = _coerce_string(item)
+                        if not (isinstance(si, T.SingletonType) and isinstance(si.value, str)):
+                            e.fail_scope(self.scope, f"runCmd expects List(String), got {item.display()}")
+                            self.done = True
+                            return
+                        argv.append(si.value)
+                    if not argv:
+                        e.fail_scope(self.scope, "runCmd requires non-empty command list")
+                        self.done = True
+                        return
+                    try:
+                        cp = subprocess.run(argv, capture_output=True, text=True, check=False)
+                    except OSError as exc:
+                        e.fail_scope(self.scope, f"runCmd({argv[0]!r}) failed: {exc}")
+                        self.done = True
+                        return
+                    if cp.stdout:
+                        e.io_stdout.append(cp.stdout)
+                    if cp.stderr:
+                        e.io_stderr.append(cp.stderr)
+                    t_s, t_e = e.tick_time()
+                    self.scope.action_trace.append(E.StateSnapshot(t_s, t_e, f"io.runCmd({argv[0]})", e.snapshot_store(self.scope)))
+                    rc_val = cp.returncode
+                    e.narrow(res_c, T.make_number_singleton(rc_val, T.INT if rc_val < 0 else T.NAT), self.scope, "io.runCmd")
+                    self.done = True
+                    return
+        eng.spawn(_IoProp(eng.next_prop_id(), scope, f"io.{op}"), [arg_c, res_c])
+    return _wire
 
 
 def _wire_assign(eng: E.Engine, scope: E.Scope, arg_c: E.Cell, res_c: E.Cell, rev: bool) -> None:
@@ -6169,6 +6604,52 @@ def build_builtin_namespace() -> T.NamespaceType:
         "compareChainLeftOrFail": _proc("cmpFail", _make_compare_wire("fail")),
         "compareChainBool": _proc("cmpBool", _make_compare_wire("bool")),
         "compareChainProp": _proc("cmpProp", _make_compare_wire("prop")),
+        # Phase 0 Self-Hosting Standard Library (`wlib/std/{string,list,map,io}.wh`)
+        "Map": T.TypeConstructorType(
+            "Map",
+            lambda arg: T.MapType(arg.members[0], arg.members[1])
+            if isinstance(arg, T.TupleType) and len(arg.members) == 2
+            else T.MapType(arg, T.ANY),
+        ),
+        "emptyMap": T.MapValueType(T.EMPTY, T.EMPTY, ()),
+        "mapFromList": _proc("mapFromList", _wire_map_from_list, T.ANY, T.ANY, "=>>"),
+        "FinSet": T.TypeConstructorType("FinSet", lambda elem: T.FinSetType(elem)),
+        "emptyFinSet": T.FinSetValueType(T.EMPTY, ()),
+        "finSetFromList": _proc("finSetFromList", _wire_finset_from_list, T.ANY, T.ANY, "=>>"),
+        "strLen": _proc("strLen", _wire_std_str_unary("strLen"), T.STRING, T.NAT, "=>>"),
+        "strTrim": _proc("strTrim", _wire_std_str_unary("strTrim"), T.STRING, T.STRING, "=>>"),
+        "charCode": _proc("charCode", _wire_std_str_unary("charCode"), T.STRING, T.NAT, "=>"),
+        "fromCharCode": _proc("fromCharCode", _wire_std_str_unary("fromCharCode"), T.NAT, T.STRING, "=>"),
+        "toString": _proc("toString", _wire_std_str_unary("toString"), T.ANY, T.STRING, "=>>"),
+        "parseNat": _proc("parseNat", _wire_std_str_unary("parseNat"), T.STRING, T.NAT, "=>"),
+        "parseInt": _proc("parseInt", _wire_std_str_unary("parseInt"), T.STRING, T.INT, "=>"),
+        "parseRat": _proc("parseRat", _wire_std_str_unary("parseRat"), T.STRING, T.RATIONAL, "=>"),
+        "charAt": _proc("charAt", _wire_std_str_nary("charAt"), T.ANY, T.STRING, "=>"),
+        "strSlice": _proc("strSlice", _wire_std_str_nary("strSlice"), T.ANY, T.STRING, "=>>"),
+        "startsWith": _proc("startsWith", _wire_std_str_nary("startsWith"), T.ANY, T.BOOL, "=>>"),
+        "endsWith": _proc("endsWith", _wire_std_str_nary("endsWith"), T.ANY, T.BOOL, "=>>"),
+        "strContains": _proc("strContains", _wire_std_str_nary("strContains"), T.ANY, T.BOOL, "=>>"),
+        "indexOf": _proc("indexOf", _wire_std_str_nary("indexOf"), T.ANY, T.INT, "=>>"),
+        "strSplit": _proc("strSplit", _wire_std_str_nary("strSplit"), T.ANY, T.ListType(T.STRING), "=>>"),
+        "strJoin": _proc("strJoin", _wire_std_str_nary("strJoin"), T.ANY, T.STRING, "=>>"),
+        "strReplace": _proc("strReplace", _wire_std_str_nary("strReplace"), T.ANY, T.STRING, "=>>"),
+        "regexMatchAt": _proc("regexMatchAt", _wire_std_str_nary("regexMatchAt"), T.ANY, T.STRING, "=>"),
+        "regexMatchFull": _proc("regexMatchFull", _wire_std_str_nary("regexMatchFull"), T.ANY, T.ANY, "=>"),
+        "listAppend": _proc("listAppend", _wire_std_list_extra("listAppend"), T.ANY, T.ANY, "=>>"),
+        "listReverse": _proc("listReverse", _wire_std_list_extra("listReverse"), T.ANY, T.ANY, "=>>"),
+        "listSlice": _proc("listSlice", _wire_std_list_extra("listSlice"), T.ANY, T.ANY, "=>>"),
+        "listZip": _proc("listZip", _wire_std_list_extra("listZip"), T.ANY, T.ANY, "=>>"),
+        "listContains": _proc("listContains", _wire_std_list_extra("listContains"), T.ANY, T.BOOL, "=>>"),
+        "pathDirname": _proc("pathDirname", _wire_std_str_unary("pathDirname"), T.STRING, T.STRING, "=>>"),
+        "pathJoin": _proc("pathJoin", _wire_std_str_nary("pathJoin"), T.ANY, T.STRING, "=>>"),
+        "readFile": _proc("readFile", _wire_io_action("readFile"), T.STRING, T.STRING, "~>"),
+        "writeFile": _proc("writeFile", _wire_io_action("writeFile"), T.ANY, T.UNIT, "~>"),
+        "fileExists": _proc("fileExists", _wire_io_action("fileExists"), T.STRING, T.BOOL, "~>>"),
+        "pathAbs": _proc("pathAbs", _wire_io_action("pathAbs"), T.STRING, T.STRING, "~>>"),
+        "print": _proc("print", _wire_io_action("print"), T.ANY, T.UNIT, "~>>"),
+        "eprint": _proc("eprint", _wire_io_action("eprint"), T.ANY, T.UNIT, "~>>"),
+        "cliArgs": _proc("cliArgs", _wire_io_action("cliArgs"), T.UNIT, T.ListType(T.STRING), "~>>"),
+        "runCmd": _proc("runCmd", _wire_io_action("runCmd"), T.ListType(T.STRING), T.INT, "~>"),
     }
     return T.NamespaceType("$builtin", entries)
 

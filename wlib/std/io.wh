@@ -1,0 +1,25 @@
+# wlib/std/io.wh -- Thin OS, File, Path, and Subprocess Action Boundary (`~>` / `~>>`)
+# Part of Wombat4 Phase 0 Self-Hosting Standard Library (`%^import wombat.std.io`).
+#
+# All side-effecting OS calls carry explicit Action arrows (`~>` / `~>>`) so they:
+#   - sequence strictly in `TimeOrder`
+#   - can never be silently promoted to pure `=>>` by local effect encapsulation
+#   - are statically forbidden inside pure `{' ... }` streams.
+
+%^package wombat.std.io
+
+# Pure path utilities (`=>>`)
+`pathDirname = $builtin.pathDirname;
+`pathJoin = $builtin.pathJoin;
+
+# Side-effecting OS / File / Process Actions (`~>` / `~>>`)
+`readFile = $builtin.readFile;
+`writeFile = $builtin.writeFile;
+`fileExists = $builtin.fileExists;
+`pathAbs = $builtin.pathAbs;
+`print = $builtin.print;
+`eprint = $builtin.eprint;
+`cliArgs = $builtin.cliArgs;
+`runCmd = $builtin.runCmd;
+
+%^export all

@@ -1,0 +1,26 @@
+# wlib/std/string.wh -- Standard String, Character, Parsing, and Scanner Library
+# Part of Wombat4 Phase 0 Self-Hosting Standard Library (`%^import wombat.std.string`).
+
+%^package wombat.std.string
+
+`strLen = $builtin.strLen;
+`charAt = $builtin.charAt;
+`strSlice = $builtin.strSlice;
+`startsWith = $builtin.startsWith;
+`endsWith = $builtin.endsWith;
+`strContains = $builtin.strContains;
+`indexOf = $builtin.indexOf;
+`strSplit = $builtin.strSplit;
+`strJoin = $builtin.strJoin;
+`strReplace = $builtin.strReplace;
+`strTrim = $builtin.strTrim;
+`charCode = $builtin.charCode;
+`fromCharCode = $builtin.fromCharCode;
+`toString = $builtin.toString;
+`parseNat = $builtin.parseNat;
+`parseInt = $builtin.parseInt;
+`parseRat = $builtin.parseRat;
+`regexMatchAt = $builtin.regexMatchAt;
+`regexMatchFull = $builtin.regexMatchFull;
+
+%^export all

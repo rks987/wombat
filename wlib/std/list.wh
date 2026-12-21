@@ -1,0 +1,18 @@
+# wlib/std/list.wh -- Standard Computable List Combinators
+# Part of Wombat4 Phase 0 Self-Hosting Standard Library (`%^import wombat.std.list`).
+
+%^package wombat.std.list
+
+`listMap = $builtin.listMap;
+`listFilter = $builtin.listFilter;
+`listSum = $builtin.listSum;
+`listAllTrue = $builtin.listAllTrue;
+`listRange = $builtin.listRange;
+`listConcat = $builtin.listConcat;
+`listAppend = $builtin.listAppend;
+`listReverse = $builtin.listReverse;
+`listSlice = $builtin.listSlice;
+`listZip = $builtin.listZip;
+`listContains = $builtin.listContains;
+
+%^export all

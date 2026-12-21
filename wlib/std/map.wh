@@ -1,0 +1,14 @@
+# wlib/std/map.wh -- Persistent Finite Maps (`Map(K, V)`) and Finite Sets (`FinSet(K)`)
+# Part of Wombat4 Phase 0 Self-Hosting Standard Library (`%^import wombat.std.map`).
+
+%^package wombat.std.map
+
+`Map = $builtin.Map;
+`emptyMap = $builtin.emptyMap;
+`mapFromList = $builtin.mapFromList;
+
+`FinSet = $builtin.FinSet;
+`emptyFinSet = $builtin.emptyFinSet;
+`finSetFromList = $builtin.finSetFromList;
+
+%^export all

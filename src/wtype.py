@@ -344,6 +344,52 @@ class StreamValueType(WType):
 
 
 @dataclass(frozen=True)
+class MapType(WType):
+    """Persistent finite key-value map type `Map(key, val)`."""
+    key: WType
+    val: WType
+
+    def display(self) -> str:
+        return f"Map({self.key.display()}, {self.val.display()})"
+
+
+@dataclass(frozen=True)
+class MapValueType(WType):
+    """Concrete immutable persistent map value `Map(key, val)//{k -> v, ...}`."""
+    key: WType
+    val: WType
+    entries: Tuple[Tuple[WType, WType], ...]
+
+    def display(self) -> str:
+        body = ", ".join(f"{k.display()} -> {v.display()}" for k, v in self.entries[:6])
+        if len(self.entries) > 6:
+            body += f", ... ({len(self.entries)} entries)"
+        return f"Map({self.key.display()}, {self.val.display()})//{{{body}}}"
+
+
+@dataclass(frozen=True)
+class FinSetType(WType):
+    """Finite computable set type `FinSet(elem)` (distinct from `Set(elem) = elem =>> Prop`)."""
+    elem: WType
+
+    def display(self) -> str:
+        return f"FinSet({self.elem.display()})"
+
+
+@dataclass(frozen=True)
+class FinSetValueType(WType):
+    """Concrete immutable finite set value `FinSet(elem)//{x, ...}`."""
+    elem: WType
+    items: Tuple[WType, ...]
+
+    def display(self) -> str:
+        body = ", ".join(x.display() for x in self.items[:8])
+        if len(self.items) > 8:
+            body += f", ... ({len(self.items)} items)"
+        return f"FinSet({self.elem.display()})//{{{body}}}"
+
+
+@dataclass(frozen=True)
 class IntervalValueType(WType):
     """Validated outward-rounded closed interval `[lo, hi]` with `lo <= hi`."""
     lo: float
@@ -1088,6 +1134,24 @@ def is_subtype(a: WType, b: WType) -> bool:
             return a.stream_id == b.stream_id
         return False
 
+    # Maps & FinSets (covariant in key/val/elem)
+    if isinstance(a, MapType) and isinstance(b, MapType):
+        return is_subtype(a.key, b.key) and is_subtype(a.val, b.val)
+    if isinstance(a, MapValueType):
+        if isinstance(b, MapType):
+            return is_subtype(a.key, b.key) and is_subtype(a.val, b.val)
+        if isinstance(b, MapValueType):
+            return a.entries == b.entries
+        return False
+    if isinstance(a, FinSetType) and isinstance(b, FinSetType):
+        return is_subtype(a.elem, b.elem)
+    if isinstance(a, FinSetValueType):
+        if isinstance(b, FinSetType):
+            return is_subtype(a.elem, b.elem)
+        if isinstance(b, FinSetValueType):
+            return a.items == b.items
+        return False
+
     # Intervals & Probability Distributions
     if isinstance(a, IntervalValueType):
         return b is INTERVAL or b is TYPE or a == b
@@ -1220,6 +1284,14 @@ def _known_disjoint(a: WType, b: WType) -> bool:
     if isinstance(a, (StreamType, StreamValueType)) and not isinstance(b, (StreamType, StreamValueType, AnyType, SymbolicType, UnionType, IntersectionType)):
         return True
     if isinstance(b, (StreamType, StreamValueType)) and not isinstance(a, (StreamType, StreamValueType, AnyType, SymbolicType, UnionType, IntersectionType)):
+        return True
+    if isinstance(a, (MapType, MapValueType)) and not isinstance(b, (MapType, MapValueType, AnyType, SymbolicType, UnionType, IntersectionType)):
+        return True
+    if isinstance(b, (MapType, MapValueType)) and not isinstance(a, (MapType, MapValueType, AnyType, SymbolicType, UnionType, IntersectionType)):
+        return True
+    if isinstance(a, (FinSetType, FinSetValueType)) and not isinstance(b, (FinSetType, FinSetValueType, AnyType, SymbolicType, UnionType, IntersectionType)):
+        return True
+    if isinstance(b, (FinSetType, FinSetValueType)) and not isinstance(a, (FinSetType, FinSetValueType, AnyType, SymbolicType, UnionType, IntersectionType)):
         return True
     return False
 
@@ -1368,6 +1440,45 @@ def meet(a: WType, b: WType) -> WType:
             return EMPTY
         m = meet(a.elem, b.elem)
         return EMPTY if m is EMPTY else StreamValueType(m, a.is_action, a.stream_id, a.state, a.label or b.label)
+
+    # Map & FinSet meets
+    if isinstance(a, MapType) and isinstance(b, MapType):
+        mk = meet(a.key, b.key)
+        mv = meet(a.val, b.val)
+        return MapType(mk, mv)
+    if isinstance(a, MapValueType) and isinstance(b, MapType):
+        if not a.entries:
+            return MapValueType(EMPTY, EMPTY, ())
+        new_entries: List[Tuple[WType, WType]] = []
+        for k, v in a.entries:
+            mk = meet(k, b.key)
+            mv = meet(v, b.val)
+            if mk is EMPTY or mv is EMPTY:
+                return EMPTY
+            new_entries.append((mk, mv))
+        kt = join_all([k for k, _ in new_entries])
+        vt = join_all([v for _, v in new_entries])
+        return MapValueType(kt, vt, tuple(new_entries))
+    if isinstance(b, MapValueType) and isinstance(a, MapType):
+        return meet(b, a)
+    if isinstance(a, MapValueType) and isinstance(b, MapValueType):
+        return a if a.entries == b.entries else EMPTY
+    if isinstance(a, FinSetType) and isinstance(b, FinSetType):
+        return FinSetType(meet(a.elem, b.elem))
+    if isinstance(a, FinSetValueType) and isinstance(b, FinSetType):
+        if not a.items:
+            return FinSetValueType(EMPTY, ())
+        new_items: List[WType] = []
+        for it in a.items:
+            mi = meet(it, b.elem)
+            if mi is EMPTY:
+                return EMPTY
+            new_items.append(mi)
+        return FinSetValueType(join_all(new_items), tuple(new_items))
+    if isinstance(b, FinSetValueType) and isinstance(a, FinSetType):
+        return meet(b, a)
+    if isinstance(a, FinSetValueType) and isinstance(b, FinSetValueType):
+        return a if a.items == b.items else EMPTY
 
     # StructureType meets (same lineage -> fieldwise meet!)
     if isinstance(a, StructureType) and isinstance(b, StructureType):
@@ -1651,7 +1762,7 @@ def is_singleton(t: WType) -> bool:
         return True
     if isinstance(t, TypeValueType):
         return not isinstance(t.target, SymbolicType)
-    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, RegionHandleType, StreamValueType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, OscAlgType, OscValueType, VirAlgType, VirValueType, PointValueType, AffineScalarValueType, QuantityValueType)):
+    if isinstance(t, (SingletonType, ProcValueType, NamespaceType, TypeConstructorType, AssignableRefType, PointerRefType, RegionHandleType, StreamValueType, MapValueType, FinSetValueType, IntervalValueType, DistValueType, TensorValueType, MultivectorValueType, ExactMultivectorValueType, ExactComplexValueType, CliffordAlgType, OscAlgType, OscValueType, VirAlgType, VirValueType, PointValueType, AffineScalarValueType, QuantityValueType)):
         return True
     if isinstance(t, StructureValueType):
         return True

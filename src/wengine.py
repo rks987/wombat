@@ -242,6 +242,10 @@ class Engine:
         self.call_stack_guard: Dict[Tuple[int, int], int] = {}
         self.type_properties: Dict[Tuple[T.WType, str], T.WType] = {}
         self.conversions: List[Tuple[T.WType, T.WType, T.ProcValueType]] = []
+        self.io_stdout: List[str] = []
+        self.io_stderr: List[str] = []
+        self.cli_args: List[str] = []
+        self.echo_io: bool = False
         import wimpl as _wimpl
         self.impl_registry: Any = _wimpl.ImplRegistry()
 
@@ -1274,6 +1278,15 @@ class FieldAccessProp(Propagator):
                 )
                 self.done = True
                 return
+            # Implicit Algol-68 deref on `AssignableRefType` for inner value methods (e.g. `m.put(...)`, `s.length`)
+            if isinstance(t, T.AssignableRefType):
+                dv = eng.read_ref(t, self.scope)
+                if dv is None:
+                    if not self.scope.is_failed():
+                        eng.fail_scope(self.scope, f"read of uninitialized handle {t.display()}")
+                    self.done = True
+                    return
+                t = dv if isinstance(dv, T.WType) else getattr(dv, "abstract_type", T.ANY)
 
         # 7b. Region handle properties (`r.new(T, init)`, `r.new(Pointer(T), init)`, `r.new(init)`)
         if isinstance(t, T.RegionHandleType):
@@ -1412,6 +1425,327 @@ class FieldAccessProp(Propagator):
                     cur_state = nxt
                 elem_t = T.join_all(items) if items else T.EMPTY
                 eng.narrow(self.out, T.SingletonType(T.ListType(elem_t), tuple(items)), self.scope, "stream.toList")
+                self.done = True
+                return
+
+        # 7d. Persistent MapValueType properties (`.size`, `.length`, `.has`, `.get`, `.getOr`, `.put`, `.remove`, `.keys`, `.values`, `.entries`)
+        if isinstance(t, T.MapValueType):
+            if self.atom_name in (".size", ".length"):
+                eng.narrow(self.out, T.make_number_singleton(len(t.entries)), self.scope, "map.size")
+                self.done = True
+                return
+            if self.atom_name == ".keys":
+                ks = tuple(k for k, _ in t.entries)
+                kt = T.join_all(ks) if ks else T.EMPTY
+                eng.narrow(self.out, T.SingletonType(T.ListType(kt), ks), self.scope, "map.keys")
+                self.done = True
+                return
+            if self.atom_name == ".values":
+                vs = tuple(v for _, v in t.entries)
+                vt = T.join_all(vs) if vs else T.EMPTY
+                eng.narrow(self.out, T.SingletonType(T.ListType(vt), vs), self.scope, "map.values")
+                self.done = True
+                return
+            if self.atom_name == ".entries":
+                ps = tuple(T.make_tuple_type([k, v]) for k, v in t.entries)
+                pt = T.join_all(ps) if ps else T.EMPTY
+                eng.narrow(self.out, T.SingletonType(T.ListType(pt), ps), self.scope, "map.entries")
+                self.done = True
+                return
+            if self.atom_name in (".has", ".get", ".remove"):
+                m_val = t
+                op_nm = self.atom_name[1:]
+
+                def _wire_map_unary(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    class _MapUnaryProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            kt = e3.read(arg2, self.scope)
+                            if kt is T.ANY:
+                                return
+                            if isinstance(kt, T.AssignableRefType):
+                                dv = e3.read_ref(kt, self.scope)
+                                if dv is None:
+                                    if not self.scope.is_failed():
+                                        e3.fail_scope(self.scope, "read of uninitialized Assignable")
+                                    self.done = True
+                                    return
+                                kt = dv if isinstance(dv, T.WType) else T.ANY
+                            if isinstance(kt, T.ConstantType):
+                                for cand in (T.STRING, T.NAT, T.INT, T.REAL):
+                                    p = T.parse_constant(cand, kt.raw)
+                                    if p is not T.EMPTY:
+                                        kt = p
+                                        break
+                            if op_nm == "has":
+                                found = any(k == kt for k, _ in m_val.entries)
+                                e3.narrow(res2, T.SingletonType(T.BOOL, found), self.scope, "map.has")
+                            elif op_nm == "get":
+                                hit = next((v for k, v in m_val.entries if k == kt), None)
+                                if hit is None:
+                                    e3.fail_scope(self.scope, f"map key not found: {kt.display()}")
+                                else:
+                                    e3.narrow(res2, hit, self.scope, "map.get")
+                            else:  # remove
+                                kept = tuple((k, v) for k, v in m_val.entries if k != kt)
+                                nk = T.join_all([k for k, _ in kept]) if kept else T.EMPTY
+                                nv = T.join_all([v for _, v in kept]) if kept else T.EMPTY
+                                e3.narrow(res2, T.MapValueType(nk, nv, kept), self.scope, "map.remove")
+                            self.done = True
+                    e2.spawn(_MapUnaryProp(e2.next_prop_id(), sc2, f"Map.{op_nm}"), [arg2, res2])
+
+                ak = "=>" if op_nm == "get" else "=>>"
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.ANY, ak), BuiltinProcImpl(f"Map.{op_nm}", _wire_map_unary), f"Map.{op_nm}"),
+                    self.scope,
+                    f"map.{op_nm}",
+                )
+                self.done = True
+                return
+            if self.atom_name in (".put", ".getOr"):
+                m_val = t
+                op_nm = self.atom_name[1:]
+
+                def _wire_map_binary(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    lc = e2.new_cell(f"map_{op_nm}_k")
+                    rc = e2.new_cell(f"map_{op_nm}_v")
+                    e2.spawn(TupleProp(e2.next_prop_id(), sc2, (lc, rc), arg2), [lc, rc, arg2])
+
+                    class _MapBinProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            kt = e3.read(lc, self.scope)
+                            vt = e3.read(rc, self.scope)
+                            if kt is T.ANY or vt is T.ANY:
+                                return
+                            if isinstance(kt, T.AssignableRefType):
+                                dv = e3.read_ref(kt, self.scope)
+                                if dv is None:
+                                    if not self.scope.is_failed():
+                                        e3.fail_scope(self.scope, "read of uninitialized Assignable")
+                                    self.done = True
+                                    return
+                                kt = dv if isinstance(dv, T.WType) else T.ANY
+                            if isinstance(vt, T.AssignableRefType):
+                                dv = e3.read_ref(vt, self.scope)
+                                if dv is None:
+                                    if not self.scope.is_failed():
+                                        e3.fail_scope(self.scope, "read of uninitialized Assignable")
+                                    self.done = True
+                                    return
+                                vt = dv if isinstance(dv, T.WType) else T.ANY
+                            for idx_c, cur_v in enumerate((kt, vt)):
+                                if isinstance(cur_v, T.ConstantType):
+                                    for cand in (T.STRING, T.NAT, T.INT, T.REAL):
+                                        p = T.parse_constant(cand, cur_v.raw)
+                                        if p is not T.EMPTY:
+                                            if idx_c == 0:
+                                                kt = p
+                                            else:
+                                                vt = p
+                                            break
+                            if op_nm == "getOr":
+                                hit = next((v for k, v in m_val.entries if k == kt), vt)
+                                e3.narrow(res2, hit, self.scope, "map.getOr")
+                            else:  # put
+                                new_e: List[Tuple[T.WType, T.WType]] = []
+                                replaced = False
+                                for k, v in m_val.entries:
+                                    if k == kt:
+                                        new_e.append((kt, vt))
+                                        replaced = True
+                                    else:
+                                        new_e.append((k, v))
+                                if not replaced:
+                                    new_e.append((kt, vt))
+                                nk = T.join_all([k for k, _ in new_e])
+                                nv = T.join_all([v for _, v in new_e])
+                                e3.narrow(res2, T.MapValueType(nk, nv, tuple(new_e)), self.scope, "map.put")
+                            self.done = True
+                    e2.spawn(_MapBinProp(e2.next_prop_id(), sc2, f"Map.{op_nm}"), [lc, rc, res2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.ANY, "=>>"), BuiltinProcImpl(f"Map.{op_nm}", _wire_map_binary), f"Map.{op_nm}"),
+                    self.scope,
+                    f"map.{op_nm}",
+                )
+                self.done = True
+                return
+
+        # 7e. Persistent FinSetValueType properties (`.size`, `.length`, `.has`, `.add`, `.remove`, `.toList`, `.union`, `.inter`, `.diff`)
+        if isinstance(t, T.FinSetValueType):
+            if self.atom_name in (".size", ".length"):
+                eng.narrow(self.out, T.make_number_singleton(len(t.items)), self.scope, "finset.size")
+                self.done = True
+                return
+            if self.atom_name == ".toList":
+                et = T.join_all(t.items) if t.items else T.EMPTY
+                eng.narrow(self.out, T.SingletonType(T.ListType(et), t.items), self.scope, "finset.toList")
+                self.done = True
+                return
+            if self.atom_name in (".has", ".add", ".remove", ".union", ".inter", ".diff"):
+                s_val = t
+                op_nm = self.atom_name[1:]
+
+                def _wire_finset_op(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    class _FinSetOpProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            at = e3.read(arg2, self.scope)
+                            if at is T.ANY:
+                                return
+                            if isinstance(at, T.AssignableRefType):
+                                dv = e3.read_ref(at, self.scope)
+                                if dv is None:
+                                    if not self.scope.is_failed():
+                                        e3.fail_scope(self.scope, "read of uninitialized Assignable")
+                                    self.done = True
+                                    return
+                                at = dv if isinstance(dv, T.WType) else T.ANY
+                            if isinstance(at, T.ConstantType):
+                                for cand in (T.STRING, T.NAT, T.INT, T.REAL):
+                                    p = T.parse_constant(cand, at.raw)
+                                    if p is not T.EMPTY:
+                                        at = p
+                                        break
+                            if op_nm == "has":
+                                e3.narrow(res2, T.SingletonType(T.BOOL, at in s_val.items), self.scope, "finset.has")
+                            elif op_nm == "add":
+                                items = s_val.items if at in s_val.items else s_val.items + (at,)
+                                e3.narrow(res2, T.FinSetValueType(T.join_all(items), items), self.scope, "finset.add")
+                            elif op_nm == "remove":
+                                items = tuple(x for x in s_val.items if x != at)
+                                et2 = T.join_all(items) if items else T.EMPTY
+                                e3.narrow(res2, T.FinSetValueType(et2, items), self.scope, "finset.remove")
+                            elif op_nm in ("union", "inter", "diff"):
+                                if not isinstance(at, T.FinSetValueType):
+                                    e3.fail_scope(self.scope, f"FinSet.{op_nm} expects FinSet, got {at.display()}")
+                                    self.done = True
+                                    return
+                                if op_nm == "union":
+                                    out_items = list(s_val.items)
+                                    for x in at.items:
+                                        if x not in out_items:
+                                            out_items.append(x)
+                                elif op_nm == "inter":
+                                    out_items = [x for x in s_val.items if x in at.items]
+                                else:
+                                    out_items = [x for x in s_val.items if x not in at.items]
+                                et2 = T.join_all(out_items) if out_items else T.EMPTY
+                                e3.narrow(res2, T.FinSetValueType(et2, tuple(out_items)), self.scope, f"finset.{op_nm}")
+                            self.done = True
+                    e2.spawn(_FinSetOpProp(e2.next_prop_id(), sc2, f"FinSet.{op_nm}"), [arg2, res2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.ANY, "=>>"), BuiltinProcImpl(f"FinSet.{op_nm}", _wire_finset_op), f"FinSet.{op_nm}"),
+                    self.scope,
+                    f"finset.{op_nm}",
+                )
+                self.done = True
+                return
+
+        # 7f. String singleton (or quoted String literal) convenience methods
+        if isinstance(t, T.ConstantType) and len(t.raw) >= 2 and t.raw[0] == '"' and t.raw[-1] == '"' and self.atom_name in (
+            ".length", ".charAt", ".slice", ".startsWith", ".endsWith", ".contains",
+        ):
+            parsed_s = T.parse_constant(T.STRING, t.raw)
+            if isinstance(parsed_s, T.SingletonType) and parsed_s.base is T.STRING:
+                t = parsed_s
+        if isinstance(t, T.SingletonType) and t.base is T.STRING and isinstance(t.value, str):
+            s_str = t.value
+            if self.atom_name == ".length":
+                eng.narrow(self.out, T.make_number_singleton(len(s_str)), self.scope, "str.length")
+                self.done = True
+                return
+            if self.atom_name == ".charAt":
+                def _wire_char_at(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    class _CharAtProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            it = e3.read(arg2, self.scope)
+                            if it is T.ANY:
+                                return
+                            if isinstance(it, T.AssignableRefType):
+                                dv = e3.read_ref(it, self.scope)
+                                if dv is None:
+                                    self.done = True
+                                    return
+                                it = dv if isinstance(dv, T.WType) else T.ANY
+                            if isinstance(it, T.ConstantType):
+                                it = T.parse_constant(T.NAT, it.raw)
+                            if isinstance(it, T.SingletonType) and isinstance(it.value, int):
+                                idx = it.value
+                                if 0 <= idx < len(s_str):
+                                    e3.narrow(res2, T.SingletonType(T.STRING, s_str[idx]), self.scope, "str.charAt")
+                                else:
+                                    e3.fail_scope(self.scope, f"String.charAt index {idx} out of bounds (length {len(s_str)})")
+                                self.done = True
+                    e2.spawn(_CharAtProp(e2.next_prop_id(), sc2, "String.charAt"), [arg2, res2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.NAT, T.STRING, "=>"), BuiltinProcImpl("String.charAt", _wire_char_at), "String.charAt"),
+                    self.scope,
+                    "str.charAt-proc",
+                )
+                self.done = True
+                return
+            if self.atom_name == ".slice":
+                def _wire_slice(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    lc = e2.new_cell("slice_a")
+                    rc = e2.new_cell("slice_b")
+                    e2.spawn(TupleProp(e2.next_prop_id(), sc2, (lc, rc), arg2), [lc, rc, arg2])
+
+                    class _SliceProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            at = e3.read(lc, self.scope)
+                            bt = e3.read(rc, self.scope)
+                            if at is T.ANY or bt is T.ANY:
+                                return
+                            if isinstance(at, T.ConstantType):
+                                at = T.parse_constant(T.INT, at.raw)
+                            if isinstance(bt, T.ConstantType):
+                                bt = T.parse_constant(T.INT, bt.raw)
+                            if isinstance(at, T.SingletonType) and isinstance(bt, T.SingletonType):
+                                e3.narrow(res2, T.SingletonType(T.STRING, s_str[int(at.value):int(bt.value)]), self.scope, "str.slice")
+                                self.done = True
+                    e2.spawn(_SliceProp(e2.next_prop_id(), sc2, "String.slice"), [lc, rc, res2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.ANY, T.STRING, "=>>"), BuiltinProcImpl("String.slice", _wire_slice), "String.slice"),
+                    self.scope,
+                    "str.slice-proc",
+                )
+                self.done = True
+                return
+            if self.atom_name in (".startsWith", ".endsWith", ".contains"):
+                op_nm = self.atom_name[1:]
+
+                def _wire_str_pred(e2: Engine, sc2: Scope, arg2: Cell, res2: Cell, rev2: bool) -> None:
+                    class _StrPredProp(Propagator):
+                        def step(self, e3: Engine) -> None:
+                            pt = e3.read(arg2, self.scope)
+                            if pt is T.ANY:
+                                return
+                            if isinstance(pt, T.ConstantType):
+                                pt = T.parse_constant(T.STRING, pt.raw)
+                            if isinstance(pt, T.SingletonType) and isinstance(pt.value, str):
+                                if op_nm == "startsWith":
+                                    ok = s_str.startswith(pt.value)
+                                elif op_nm == "endsWith":
+                                    ok = s_str.endswith(pt.value)
+                                else:
+                                    ok = pt.value in s_str
+                                e3.narrow(res2, T.SingletonType(T.BOOL, ok), self.scope, f"str.{op_nm}")
+                                self.done = True
+                    e2.spawn(_StrPredProp(e2.next_prop_id(), sc2, f"String.{op_nm}"), [arg2, res2])
+
+                eng.narrow(
+                    self.out,
+                    T.ProcValueType(T.ArrowType(T.STRING, T.BOOL, "=>>"), BuiltinProcImpl(f"String.{op_nm}", _wire_str_pred), f"String.{op_nm}"),
+                    self.scope,
+                    f"str.{op_nm}-proc",
+                )
                 self.done = True
                 return
 
@@ -2354,6 +2688,13 @@ class CallProp(Propagator):
                 eng.narrow(self.res_cell, T.TypeValueType(T.SymbolicType(f"{tc_fn.name}({arg_t.name})")), self.scope)
                 self.done = True
                 return
+            # Tuple of types for multi-parameter constructors like `Map(K, V)`
+            if isinstance(arg_t, T.TupleType) and all(isinstance(m, (T.TypeValueType, T.SymbolicType)) for m in arg_t.members):
+                elem_types = [m.target if isinstance(m, T.TypeValueType) else m for m in arg_t.members]
+                constructed = tc_fn.ctor(T.make_tuple_type(elem_types))
+                eng.narrow(self.res_cell, T.TypeValueType(constructed), self.scope, f"ctor:{tc_fn.name}")
+                self.done = True
+                return
             # List of types for Tuple[...]
             if isinstance(arg_t, T.SingletonType) and isinstance(arg_t.base, T.ListType):
                 elem_types = [
@@ -2722,7 +3063,7 @@ def _looks_like_type_pattern(node: A.AstCall) -> bool:
     if isinstance(fn, A.AstIdentifier):
         if fn.identifier.startswith("{") or fn.identifier in (
             "List", "Set", "MultiSet", "Tuple", "Vector", "Assignable", "Pointer",
-            "Stream", "ActionStream",
+            "Stream", "ActionStream", "Map", "FinSet",
             "Union", "Intersection", "DisjointUnion", "Total", "NamedValue",
             "Relation", "Equivalence", "Decidable", "Distinguishable",
             "StructureHom", "StructureIso", "Unique%", "Eq%", "Neq%", "Not%",
@@ -4961,11 +5302,13 @@ class _GenState:
 
 
 def _to_iter_state(val: T.WType) -> Optional[Tuple[Any, T.WType, bool]]:
-    """Extract `(iter_state, elem_type, is_action)` from a `StreamValueType` or `List` `SingletonType`."""
+    """Extract `(iter_state, elem_type, is_action)` from a `StreamValueType`, `List`, or `FinSetValueType`."""
     if isinstance(val, T.StreamValueType):
         return val.state, val.elem, val.is_action
     if isinstance(val, T.SingletonType) and isinstance(val.base, T.ListType) and isinstance(val.value, tuple):
         return _ListIterState(val.value, 0), val.base.elem, False
+    if isinstance(val, T.FinSetValueType):
+        return _ListIterState(val.items, 0), val.elem, False
     return None
 
 
