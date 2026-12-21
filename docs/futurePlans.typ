@@ -194,6 +194,8 @@ The main obstacle to native speed is eliminating dynamic propagator cells and fo
 
 = Optimizations: Proof-Checking Speed, Runtime Elimination, and Lessons from Rattle / AnTT
 
+_(For the full optimization architecture — including Linus Torvalds's critique of ad-hoc UB-based optimizations, Wombat4's Three Laws of Well-Grounded Optimization, all seven optimization classes, and Milestones O1--O6 — see the dedicated document `docs/optimizations.typ` / `docs/optimizations.pdf`.)_
+
 Anthropic's open-source research preview *Rattle* (with its custom cubical proof assistant *AnTT* and executable *x86-model*) demonstrates a complementary family of optimizations — not only for making compiled code fast, but for making *formal verification and incremental compilation* fast enough for both humans and autonomous AI agents. Many of these ideas fit Wombat4's Topos, rigid `NewType` (`∃!%`), and bidirectional architecture directly.
 
 == Verification-Time Optimizations (Fast, Parallel, Incremental Checking)
@@ -224,6 +226,73 @@ Anthropic's open-source research preview *Rattle* (with its custom cubical proof
 
 - *No Rust/Polonius Borrow Checker:* Wombat4 retains its four-tier borrow-checker-free memory model (`static`, `local`, `withRegion`, generational `new`/`delete`), relying on lexical escape analysis + LLVM loop-invariant generation hoisting rather than lifetime-annotation plumbing.
 - *No Custom Hardware Emulator From Scratch:* Instead of re-implementing a full x86-64/Linux CPU model, Wombat4 targets LLVM/Cranelift with optional translation validation (and can treat external FFI/hardware semantics as closed `TlaSpec` protocols).
+
+= Self-Hosting Plan: Converting the Compiler from Python to Wombat4
+
+The current Python compiler and engine (`src/`, 20 files, ~26,257 lines total) has served its purpose well as a fast-iterating executable specification. Moving to a *self-hosted Wombat4 compiler* compiled to native code serves two critical goals:
+1. *Credibility & Performance:* Eliminates the Python runtime dependency and collapses compilation/test times by 100$times$--1000$times$.
+2. *Real-World Stress Test:* A full compiler (lexer, dynamic mixfix operator parser, type lattice, propagator/mode engine, code generator, and proof checker) is the ideal large program to expose any ergonomic or expressive gaps in Wombat4 itself.
+
+== Current Codebase Inventory & Decomposition
+
+Only ~40% of `src/` belongs to the *core compiler* needed to bootstrap; verification tools and Scientific Wombat libraries can be ported cleanly once the self-hosted core reaches its fixed point:
+
+#table(
+  columns: (auto, 1fr, auto, auto),
+  inset: 5pt,
+  [*Tier*], [*Current Python Modules*], [*Lines*], [*Bootstrap Stage*],
+  [*Frontend*], [`lexer.py`, `woperator.py`, `wast.py`, `compiler.py`, `utility.py`], [2,208], [Stage 1],
+  [*Types & Sizes*], [`wtype.py`, `wuniverse.py`, `wimpl.py`], [3,106], [Stage 1],
+  [*Core Engine & CLI*], [`wengine.py`, core `wops.py` (~2.2k of 6.3k), `wombat.py`], [~7,600], [Stage 1],
+  [*Verification & IDE*], [`wproof.py`, `wtla.py`, `wlint.py`, `wlsp.py`, `wlit.py`], [6,579], [Stage 3],
+  [*`sciw` & Physics*], [`wga.py`, `wsym.py`, `woct_e7.py`, `sciw` part of `wops.py`], [~6,000], [Stage 3],
+)
+
+== Phase 0: Standard Library & Language Prerequisites for Self-Hosting
+
+Before writing the compiler in Wombat4, add a minimal, clean set of primitives (backed first by `src/wops.py` in Python, and mirrored in a ~500-line C runtime for native output):
+
+1. *Strings & Characters (`wlib/std/string.wh`):* `s.length`, `s.charAt(i)`, `s.slice(a, b)`, `s.startsWith`, `s.indexOf`, `s.split`, `s.join`, `charCode`, `fromCharCode`, `toString`, `parseNat`, `parseInt`, `parseRat`, plus a tiny DFA/regex matcher for `%/token` rules.
+2. *Maps & Finite Sets (`wlib/std/map.wh`):* `Map(K, V)` and `FinSet(K)` (both persistent pure maps for type environments/scopes and `local`/`withRegion` mutable hash tables for fast symbol tables, worklists, and caches).
+3. *Algebraic `DisjointUnion` Ergonomics:* Clean pattern matching and tag dispatch on `AstNode` and `WType` variants (essential for concise, readable compiler passes).
+4. *Thin OS / File I/O `Action` Boundary (`wlib/std/io.wh`):* `readFile : String ~> String`, `writeFile : String * String ~> Unit`, `print : String ~>> Unit`, `eprint : String ~>> Unit`, `cliArgs : Unit ~>> List(String)`, `runCmd : List(String) ~> Int` (for invoking `cc`/`clang` on generated C/LLVM).
+5. *Local Effect Encapsulation (`~>>` $arrow$ `=>>`):* _(Already implemented!)_ Lets compiler helpers use fast `local`/`withRegion` loops (like `sum`, token buffers, and unification worklists) while presenting pure `=>>` interfaces to callers.
+
+== Phase 1 (Stage 0): Deterministic Native Codegen Backend in Python (`src/wcodegen.py`)
+
+Running a Wombat-written compiler *inside* the Python propagator interpreter would be far too slow to bootstrap comfortably. Instead, add a compact, rock-solid *C99 backend* (or LLVM IR backend) to the existing Python compiler (`wombat_py --emit-c -o out.c`):
+
+- *Target subset:* Deterministic (`det`/`semidet`) Wombat4 — `Structure`, `DisjointUnion`, `List`, `Map`, `String`, exact `Nat`/`Int`/`Rational` (int64 fast path + bigint fallback), `Float64`, `local` (stack), `withRegion` (bump arena), `new`/`delete` (generational slots), `for`, `{'`/`{~'` streams, `+`/`~` branches, and `wlib/std/io.wh`.
+- *Tiny C runtime (`runtime/wombat_rt.c`, ~500--800 lines):* Bump arena allocator, generational slot table, refcounted/Perceus `String`/`List`/`Map`, and thin `io.wh` wrappers.
+- *Verification:* Every Phase-0 compiler test and representative subset of the 156-test suite compiles to C via `wombat_py --emit-c`, builds with `cc -O2`, and matches the Python engine's output bit-for-bit!
+
+== Phase 2 (Stage 1): Port the Core Compiler into Wombat4 (`compiler_w/`)
+
+Port modules *bottom-up*, cross-checking every single module against its Python counterpart on the full existing test corpus before moving to the next:
+
+1. *`compiler_w/ast.w` + `compiler_w/lexer.w` + `compiler_w/operator.w` + `compiler_w/parser.w`:*
+   Port the lexer (`%/token`, `%/include`, `%^import`, `↑` size suffixes), dynamic operator registry (`woperator.py`), and Pratt/suboperator parser (`compiler.py`). *Gate:* AST pretty-print of every `.w`/`.wh` file in `wlib/`, `examples/`, and `tests/` matches Python's `parse_file` 100%.
+2. *`compiler_w/type.w` + `compiler_w/universe.w`:*
+   Port the adhesive type lattice (`is_subtype`, `meet`, `join`, `DisjointUnion`, `Structure`, `Assignable`/`Pointer`/`Region`, `Stream`) and the `mugen` size stratification solver. *Gate:* All lattice & size-stratification tests pass identically.
+3. *`compiler_w/engine.w` + `compiler_w/ops.w`:*
+   Port the outer-inward propagator engine (using `withRegion` for per-module compilation arenas and `local` for fast worklists, promoted cleanly to `=>>`!), generational store, stream stepper, and core builtins. *Gate:* Core language, actions, memory safety, and stream tests pass identically.
+4. *`compiler_w/codegen.w` + `compiler_w/main.w`:*
+   Port the C99 (or LLVM IR) emitter and CLI driver. Compile `compiler_w/` using `wombat_py --emit-c` + `cc` to produce the first native executable *`wombat1`*!
+
+== Phase 3 (Stage 2): The 3-Stage Self-Hosting Fixed Point
+
+Verify genuine self-hosting via the classic 3-stage bootstrap test:
+1. *Stage 1:* `wombat_py` compiles `compiler_w/` $arrow$ `wombat1.c` $arrow$ *`wombat1`* (native binary).
+2. *Stage 2:* `wombat1` compiles `compiler_w/` $arrow$ `wombat2.c` $arrow$ *`wombat2`* (first self-compiled binary!).
+3. *Stage 3:* `wombat2` compiles `compiler_w/` $arrow$ `wombat3.c` $arrow$ *`wombat3`*.
+4. *Fixed-Point Gate:* Assert *`sha256(wombat2.c) == sha256(wombat3.c)`* (bit-identical reproducible compiler output) and run the full test suite on `wombat2`!
+
+== Phase 4 (Stage 3): Port Tooling & Physics Libraries, Then Retire Python
+
+Once `wombat2` is self-hosted and fast:
+1. Port `wproof.py` (with opaque `.wi` caching & built-in `omega`), `wtla.py`, `wlint.py`, `wlsp.py`, and `wlit.py` into Wombat4 (now running at native speed — sub-100ms LSP diagnostics and instant `--check-tla`!).
+2. Port `sciw` libraries (`wga`, `wsym`, `woct_e7`, tensors, units) directly into `wlib/sciw/` — making them first-class inspectable Wombat4 libraries rather than opaque Python internals.
+3. Keep `src/` only as a tagged historical/bootstrap archive (or remove it from the default build once release binaries bootstrap from `wombat2`).
 
 = Future Chapters _(Placeholder)_
 

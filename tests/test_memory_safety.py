@@ -350,6 +350,82 @@ class TestMemorySafety(unittest.TestCase):
         self.assertTrue(r_uaf_reg.failed)
         self.assertIn("use-after-free", r_uaf_reg.scope.fail_reason)
 
+    # ------------------------------------------------------------------
+    # 7. Local Effect Encapsulation: promoting `~>>` to `=>>` (and `~>` to `=>`)
+    # ------------------------------------------------------------------
+
+    def test_local_effect_encapsulation_promotes_action_to_pure(self) -> None:
+        # User's exact motivating example: `sum` uses `local Nat 0` + `for` + `+:=`,
+        # does not touch outer state or caller's TimeOrder, and auto-derefs `s` to `Nat`!
+        code = """
+        `sum = { List(Nat)`l ~>> Nat :
+            `s = local Nat 0;
+            for `i in l do s +:= i od;
+            s
+        };
+        # Promoted automatically from `~>>` to pure `=>>`!
+        `sumPure : List(Nat) =>> Nat = sum;
+        `ans1 = sum([1, 2, 3, 4, 5]);
+
+        # Can also write `=>>` directly and call it inside a PURE `{' ... }` stream!
+        `sumDirect = { List(Nat)`l =>> Nat :
+            `s = local Nat 0;
+            for `i in l do s +:= i od;
+            s
+        };
+        `streamOfSums = {' Nat :
+            yield(sum([1, 2, 3]));
+            yield(sumDirect([10, 20, 30]))
+        };
+        `resList = streamOfSums.toList;
+
+        # Scoped `withRegion` inside `~>>` also promotes cleanly to pure `=>>`!
+        `viaRegion = { Nat`n ~>> Nat :
+            withRegion { `r :
+                `a = r.new(Nat, n);
+                a +:= 7;
+                a.get
+            }
+        };
+        `viaRegionPure : Nat =>> Nat = viaRegion;
+        `ans2 = viaRegion(5);
+        """
+        r = O.compile_and_run_source(code)
+        self.assertFalse(r.failed, r.scope.fail_reason)
+        self.assertEqual(r.get("sum").arrow.kind, "=>>")
+        self.assertEqual(r.get("viaRegion").arrow.kind, "=>>")
+        self.assertEqual(r.get("ans1"), T.make_number_singleton(15))
+        self.assertEqual(r.get("ans2"), T.make_number_singleton(12))
+        self.assertEqual(
+            r.get("resList").value,
+            (T.make_number_singleton(6), T.make_number_singleton(60)),
+        )
+        # Private TimeOrder does NOT leak into caller's state_trace!
+        self.assertEqual(len(r.engine.state_trace), 0)
+
+        # Counterexamples that MUST NOT be promoted to `=>>`:
+        # 1. Mutating an outer Assignable stays `~>>`
+        r_outer = O.compile_and_run_source("""
+        `g = new Nat 0;
+        `impure = { Nat`n ~>> Nat : g +:= n; g.get };
+        `bad : Nat =>> Nat = impure;
+        """)
+        self.assertTrue(r_outer.failed)
+
+        # 2. Taking an Assignable parameter stays `~>>`
+        r_param = O.compile_and_run_source("""
+        `inc = { Assignable(Nat)`c ~>> Nat : c +:= 1; c.get };
+        `bad : Assignable(Nat) =>> Nat = inc;
+        """)
+        self.assertTrue(r_param.failed)
+
+        # 3. Allocating global `new` or `static` stays `~>>`
+        r_heap = O.compile_and_run_source("""
+        `mk = { Nat`n ~>> Nat : `h = new Nat n; h.get };
+        `bad : Nat =>> Nat = mk;
+        """)
+        self.assertTrue(r_heap.failed)
+
 
 if __name__ == "__main__":
     unittest.main()

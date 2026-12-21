@@ -99,6 +99,7 @@ lines, which may appear before `%/include`):
     - `local(T, init)` / `local T init` (lexical block-scoped; non-escaping; auto-freed at block exit).
     - `static(T, init)` / `static T init` (program lifetime; cannot be deleted).
     - `` withRegion { `r : `a = r.new(Pointer(Nat), 1); ... } `` (scoped arena allowing cyclic/aliased `Pointer` graphs inside `r`, non-escaping, bulk-freed at exit).
+  - **Local effect encapsulation (`~>>` $\to$ `=>>`):** A closure whose only stateful operations use fresh `local` / `withRegion` slots (touching zero outer mutable refs, `static`, `new`, `delete`, or external actions) automatically promotes `~>>` to pure `=>>` (and `~>` to `=>`) with an isolated private `TimeOrder`!
 - **Lists & Lazy Streams (`Stream` / `ActionStream`, `yield`, `for`):**
   - Lists: `[1, 2, 3]`, cons `[h | t]` (works backwards too!), `.length`, `.at(i)`.
   - Pure lazy streams (`Stream(X) = Unit => X * Stream(X)`): `` `s = {' Nat : yield(1); yield(2) }; `` (must be **pure** and **total / unable to fail**; use `yieldFrom(s2)` for tail-optimized delegation, `take(n, s)` / `takeStream(n, s)` for infinite streams, `.next` / `s()` / `.isEmpty` / `.toList`).

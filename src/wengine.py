@@ -166,6 +166,7 @@ class ClosureImpl:
     env: Tuple[Tuple[str, Cell], ...]
     arrow_kind: str
     name: str = "<closure>"
+    encapsulated: bool = False
 
     def env_dict(self) -> Dict[str, Cell]:
         return dict(self.env)
@@ -2856,6 +2857,158 @@ def _predeclare_pattern_vars(
         _predeclare_pattern_vars(node.param(), hint_type, env, eng, scope)
 
 
+def _type_contains_mutable_cap(t: T.WType) -> bool:
+    """Return True if type `t` carries an external mutable/effect capability."""
+    if isinstance(
+        t,
+        (T.AssignableType, T.AssignableRefType, T.PointerType, T.PointerRefType, T.RegionHandleType),
+    ) or t is T.REGION:
+        return True
+    if isinstance(t, (T.StreamType, T.StreamValueType)) and t.is_action:
+        return True
+    if isinstance(t, T.TupleType):
+        return any(_type_contains_mutable_cap(m) for m in t.members)
+    if isinstance(t, T.ListType):
+        return _type_contains_mutable_cap(t.elem)
+    if isinstance(t, T.UnionType):
+        return any(_type_contains_mutable_cap(m) for m in t.members)
+    if isinstance(t, T.IntersectionType):
+        return any(_type_contains_mutable_cap(m) for m in t.members)
+    return False
+
+
+def _collect_pattern_names(node: Optional[A.AstNode], out: Set[str]) -> None:
+    if node is None:
+        return
+    if isinstance(node, (A.AstNewIdentifier, A.AstNewFreeIdentifier)):
+        out.add(node.identifier)
+        return
+    if isinstance(node, A.AstTuple):
+        for m in node.members:
+            _collect_pattern_names(m, out)
+    elif isinstance(node, A.AstCall):
+        _collect_pattern_names(node.funct(), out)
+        _collect_pattern_names(node.param(), out)
+
+
+def _is_locally_encapsulated_closure(
+    node: A.AstClosure,
+    dom_t: T.WType,
+    cod_t: T.WType,
+    env: Dict[str, Cell],
+    eng: Engine,
+    scope: Scope,
+) -> bool:
+    """Return True iff closure `node` has zero observable external effects:
+    its only stateful actions are confined to fresh `local` / `withRegion` slots
+    created inside `node`, never reading/writing outer mutable refs, `static`, `new`,
+    `delete`, or calling un-encapsulated external actions.
+
+    Soundly justifies promoting `~>>` -> `=>>` (and `~>` -> `=>`) with private TimeOrder!
+    """
+    if _type_contains_mutable_cap(dom_t) or _type_contains_mutable_cap(cod_t):
+        return False
+    local_names: Set[str] = set()
+    _collect_pattern_names(node.domain, local_names)
+    _collect_pattern_names(node.codomain, local_names)
+
+    def _collect_local_decls(n: A.AstNode, names: Set[str]) -> None:
+        if isinstance(n, A.AstSemicolon):
+            for s in n.stmts:
+                bn = _binding_lhs_name(s)
+                if bn is not None:
+                    names.add(bn)
+        else:
+            bn = _binding_lhs_name(n)
+            if bn is not None:
+                names.add(bn)
+
+    def _walk(n: A.AstNode, names: Set[str]) -> bool:
+        if isinstance(n, A.AstClosure):
+            cl_names = set(names)
+            _collect_pattern_names(n.domain, cl_names)
+            _collect_pattern_names(n.codomain, cl_names)
+            _collect_local_decls(n.expr, cl_names)
+            return _walk(n.expr, cl_names)
+        if isinstance(n, A.AstStreamGen):
+            if n.is_action:
+                return False  # Returning/building an ActionStream could expose effects
+            return True
+        if isinstance(n, A.AstSemicolon):
+            inner = set(names)
+            _collect_local_decls(n, inner)
+            return all(_walk(s, inner) for s in n.stmts)
+        if isinstance(n, A.AstForLoop):
+            if not _walk(n.stream_expr, names):
+                return False
+            loop_names = set(names)
+            _collect_pattern_names(n.pattern, loop_names)
+            _collect_local_decls(n.body, loop_names)
+            return _walk(n.body, loop_names)
+        if isinstance(n, A.AstEqual):
+            return _walk(n.lhs, names) and _walk(n.rhs, names)
+        if isinstance(n, A.AstTuple):
+            return all(_walk(m, names) for m in n.members)
+        if isinstance(n, A.AstSuccessTarget):
+            return _walk(n.expr, names)
+        if isinstance(n, A.AstIdentifier):
+            if n.identifier in names:
+                return True
+            c = env.get(n.identifier)
+            if c is not None:
+                ft = eng.read(c, scope)
+                if _type_contains_mutable_cap(ft):
+                    return False
+            return True
+        if isinstance(n, A.AstCall):
+            fn = n.funct()
+            # `new` and `static` allocate global/heap state outside the frame -> NOT encapsulated
+            if _is_op_call(n, OP_NEW) or _is_op_call(n, OP_STATIC):
+                return False
+            # `local` is encapsulated as long as its argument is encapsulated
+            if _is_op_call(n, OP_LOCAL):
+                return _walk(n.param(), names)
+            # `withRegion { `r : body }` is encapsulated if its body is encapsulated (with `r` local!)
+            if isinstance(fn, A.AstIdentifier) and fn.identifier == "withRegion":
+                arg = n.param()
+                if isinstance(arg, A.AstClosure):
+                    reg_names = set(names)
+                    _collect_pattern_names(arg.domain, reg_names)
+                    _collect_local_decls(arg.expr, reg_names)
+                    return _walk(arg.expr, reg_names)
+                return False
+            if isinstance(fn, A.AstIdentifier) and fn.identifier == "delete":
+                return False
+            if isinstance(fn, A.AstIdentifier) and fn.identifier in ("regionNew", "isAlive"):
+                return _walk(n.param(), names)
+            # Assignment / compound assignment: LHS must NOT be `$` or an outer ref
+            if isinstance(fn, A.AstIdentifier) and fn.identifier in (OP_ASSIGN, OP_ADD_ASSIGN, OP_SUB_ASSIGN, OP_MUL_ASSIGN):
+                param = n.param()
+                if isinstance(param, A.AstTuple) and len(param.members) == 2:
+                    lhs_m, rhs_m = param.members
+                    if isinstance(lhs_m, A.AstClParam):
+                        return False
+                    return _walk(lhs_m, names) and _walk(rhs_m, names)
+            # Calling an external Action (`~>` / `~>>`) that was NOT promoted to pure -> NOT encapsulated
+            if isinstance(fn, A.AstIdentifier) and fn.identifier not in names:
+                c = env.get(fn.identifier)
+                if c is not None:
+                    ft = eng.read(c, scope)
+                    arrow = ft.arrow if isinstance(ft, T.ProcValueType) else (ft if isinstance(ft, T.ArrowType) else None)
+                    if arrow is not None and "~" in arrow.kind:
+                        return False
+                    if _type_contains_mutable_cap(ft):
+                        return False
+            # Method calls like `$.set` / `$.get` on untyped `$` when domain is Any -> conservative False
+            if isinstance(fn, A.AstClParam) and isinstance(n.param(), A.AstLiteral) and n.param().const in (".get", ".set", ".new"):
+                return False
+            return _walk(fn, names) and _walk(n.param(), names)
+        return True
+
+    _collect_local_decls(node.expr, local_names)
+    return _walk(node.expr, local_names)
+
+
 def _ast_uses_local(node: A.AstNode) -> bool:
     """Return True if `node` allocates a `local` reference directly (not inside a nested closure literal)."""
     if isinstance(node, A.AstClosure):
@@ -2870,6 +3023,8 @@ def _ast_uses_local(node: A.AstNode) -> bool:
         return any(_ast_uses_local(m) for m in node.members)
     if isinstance(node, A.AstSemicolon):
         return any(_ast_uses_local(s) for s in node.stmts)
+    if isinstance(node, A.AstForLoop):
+        return _ast_uses_local(node.stream_expr) or _ast_uses_local(node.body)
     if isinstance(node, A.AstSuccessTarget):
         return _ast_uses_local(node.expr)
     return False
@@ -2889,12 +3044,14 @@ class FrameExitProp(Propagator):
         body_out: Cell,
         outer_out: Cell,
         label: str = "FrameExit",
+        isolate_trace: bool = False,
     ) -> None:
         super().__init__(pid, parent_scope, name=f"{label}(#{owner_id})")
         self.child_scope = child_scope
         self.owner_id = owner_id
         self.body_out = body_out
         self.outer_out = outer_out
+        self.isolate_trace = isolate_trace
         self._quiesced = False
         child_scope.watch_failure(self)
         child_scope.seq_watchers.append(self)
@@ -2926,6 +3083,9 @@ class FrameExitProp(Propagator):
             self.done = True
             return
         eng.close_owner(self.owner_id, self.child_scope)
+        if self.isolate_trace:
+            # Locally effect-encapsulated pure closure: private TimeOrder does not leak to caller!
+            self.child_scope.action_trace.clear()
         eng.commit_scope(self.child_scope, self.scope)
         eng.narrow(self.outer_out, res_val, self.scope, f"exit:{self.name}")
         self.done = True
@@ -2938,7 +3098,7 @@ def _instantiate_closure_body(
     in_cell: Cell,
     out_cell: Cell,
 ) -> None:
-    uses_local = _ast_uses_local(impl.node.expr)
+    uses_local = _ast_uses_local(impl.node.expr) or impl.encapsulated
     if uses_local:
         frame_owner = eng.new_owner("local", scope.local_owner_id)
         exec_scope = eng.new_scope(scope, name=f"local_frame({impl.name})")
@@ -2982,7 +3142,14 @@ def _instantiate_closure_body(
 
     if uses_local:
         exit_prop = FrameExitProp(
-            eng.next_prop_id(), scope, exec_scope, frame_owner, exec_out, out_cell, label="LocalFrameExit"
+            eng.next_prop_id(),
+            scope,
+            exec_scope,
+            frame_owner,
+            exec_out,
+            out_cell,
+            label="LocalFrameExit",
+            isolate_trace=impl.encapsulated,
         )
         if exec_scope.failed or not exec_scope.has_active_propagators():
             eng.enqueue(exit_prop)
@@ -3340,12 +3507,26 @@ def compile_expr(
             )
         dom_t = _extract_header_type(node.domain, env, eng, scope)
         cod_t = _extract_header_type(node.codomain, env, eng, scope)
+        encapsulated = False
+        # Local Effect Encapsulation (`ST` / Koka-style effect elimination):
+        # A `~>>` (or `~>`) closure whose stateful operations are strictly confined to fresh
+        # `local` / `withRegion` slots (touching zero outer refs, `static`, `new`, `delete`,
+        # or external actions) does not interact with the caller's TimeOrder and promotes
+        # soundly to pure `=>>` (or `=>`)!
+        if arrow_kind in ("~>>", "~>"):
+            if _is_locally_encapsulated_closure(node, dom_t, cod_t, env, eng, scope):
+                arrow_kind = "=>>" if arrow_kind == "~>>" else "=>"
+                encapsulated = True
+        elif arrow_kind in ("=>>", "=>") and (_ast_uses_local(node.expr) or _ast_has_action(node.expr, env, eng, scope)):
+            if _is_locally_encapsulated_closure(node, dom_t, cod_t, env, eng, scope):
+                encapsulated = True
         arrow_t = T.ArrowType(dom_t, cod_t, arrow_kind)
         impl = ClosureImpl(
             node=node,
             env=tuple(env.items()),
             arrow_kind=arrow_kind,
             name=name_hint or "<closure>",
+            encapsulated=encapsulated,
         )
         eng.narrow(out_cell, T.ProcValueType(arrow_t, impl, impl.name), scope, "closure")
         return
@@ -4444,7 +4625,9 @@ def _is_total_pattern(node: Optional[A.AstNode]) -> bool:
 
 _TOTAL_BUILTIN_NAMES: Set[str] = {
     "+", "-", "×", "^", "+'/-'", "×'/'", "sciw+/-", "sciw*/", "sciwNeg", "sciw^",
+    ",", ",_", "[...]", "[h|t]", "->", "cmpBool", "cmpProp",
     "nTuple", "oneTuple", "listOperator", "prependList", "namedValue", "product",
+    "$builtin.product", "$builtin.specifyType",
     "specifyType", "specifyTypeBool", "specifyTypeProp", "inBool", "inProp",
     "compareChainBool", "compareChainProp", "And%", "Or%", "Not%", "Implies%", "Iff%",
     "Forall%", "Exists%", "ExistsUnique%", "Totalise", "take", "takeStream", "isAlive",

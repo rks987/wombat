@@ -1448,6 +1448,9 @@ def meet(a: WType, b: WType) -> WType:
     if isinstance(a, ProcValueType) and isinstance(b, ArrowType):
         if is_subtype(a.arrow, b):
             return a
+        # An un-encapsulated Action (`~>`/`~>>`) can NEVER satisfy a pure arrow (`=>`/`=>>`/`<=>>`/`<<=>>`)!
+        if ("~" in a.arrow.kind) and ("~" not in b.kind):
+            return EMPTY
         # Allow narrowing a closure's arrow with a compatible target arrow
         dom = meet(a.arrow.domain, b.domain)
         cod = meet(a.arrow.codomain, b.codomain)
