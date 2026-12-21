@@ -127,6 +127,59 @@ class TestSelfHostBootstrap(unittest.TestCase):
             # 12 + 10 + 20 = 42, and 0^2 + 1^2 + 2^2 + 3^2 + 4^2 = 30
             self.assertEqual(run_demo.stdout.strip(), "(42, 30)")
 
+    def test_c99_seed_zero_python_bootstrap(self) -> None:
+        """Pure C99 seed (`bootstrap/wombat_c.c`) bootstraps Stage 1 -> Stage 2 -> Stage 3 with ZERO Python."""
+        seed_c = os.path.join(ROOT, "bootstrap", "wombat_c.c")
+        self.assertTrue(os.path.isfile(seed_c), f"Missing C99 bootstrap seed: {seed_c}")
+        wombat_c = os.path.join(ROOT, "compiler_w", "wombat_c.w")
+        wlib_dir = os.path.join(ROOT, "wlib")
+        rt_dir = os.path.join(ROOT, "runtime")
+        rt_c = os.path.join(rt_dir, "wombat_rt.c")
+
+        with tempfile.TemporaryDirectory(prefix="wombat_seed_bootstrap_") as tmp:
+            seed_bin = os.path.join(tmp, "wombat_seed")
+            stage2_bin = os.path.join(tmp, "stage2")
+            stage2_c = stage2_bin + ".c"
+            stage3_c = os.path.join(tmp, "stage3.c")
+
+            # Compile bootstrap/wombat_c.c directly with cc (zero Python!)
+            r_cc = subprocess.run(
+                [
+                    "cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                    f"-I{rt_dir}", seed_c, rt_c, "-lm", "-o", seed_bin,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_cc.returncode, 0, f"Seed C99 compilation failed:\n{r_cc.stderr}")
+
+            # Seed (Stage 1) -> Stage 2 native binary
+            r12 = subprocess.run(
+                [seed_bin, "build-c", wlib_dir, rt_dir, wombat_c, stage2_bin],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r12.returncode, 0, f"Seed -> Stage 2 failed:\n{r12.stderr}")
+            self.assertIn("[wombat-c] OK ->", r12.stdout)
+
+            # Stage 2 -> Stage 3 C99 fixed point
+            r23 = subprocess.run(
+                [stage2_bin, "emit-c", wlib_dir, wombat_c, stage3_c],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r23.returncode, 0, f"Stage 2 -> Stage 3 failed:\n{r23.stderr}")
+
+            with open(stage2_c, "r", encoding="utf-8") as f2, open(stage3_c, "r", encoding="utf-8") as f3:
+                self.assertEqual(
+                    f2.read(),
+                    f3.read(),
+                    "C99 seed bootstrap fixed-point violation: stage2.c != stage3.c!",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

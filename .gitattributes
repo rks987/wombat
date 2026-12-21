@@ -1,0 +1,2 @@
+# Collapse generated bootstrap C99 seed in GitHub diffs and exclude from language stats
+bootstrap/wombat_c.c linguist-generated=true

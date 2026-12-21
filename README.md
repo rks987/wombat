@@ -43,6 +43,9 @@ compiler_w/               Self-hosted Wombat4 compiler (Stage 1 -> Stage 2 -> St
   codegen_c.wh            Self-hosted Wombat4 -> C99 codegen (inline `~`/`for`, direct methods, TCO)
   wombat_c.w              Standalone native compiler CLI (`check`, `emit-c`, `build-c`)
   lex_cli.w / parse_cli.w Standalone native lexer & parser CLIs
+bootstrap/
+  wombat_c.c              Checked-in portable C99 bootstrap seed (compile with `cc`, zero Python!)
+Makefile                  `make bootstrap` (zero-Python C99 seed build), `make update-seed`, `make test`
 runtime/
   wombat_rt.h / .c        Zero-UB C99 runtime (32-way HAMT `Map`/`FinSet`, persistent `WListBuf`,
                           4 MB bump arena, generational refs, `TimeOrder` undo log, lazy streams, thin OS I/O)
@@ -112,7 +115,7 @@ examples/                 Runnable programs & live-verified Literate Wombat PDFs
   lasenby_sta_octonions.w / .pdf    Literate verification: Lasenby STA-Octonions in Cl(1,3)
   baez_e7_three_generations.w/.pdf  Literate verification: Baez E7 three-generation structure
   unified_sta_e7_clifford11_1.w/.pdf Literate synthesis bridging Lasenby, Baez & Hamilton
-tests/                    23 unittest suites (176 tests, zero external Python dependencies)
+tests/                    23 unittest suites (177 tests, zero external Python dependencies)
   test_selfhost_*.py      Stage 0->3 bootstrap fixed point, lexer/parser parity & native typechecker
   test_codegen_c.py       C99 codegen, runtime, HAMT, TCO & optimization correctness
   test_pipeline.py / test_engine.py / test_topos_sizes.py / test_doc_snippets.py
@@ -126,21 +129,26 @@ tests/                    23 unittest suites (176 tests, zero external Python de
 
 ## Quick Start
 
-**Prerequisites:** Python 3 (zero external packages required) and a C99 compiler (`cc`) for native compilation. Optional: `typst` for building `docs/*.pdf` and `pdflatex` for `--literate` PDFs.
+**Prerequisites:** A C99 compiler (`cc`) is all you need to bootstrap and run the self-hosted native compiler (zero Python!). Python 3 (zero external packages) is used for the test suite, interpreter, LSP, TLA+ model checker, and `--literate` tool. Optional: `typst` for `docs/*.pdf` and `pdflatex` for `--literate` PDFs.
 
 ```bash
-# Run the full 176-test suite (including Stage 0 -> 3 self-hosting bootstrap fixed point)
-python3 -m unittest discover -s tests -v
+# Bootstrap the native Wombat4 compiler directly from the C99 seed (ZERO Python!)
+make bootstrap
+# Or manually:
+#   cc -std=c99 -O2 -Iruntime bootstrap/wombat_c.c runtime/wombat_rt.c -lm -o build/wombat_seed
+#   ./build/wombat_seed build-c wlib runtime compiler_w/wombat_c.w build/wombat_c
+#   ./build/wombat_c emit-c wlib compiler_w/wombat_c.w build/wombat_stage3.c
+#   cmp build/wombat_c.c build/wombat_stage3.c   # 0 bytes diff (bit-for-bit fixed point!)
 
-# Bootstrap the self-hosted native Wombat4 compiler (Stage 0 -> Stage 1 -> Stage 2 -> Stage 3)
-python3 src/wombat.py compiler_w/wombat_c.w --build-c -o /tmp/wombat_stage1
-/tmp/wombat_stage1 build-c wlib runtime compiler_w/wombat_c.w /tmp/wombat_stage2
-/tmp/wombat_stage2 emit-c  wlib compiler_w/wombat_c.w /tmp/wombat_stage3.c
-cmp /tmp/wombat_stage2.c /tmp/wombat_stage3.c   # 0 bytes diff (bit-for-bit fixed point!)
+# Use the pure native compiler (ZERO Python!) to static-check or compile any Wombat4 program
+./build/wombat_c check   wlib examples/topos_and_classes.w
+./build/wombat_c build-c wlib runtime my_prog.w /tmp/my_prog
 
-# Use pure native Stage 2 (ZERO Python!) to static-check or compile any Wombat4 program
-/tmp/wombat_stage2 check   wlib examples/topos_and_classes.w
-/tmp/wombat_stage2 build-c wlib runtime my_prog.w /tmp/my_prog
+# Run the full test suite (177 tests, including both C99-seed and Python-Stage-0 bootstrap proofs)
+make test
+
+# Refresh bootstrap/wombat_c.c at milestones after verifying the fixed point
+make update-seed
 
 # Run TLA+ model checking, size checking & precedence linter on Bounded Counter & Peterson's Mutex
 python3 src/wombat.py --lint --check-sizes --check-tla examples/tla_counter_and_mutex.w

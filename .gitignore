@@ -19,6 +19,7 @@ docs/*.pdf
 !docs/optimizations.pdf
 *.wi
 *.wo
+build/
 
 # Editor & OS metadata
 .vscode/
