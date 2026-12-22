@@ -26,6 +26,7 @@
 %^import wombat.compiler.operator
 %^import wombat.compiler.parser
 %^import wombat.compiler.codegen_c
+%^import wombat.compiler.totality
 
 # --- Result & Diagnostic Structures ---
 
@@ -33,6 +34,7 @@
   `ok : Bool;
   `errors : List(String);
   `promotedPure : List(String);
+  `totalVerified : List(String);
   `universeCount : Nat;
 >;
 
@@ -1225,10 +1227,17 @@
     errors := listAppend(errors.get, ue)
   od;
 
+  # Pass 5: Mechanical Structural-Descent Totality Check for `=>>`
+  `totRep = checkTotalityAst(rootAst);
+  for `te in totRep.errors do
+    errors := listAppend(errors.get, te)
+  od;
+
   @<CheckReport :
     ok = ({ : errors.get.length = 0; Bool.true } ~ { : Bool.false })(unit);
     errors = errors.get;
     promotedPure = promoted.get;
+    totalVerified = totRep.verified;
     universeCount = uCnt;
   >
 };

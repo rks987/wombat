@@ -5,6 +5,7 @@
 %/include operator.wh
 %/include parser.wh
 %/include codegen_c.wh
+%/include totality.wh
 %/include typecheck.wh
 %/include lint.wh
 %/include proof_core.wh
@@ -76,7 +77,8 @@
       `rep = runStaticCheck(ast);
       ({ : rep.ok = Bool.true;
          `promStr = ({ : rep.promotedPure.length > 0; " | promoted-pure: " + strJoin(", ", rep.promotedPure) } ~ { : "" })(unit);
-         print("[wombat-c] check OK (" + toString(rep.universeCount) + " universe vars" + promStr + ")");
+         `totStr = ({ : rep.totalVerified.length > 0; " | total-verified: " + toString(rep.totalVerified.length) } ~ { : "" })(unit);
+         print("[wombat-c] check OK (" + toString(rep.universeCount) + " universe vars" + totStr + promStr + ")");
          Bool.true
        } ~ { : Bool.false })(unit)
     } ~ { : Bool.false })(unit)

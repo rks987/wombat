@@ -1,0 +1,909 @@
+# compiler_w/totality.wh -- Mechanical Structural-Descent Totality Checker for `=>>`
+#
+# Inspired by Bend 2 (BendTT) and Coq/Agda/Lean structural termination checking:
+#   - Every recursive total procedure (`=>>`, `<=>>`, `<<=>>`) must exhibit
+#     mechanical structural descent on at least one parameter (or lexicographic
+#     pair of parameters) at every recursive call site.
+#   - Supported descent witnesses:
+#       1. Constructor / DisjointUnion / tuple pattern destructuring (`$ = Ctor(`x)`).
+#       2. Structure / AST field projection (`p.lhs`, `p.right`, `ws.inner`, ...).
+#       3. List / tuple element extraction (`for `x in xs`, `listMap(..., xs)`, `xs.at(i)`),
+#          plus safe subterm projections (`listSlice(xs, k, ...)`, `strSlice`, `unpackComma`, ...).
+#       4. Numeric `Nat` descent (`n - k` with `k > 0`, `pred(n)`, `bitShr(n, k)` with `k > 0`,
+#          Euclidean `intMod(_, b)` < `b`, and upper-bounded upward induction `i < B` => `i + 1` / `Nat.succ i`).
+#   - Also checks direct mutual recursion cycles among top-level `=>>` definitions.
+#   - General / partial recursion simply uses `=>` (partial arrow) instead of `=>>`.
+
+%^package wombat.compiler.totality
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.compiler.ast
+%^import wombat.compiler.codegen_c
+
+# Size relation of an expression relative to the enclosing function's formal parameters:
+#   paramIdx = -1  -> unrelated / unknown size
+#   paramIdx >= 0, strict = false -> <= param[paramIdx]
+#   paramIdx >= 0, strict = true  -> <  param[paramIdx] (strictly smaller!)
+`SizeRel = < :
+  `paramIdx : Int;
+  `strict : Bool;
+>;
+
+`NO_REL = @<SizeRel : paramIdx = 0 - 1; strict = Bool.false;>;
+
+`mkSizeRel = { Int`idx * Bool`strict =>> SizeRel :
+  @<SizeRel : paramIdx = idx; strict = strict;>
+};
+
+`TotalityReport = < :
+  `errors : List(String);
+  `verified : List(String);
+>;
+
+`RecCallSite = < :
+  `callee : String;
+  `argRels : List(SizeRel);
+  `loc : String;
+>;
+
+`TopTotalFn = < :
+  `name : String;
+  `params : List(String);
+  `calls : List(RecCallSite);
+  `loc : String;
+>;
+
+# Fields that return numeric/opaque metadata rather than structural subterms
+`NON_SUBTERM_FIELDS = finSetFromList([
+  ".length", ".size", ".get", ".isEmpty", ".keys", ".values", ".entries",
+  ".asPointer", ".asAssignable", ".hasDomain", ".hasCodomain", ".hasArrow",
+  ".hasParent", ".hasElem", ".isAction", ".ok", ".complete"
+]);
+
+# Known pure subterm-projection helpers preserving/descending AST or List size
+`PASS_THROUGH_PROJS = finSetFromList([
+  "unwrapLevel", "unwrapSpan", "unpackComma", "unpackTupleOrSingle",
+  "lintUnpackTuple", "pFlattenTuple"
+]);
+
+`STRICT_SHRINK_FNS = finSetFromList([
+  "pred", "listTail", "listInit"
+]);
+
+`TOT_OP_MOD = "{(85)[\"%\"](85)}";
+
+`totNodeLoc = { Any`node =>> String :
+  ({ : hasSpan(node) = Bool.true;
+     `sp = getSpan(node);
+     ({ : sp.file.length > 0; sp.file + ":" + toString(sp.startLine) } ~ { : "<unknown>" })(unit)
+   } ~ { : "<unknown>" })(unit)
+};
+
+`totOpId = { Any`node =>> String :
+  unwrapLevel(node) | (
+    { : $ = AstNode.call `cp;
+      unwrapLevel(cp.left) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" })
+    } ~ { : "" }
+  )
+};
+
+`totIsTotalArrow = { String`arr =>> Bool :
+  ({ : arr = "=>>"; Bool.true } ~
+   { : arr = "<=>>"; Bool.true } ~
+   { : arr = "<<=>>"; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+# Extract ordered formal parameter names from a closure domain AST
+`totExtractParams = { AstClosureData`cd ~>> List(String) :
+  ({ : cd.hasDomain = Bool.false; [] } ~
+   { :
+     `out = local List(String) [];
+     `collectRef = local Any unit;
+     `collect = { Any`d ~>> Unit :
+       `cf = collectRef.get;
+       `u = unwrapLevel(d);
+       u | (
+         { : $ = AstNode.newIdent `nm; out := listAppend(out.get, nm); unit } ~
+         { : $ = AstNode.freeIdent `nm; out := listAppend(out.get, nm); unit } ~
+         { : $ = AstNode.underscore _; out := listAppend(out.get, "_"); unit } ~
+         { : $ = AstNode.tuple `ms;
+           for `m in ms do cf(m) od;
+           unit
+         } ~
+         { : isOp(u, OP_PRODUCT) = Bool.true;
+           u | (
+             { : $ = AstNode.call `cp;
+               `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [cp.right] });
+               for `m in ms do cf(m) od;
+               unit
+             } ~ { : unit }
+           )
+         } ~
+         { : isOp(u, OP_COMMA) = Bool.true;
+           for `m in unpackComma(u) do cf(m) od;
+           unit
+         } ~
+         { : $ = AstNode.call `cp;
+           # `Type`x` or `Type _`
+           unwrapLevel(cp.right) | (
+             { : $ = AstNode.newIdent `nm; out := listAppend(out.get, nm); unit } ~
+             { : $ = AstNode.freeIdent `nm; out := listAppend(out.get, nm); unit } ~
+             { : $ = AstNode.underscore _; out := listAppend(out.get, "_"); unit } ~
+             { : unit }
+           )
+         } ~
+         { : unit }
+       )
+     };
+     collectRef := collect;
+     collect(cd.domain);
+     out.get
+   })(unit)
+};
+
+# Parse a positive integer literal (> 0) from an AST node
+`totIsPosIntLit = { Any`node =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.literal `s;
+      ({ : s.length > 0;
+         `c0 = charCode(charAt(s, 0));
+         ({ : c0 >= 49; c0 <= 57; Bool.true } ~ { : Bool.false })(unit)
+       } ~ { : Bool.false })(unit)
+    } ~ { : Bool.false }
+  )
+};
+
+# Quick AST check: does `node` mention identifier `target` anywhere?
+`totMentionsIdent = { Any`node * String`target ~>> Bool :
+  `hit = local(Bool, Bool.false);
+  `walkRef = local Any unit;
+  `walk = { Any`n ~>> Unit :
+    ({ : hit.get = Bool.true; unit } ~
+     { :
+       `wf = walkRef.get;
+       unwrapLevel(n) | (
+         { : $ = AstNode.ident `nm; ({ : nm = target; hit := Bool.true } ~ { : unit })(unit); unit } ~
+         { : $ = AstNode.call `p; wf(p.left); wf(p.right); unit } ~
+         { : $ = AstNode.equal `p; wf(p.left); wf(p.right); unit } ~
+         { : $ = AstNode.semi `ss; for `s in ss do wf(s) od; unit } ~
+         { : $ = AstNode.tuple `ms; for `m in ms do wf(m) od; unit } ~
+         { : $ = AstNode.closure `cd; wf(cd.body); unit } ~
+         { : $ = AstNode.forLoop `fl; wf(fl.streamExpr); wf(fl.body); unit } ~
+         { : $ = AstNode.streamGen `sg; wf(sg.body); unit } ~
+         { : $ = AstNode.successTarget `e; wf(e); unit } ~
+         { : unit }
+       )
+     })(unit)
+  };
+  walkRef := walk;
+  walk(node);
+  hit.get
+};
+
+# Collect fresh binding names inside a pattern AST
+`totPatternNewIdents = { Any`pat ~>> List(String) :
+  `out = local List(String) [];
+  `walkRef = local Any unit;
+  `walk = { Any`n ~>> Unit :
+    `wf = walkRef.get;
+    unwrapLevel(n) | (
+      { : $ = AstNode.newIdent `nm; out := listAppend(out.get, nm); unit } ~
+      { : $ = AstNode.freeIdent `nm; out := listAppend(out.get, nm); unit } ~
+      { : $ = AstNode.tuple `ms; for `m in ms do wf(m) od; unit } ~
+      { : $ = AstNode.call `cp; wf(cp.left); wf(cp.right); unit } ~
+      { : unit }
+    )
+  };
+  walkRef := walk;
+  walk(pat);
+  out.get
+};
+
+# Flatten a fallback chain (`a ~ b` or `a + b`) into branch closures
+`totFlattenBranches = { Any`node ~>> List(Any) :
+  `u = unwrapLevel(node);
+  `isBr = ({ : isFallbackOp(u) = Bool.true; Bool.true } ~
+           { : isOp(u, OP_ADD) = Bool.true; Bool.true } ~
+           { : Bool.false })(unit);
+  ({ : isBr = Bool.true;
+     u | (
+       { : $ = AstNode.call `cp;
+         `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+         ({ : ms.length = 2; listConcat(totFlattenBranches(ms.at(0)), totFlattenBranches(ms.at(1))) } ~ { : [u] })(unit)
+       } ~ { : [u] }
+     )
+   } ~ { : [u] })(unit)
+};
+
+# Unpack call argument list (handling comma/tuple vs single argument)
+`totUnpackCallArgs = { Any`argNode * Nat`expectedArity ~>> List(Any) :
+  `u = unwrapLevel(argNode);
+  ({ : expectedArity = 1; [argNode] } ~
+   { : isOp(u, OP_COMMA) = Bool.true; unpackComma(u) } ~
+   { : u | ({ : $ = AstNode.tuple `ms; ms } ~ { : [argNode] }) })(unit)
+};
+
+# Check if `node` is a trivial constant/empty fallback (e.g., `[]`, `unit`, `""`)
+`totIsTrivialDefault = { Any`node =>> Bool :
+  `u = unwrapLevel(node);
+  `op = totOpId(u);
+  ({ : op = OP_EMPTY_LIST; Bool.true } ~
+   { :
+     u | (
+       { : $ = AstNode.ident `nm; ({ : nm = "unit"; Bool.true } ~ { : nm = "emptyMap"; Bool.true } ~ { : nm = "emptyFinSet"; Bool.true } ~ { : nm = OP_EMPTY_LIST; Bool.true } ~ { : Bool.false })(unit) } ~
+       { : $ = AstNode.literal _; Bool.true } ~
+       { : $ = AstNode.tuple `ms; ({ : ms.length = 0; Bool.true } ~ { : Bool.false })(unit) } ~
+       { : isOp(u, OP_LIST_LIT) = Bool.true;
+         u | (
+           { : $ = AstNode.call `cp;
+             unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `ms; ({ : ms.length = 0; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+           } ~ { : Bool.false }
+         )
+       } ~
+       { : Bool.false }
+     )
+   })(unit)
+};
+
+# Analyze a single `=>>` closure body to collect every call to any callee in `trackedFns`
+`analyzeTotalBody = { String`selfName * List(String)`params * Any`body * FinSet(String)`trackedFns ~>> List(RecCallSite) :
+  `callsRef = local List(RecCallSite) [];
+
+  `rel0 = local Map(String, SizeRel) emptyMap;
+  `pi = local Nat 0;
+  `initLoop = { :
+    ({ : pi.get < params.length;
+       `pn = params.at(pi.get);
+       ({ : pn ≠ "_"; rel0 := rel0.get.put(pn, mkSizeRel(pi.get, Bool.false)) } ~ { : unit })(unit);
+       pi +:= 1; initLoop()
+     } ~ { : unit })(unit)
+  };
+  initLoop();
+
+  `evalRelRef = local Any unit;
+  `bindPatRef = local Any unit;
+  `walkExprRef = local Any unit;
+
+  # Evaluate SizeRel of an expression in current (rel, upperBounded) environment
+  `evalRel = { Any`expr * Map(String, SizeRel)`rel * Map(String, Int)`ub * List(SizeRel)`pipeTup ~>> SizeRel :
+    `ev = evalRelRef.get;
+    `bp = bindPatRef.get;
+    `u = unwrapLevel(expr);
+    `op = totOpId(u);
+    u | (
+      { : $ = AstNode.ident `nm;
+        ({ : rel.has(nm) = Bool.true; rel.get(nm) } ~ { : NO_REL })(unit)
+      } ~
+      { : $ = AstNode.clParam _;
+        ({ : rel.has("$") = Bool.true; rel.get("$") } ~ { : NO_REL })(unit)
+      } ~
+      { : $ = AstNode.call `cp;
+        `fnU = unwrapLevel(cp.left);
+        `argU = unwrapLevel(cp.right);
+        # 1. Numeric subtraction `e - k` (k > 0)
+        ({ : op = OP_SUB;
+           `ms = argU | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+           ({ : ms.length = 2;
+              `lr = ev(ms.at(0), rel, ub, pipeTup);
+              ({ : lr.paramIdx >= 0; totIsPosIntLit(ms.at(1)) = Bool.true;
+                 mkSizeRel(lr.paramIdx, Bool.true)
+               } ~ { : NO_REL })(unit)
+            } ~ { : NO_REL })(unit)
+         } ~
+         # 2. Upper-bounded upward step `e + k` (k > 0) when `e < B` guarded
+         { : op = OP_ADD;
+           `ms = argU | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+           ({ : ms.length = 2; totIsPosIntLit(ms.at(1)) = Bool.true;
+              `vn = unwrapLevel(ms.at(0)) | ({ : $ = AstNode.ident `nm; nm } ~ { : $ = AstNode.clParam _; "$" } ~ { : "" });
+              ({ : vn.length > 0; ub.has(vn) = Bool.true; mkSizeRel(ub.get(vn), Bool.true) } ~ { : NO_REL })(unit)
+            } ~ { : NO_REL })(unit)
+         } ~
+         # 3. Euclidean modulo `a % b` -> strictly smaller than `b`
+         { : op = TOT_OP_MOD;
+           `ms = argU | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+           ({ : ms.length = 2;
+              `rr = ev(ms.at(1), rel, ub, pipeTup);
+              ({ : rr.paramIdx >= 0; mkSizeRel(rr.paramIdx, Bool.true) } ~ { : NO_REL })(unit)
+            } ~ { : NO_REL })(unit)
+         } ~
+         # 4. Pipe `lhs | handler` (for expressions like `unwrapLevel(x) | ({ : $ = Tuple `xs; xs } ~ { : [] })`)
+         { : op = OP_PIPE;
+           `ms = argU | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+           ({ : ms.length = 2;
+              `lhsR = ev(ms.at(0), rel, ub, pipeTup);
+              `lhsTup = unwrapLevel(ms.at(0)) | (
+                { : $ = AstNode.tuple `ts; listMap({ Any`t ~>> SizeRel : ev(t, rel, ub, pipeTup) }, ts) } ~
+                { : ({ : isOp(ms.at(0), OP_COMMA) = Bool.true; listMap({ Any`t ~>> SizeRel : ev(t, rel, ub, pipeTup) }, unpackComma(ms.at(0))) } ~ { : [] })(unit) }
+              );
+              `bs = totFlattenBranches(ms.at(1));
+              `resRel = local SizeRel NO_REL;
+              `hasRes = local(Bool, Bool.false);
+              `conflict = local(Bool, Bool.false);
+              for `b in bs do
+                unwrapLevel(b) | (
+                  { : $ = AstNode.closure `bcd;
+                    `bRel = local(Map(String, SizeRel), rel.put("$", lhsR));
+                    `bUb = local Map(String, Int) ub;
+                    `stmts = unwrapLevel(bcd.body) | ({ : $ = AstNode.semi `ss; ss } ~ { : [bcd.body] });
+                    `si = local Nat 0;
+                    `sLoop = { :
+                      ({ : si.get + 1 < stmts.length;
+                         `st = stmts.at(si.get);
+                         unwrapLevel(st) | (
+                           { : $ = AstNode.equal `ep;
+                             `nr = bp(ep.left, ep.right, bRel.get, bUb.get, lhsTup);
+                             bRel := nr
+                           } ~ { : unit }
+                         );
+                         si +:= 1; sLoop()
+                       } ~ { : unit })(unit)
+                    };
+                    sLoop();
+                    ({ : stmts.length > 0;
+                       `lastE = stmts.at(stmts.length - 1);
+                       ({ : totIsTrivialDefault(lastE) = Bool.true; unit } ~
+                        { :
+                          `lr = ev(lastE, bRel.get, bUb.get, lhsTup);
+                          ({ : lr.paramIdx < 0; conflict := Bool.true } ~
+                           { : hasRes.get = Bool.false; resRel := lr; hasRes := Bool.true } ~
+                           { : resRel.get.paramIdx = lr.paramIdx;
+                             `st2 = ({ : resRel.get.strict = Bool.true; lr.strict = Bool.true; Bool.true } ~ { : Bool.false })(unit);
+                             resRel := mkSizeRel(lr.paramIdx, st2)
+                           } ~
+                           { : conflict := Bool.true })(unit)
+                        })(unit)
+                     } ~ { : unit })(unit)
+                  } ~ { : conflict := Bool.true }
+                )
+              od;
+              ({ : conflict.get = Bool.false; hasRes.get = Bool.true; resRel.get } ~ { : NO_REL })(unit)
+            } ~ { : NO_REL })(unit)
+         } ~
+         # 5. Field projection `e.field` or `.at(i)`
+         { : argU | ({ : $ = AstNode.literal `lit; startsWith(lit, ".") } ~ { : Bool.false }) = Bool.true;
+           `dotLit = argU | ({ : $ = AstNode.literal `lit; lit } ~ { : "" });
+           `baseR = ev(cp.left, rel, ub, pipeTup);
+           ({ : baseR.paramIdx < 0; NO_REL } ~
+            { : NON_SUBTERM_FIELDS.has(dotLit) = Bool.true; mkSizeRel(baseR.paramIdx, baseR.strict) } ~
+            { : mkSizeRel(baseR.paramIdx, Bool.true) })(unit)
+         } ~
+         # 6. Method call `e.at(i)` -> element strictly smaller than `e`
+         { : fnU | (
+             { : $ = AstNode.call `icp;
+               unwrapLevel(icp.right) | ({ : $ = AstNode.literal `l; ({ : l = ".at"; Bool.true } ~ { : l = ".succ"; Bool.true } ~ { : l = ".pred"; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+             } ~ { : Bool.false }
+           ) = Bool.true;
+           fnU | (
+             { : $ = AstNode.call `icp;
+               `mLit = unwrapLevel(icp.right) | ({ : $ = AstNode.literal `l; l } ~ { : "" });
+               ({ : mLit = ".at";
+                  `baseR = ev(icp.left, rel, ub, pipeTup);
+                  ({ : baseR.paramIdx >= 0; mkSizeRel(baseR.paramIdx, Bool.true) } ~ { : NO_REL })(unit)
+                } ~
+                { : mLit = ".pred";
+                  `ar = ev(cp.right, rel, ub, pipeTup);
+                  ({ : ar.paramIdx >= 0; mkSizeRel(ar.paramIdx, Bool.true) } ~ { : NO_REL })(unit)
+                } ~
+                { : mLit = ".succ";
+                  `vn = unwrapLevel(cp.right) | ({ : $ = AstNode.ident `nm; nm } ~ { : $ = AstNode.clParam _; "$" } ~ { : "" });
+                  ({ : vn.length > 0; ub.has(vn) = Bool.true; mkSizeRel(ub.get(vn), Bool.true) } ~ { : NO_REL })(unit)
+                } ~ { : NO_REL })(unit)
+             } ~ { : NO_REL }
+           )
+         } ~
+         # 7. Known built-in shrinking / pass-through functions
+         { : op.length > 0;
+           ({ : PASS_THROUGH_PROJS.has(op) = Bool.true;
+              ev(cp.right, rel, ub, pipeTup)
+            } ~
+            { : STRICT_SHRINK_FNS.has(op) = Bool.true;
+              `ar = ev(cp.right, rel, ub, pipeTup);
+              ({ : ar.paramIdx >= 0; mkSizeRel(ar.paramIdx, Bool.true) } ~ { : NO_REL })(unit)
+            } ~
+            { : op = "bitShr";
+              `ms = totUnpackCallArgs(cp.right, 2);
+              ({ : ms.length = 2; totIsPosIntLit(ms.at(1)) = Bool.true;
+                 `ar = ev(ms.at(0), rel, ub, pipeTup);
+                 ({ : ar.paramIdx >= 0; mkSizeRel(ar.paramIdx, Bool.true) } ~ { : NO_REL })(unit)
+               } ~ { : NO_REL })(unit)
+            } ~
+            { : op = "intMod";
+              `ms = totUnpackCallArgs(cp.right, 2);
+              ({ : ms.length = 2;
+                 `br = ev(ms.at(1), rel, ub, pipeTup);
+                 ({ : br.paramIdx >= 0; mkSizeRel(br.paramIdx, Bool.true) } ~ { : NO_REL })(unit)
+               } ~ { : NO_REL })(unit)
+            } ~
+            { : ({ : op = "listSlice"; Bool.true } ~ { : op = "strSlice"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+              `ms = totUnpackCallArgs(cp.right, 3);
+              ({ : ms.length >= 2;
+                 `sr = ev(ms.at(0), rel, ub, pipeTup);
+                 ({ : sr.paramIdx < 0; NO_REL } ~
+                  { : totIsPosIntLit(ms.at(1)) = Bool.true; mkSizeRel(sr.paramIdx, Bool.true) } ~
+                  { : mkSizeRel(sr.paramIdx, sr.strict) })(unit)
+               } ~ { : NO_REL })(unit)
+            } ~
+            { : NO_REL })(unit)
+         } ~
+         { : NO_REL })(unit)
+      } ~
+      { : NO_REL }
+    )
+  };
+  evalRelRef := evalRel;
+
+  # Match a destructuring pattern `pat` against a known `SizeRel` `srcRel` (and optional tuple `srcTup`)
+  `bindPatAgainst = { Any`pat * SizeRel`srcRel * List(SizeRel)`srcTup * Map(String, SizeRel)`rel ~>> Map(String, SizeRel) :
+    `u = unwrapLevel(pat);
+    u | (
+      { : $ = AstNode.newIdent `nm;
+        ({ : srcRel.paramIdx >= 0; rel.put(nm, srcRel) } ~ { : rel })(unit)
+      } ~
+      { : $ = AstNode.freeIdent `nm;
+        ({ : srcRel.paramIdx >= 0; rel.put(nm, srcRel) } ~ { : rel })(unit)
+      } ~
+      { : $ = AstNode.tuple `ms;
+        `rRef = local Map(String, SizeRel) rel;
+        `i = local Nat 0;
+        `tLoop = { :
+          ({ : i.get < ms.length;
+             `elemRel = ({ : i.get < srcTup.length; srcTup.at(i.get) } ~
+                         { : srcRel.paramIdx >= 0; mkSizeRel(srcRel.paramIdx, Bool.true) } ~
+                         { : NO_REL })(unit);
+             rRef := bindPatAgainst(ms.at(i.get), elemRel, [], rRef.get);
+             i +:= 1; tLoop()
+           } ~ { : unit })(unit)
+        };
+        tLoop();
+        rRef.get
+      } ~
+      { : isOp(u, OP_COMMA) = Bool.true;
+        `ms = unpackComma(u);
+        `rRef = local Map(String, SizeRel) rel;
+        `i = local Nat 0;
+        `cLoop = { :
+          ({ : i.get < ms.length;
+             `elemRel = ({ : i.get < srcTup.length; srcTup.at(i.get) } ~
+                         { : srcRel.paramIdx >= 0; mkSizeRel(srcRel.paramIdx, Bool.true) } ~
+                         { : NO_REL })(unit);
+             rRef := bindPatAgainst(ms.at(i.get), elemRel, [], rRef.get);
+             i +:= 1; cLoop()
+           } ~ { : unit })(unit)
+        };
+        cLoop();
+        rRef.get
+      } ~
+      { : $ = AstNode.call `cp;
+        # Constructor destructuring `Ctor(`x)` or `Type.tag(`x)` -> all bound vars are STRICTLY smaller!
+        ({ : srcRel.paramIdx >= 0;
+           `strictR = mkSizeRel(srcRel.paramIdx, Bool.true);
+           `rRef = local Map(String, SizeRel) rel;
+           for `nm in totPatternNewIdents(cp.right) do
+             rRef := rRef.get.put(nm, strictR)
+           od;
+           rRef.get
+         } ~ { : rel })(unit)
+      } ~
+      { : rel }
+    )
+  };
+
+  # Update `rel` from an equality / binding statement `lhs = rhs`
+  `bindPatFromEq = { Any`lhs * Any`rhs * Map(String, SizeRel)`rel * Map(String, Int)`ub * List(SizeRel)`pipeTup ~>> Map(String, SizeRel) :
+    `lNews = totPatternNewIdents(lhs);
+    `rNews = totPatternNewIdents(rhs);
+    ({ : lNews.length > 0; rNews.length = 0;
+       `rhsR = evalRel(rhs, rel, ub, pipeTup);
+       `rhsTup = ({ : unwrapLevel(rhs) | ({ : $ = AstNode.clParam _; Bool.true } ~ { : Bool.false }) = Bool.true; pipeTup } ~ { : [] })(unit);
+       bindPatAgainst(lhs, rhsR, rhsTup, rel)
+     } ~
+     { : rNews.length > 0; lNews.length = 0;
+       `lhsR = evalRel(lhs, rel, ub, pipeTup);
+       `lhsTup = ({ : unwrapLevel(lhs) | ({ : $ = AstNode.clParam _; Bool.true } ~ { : Bool.false }) = Bool.true; pipeTup } ~ { : [] })(unit);
+       bindPatAgainst(rhs, lhsR, lhsTup, rel)
+     } ~
+     { : rel })(unit)
+  };
+  bindPatRef := bindPatFromEq;
+
+  # Detect upper-bound comparison guards like `idx < a.size` or `$ < a.size`
+  `extractUpperBound = { Any`stmt * Map(String, SizeRel)`rel * Map(String, Int)`ub ~>> Map(String, Int) :
+    `u = unwrapLevel(stmt);
+    `op = totOpId(u);
+    ({ : ({ : op = OP_CMP_FAIL; Bool.true } ~ { : op = OP_CMP_BOOL; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+       u | (
+         { : $ = AstNode.call `cp;
+           `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+           ({ : ms.length = 2;
+              `ops = unwrapLevel(ms.at(0)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [ms.at(0)] });
+              `vals = unwrapLevel(ms.at(1)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [ms.at(1)] });
+              ({ : ops.length = 1; vals.length = 2;
+                 `opTxt = stripLitQuotes(ops.at(0));
+                 ({ : ({ : opTxt = "<"; Bool.true } ~ { : opTxt = "<?"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                    `lv = unwrapLevel(vals.at(0));
+                    `vName = lv | ({ : $ = AstNode.ident `nm; nm } ~ { : $ = AstNode.clParam _; "$" } ~ { : "" });
+                    ({ : vName.length > 0; rel.has(vName) = Bool.true;
+                       totMentionsIdent(vals.at(1), vName) = Bool.false;
+                       `pidx = rel.get(vName).paramIdx;
+                       `ub1 = ub.put(vName, pidx);
+                       # If guarding `$` when `$` aliases param `pn`, also mark `pn` as upper-bounded!
+                       ({ : vName = "$"; pidx >= 0; pidx < params.length;
+                          ub1.put(params.at(pidx), pidx)
+                        } ~ { : ub1 })(unit)
+                     } ~ { : ub })(unit)
+                  } ~ { : ub })(unit)
+               } ~ { : ub })(unit)
+            } ~ { : ub })(unit)
+         } ~ { : ub }
+       )
+     } ~ { : ub })(unit)
+  };
+
+  # Walk expressions & blocks to record all calls to `trackedFns`
+  `walkExpr = { Any`node * Map(String, SizeRel)`rel * Map(String, Int)`ub * List(SizeRel)`pipeTup ~>> Unit :
+    `wf = walkExprRef.get;
+    `u = unwrapLevel(node);
+    `op = totOpId(u);
+    u | (
+      { : $ = AstNode.semi `ss;
+        `cRel = local Map(String, SizeRel) rel;
+        `cUb = local Map(String, Int) ub;
+        for `s in ss do
+          wf(s, cRel.get, cUb.get, pipeTup);
+          unwrapLevel(s) | (
+            { : $ = AstNode.equal `ep;
+              cRel := bindPatFromEq(ep.left, ep.right, cRel.get, cUb.get, pipeTup)
+            } ~ { : unit }
+          );
+          cUb := extractUpperBound(s, cRel.get, cUb.get)
+        od;
+        unit
+      } ~
+      { : $ = AstNode.equal `ep;
+        wf(ep.left, rel, ub, pipeTup);
+        wf(ep.right, rel, ub, pipeTup);
+        unit
+      } ~
+      { : $ = AstNode.tuple `ms;
+        for `m in ms do wf(m, rel, ub, pipeTup) od;
+        unit
+      } ~
+      { : $ = AstNode.successTarget `e;
+        wf(e, rel, ub, pipeTup);
+        unit
+      } ~
+      { : $ = AstNode.forLoop `fl;
+        wf(fl.streamExpr, rel, ub, pipeTup);
+        `sRel = evalRel(fl.streamExpr, rel, ub, pipeTup);
+        `bRel = local Map(String, SizeRel) rel;
+        ({ : sRel.paramIdx >= 0;
+           `elemRel = mkSizeRel(sRel.paramIdx, Bool.true);
+           for `nm in totPatternNewIdents(fl.pattern) do
+             bRel := bRel.get.put(nm, elemRel)
+           od
+         } ~ { : unit })(unit);
+        wf(fl.body, bRel.get, ub, pipeTup);
+        unit
+      } ~
+      { : $ = AstNode.closure `cd;
+        # Anonymous inner closure (e.g., branch of `~` or callback) — shadow its own params
+        `cRel = local Map(String, SizeRel) rel;
+        for `pn in totExtractParams(cd) do
+          ({ : pn ≠ "_"; cRel := cRel.get.put(pn, NO_REL) } ~ { : unit })(unit)
+        od;
+        wf(cd.body, cRel.get, ub, pipeTup);
+        unit
+      } ~
+      { : $ = AstNode.streamGen `sg;
+        wf(sg.body, rel, ub, pipeTup);
+        unit
+      } ~
+      { : $ = AstNode.call `cp;
+        # Special case 1: Pipe `lhs | rhs`
+        ({ : op = OP_PIPE;
+           `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+           ({ : ms.length = 2;
+              wf(ms.at(0), rel, ub, pipeTup);
+              `lhsR = evalRel(ms.at(0), rel, ub, pipeTup);
+              `lhsTup = unwrapLevel(ms.at(0)) | (
+                { : $ = AstNode.tuple `ts; listMap({ Any`t ~>> SizeRel : evalRel(t, rel, ub, pipeTup) }, ts) } ~
+                { : ({ : isOp(ms.at(0), OP_COMMA) = Bool.true; listMap({ Any`t ~>> SizeRel : evalRel(t, rel, ub, pipeTup) }, unpackComma(ms.at(0))) } ~ { : [] })(unit) }
+              );
+              `pRel = rel.put("$", lhsR);
+              for `br in totFlattenBranches(ms.at(1)) do
+                wf(br, pRel, ub, lhsTup)
+              od
+            } ~ { : wf(cp.left, rel, ub, pipeTup); wf(cp.right, rel, ub, pipeTup) })(unit);
+           unit
+         } ~
+         # Special case 2: `listMap(cb, coll)` / `listFilter(cb, coll)`
+         { : ({ : op = "listMap"; Bool.true } ~ { : op = "listFilter"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+           `ms = totUnpackCallArgs(cp.right, 2);
+           ({ : ms.length = 2;
+              wf(ms.at(1), rel, ub, pipeTup);
+              `collR = evalRel(ms.at(1), rel, ub, pipeTup);
+              unwrapLevel(ms.at(0)) | (
+                { : $ = AstNode.closure `cb;
+                  `cbRel = local Map(String, SizeRel) rel;
+                  `cbPs = totExtractParams(cb);
+                  ({ : collR.paramIdx >= 0; cbPs.length >= 1;
+                     cbRel := cbRel.get.put(cbPs.at(0), mkSizeRel(collR.paramIdx, Bool.true))
+                   } ~
+                   { :
+                     for `pn in cbPs do cbRel := cbRel.get.put(pn, NO_REL) od
+                   })(unit);
+                  wf(cb.body, cbRel.get, ub, pipeTup)
+                } ~ { : wf(ms.at(0), rel, ub, pipeTup) }
+              )
+            } ~ { : wf(cp.right, rel, ub, pipeTup) })(unit);
+           unit
+         } ~
+         # Special case 3: Direct call to a tracked recursive function (self or mutual!)
+         { :
+           `callee = unwrapLevel(cp.left) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+           ({ : callee.length > 0; trackedFns.has(callee) = Bool.true;
+              `argList = ({ : callee = selfName; totUnpackCallArgs(cp.right, params.length) } ~
+                          { : totUnpackCallArgs(cp.right, 2) })(unit);
+              `aRels = listMap({ Any`a ~>> SizeRel : evalRel(a, rel, ub, pipeTup) }, argList);
+              callsRef := listAppend(callsRef.get, @<RecCallSite :
+                callee = callee; argRels = aRels; loc = totNodeLoc(u);
+              >)
+            } ~ { : unit })(unit);
+           wf(cp.left, rel, ub, pipeTup);
+           wf(cp.right, rel, ub, pipeTup);
+           unit
+         })(unit)
+      } ~
+      { : unit }
+    )
+  };
+  walkExprRef := walkExpr;
+
+  walkExpr(body, rel0.get, emptyMap, []);
+  callsRef.get
+};
+
+# Check whether self-recursive calls satisfy single-parameter or 2-parameter lexicographic descent
+`hasLexicographicDescent = { Nat`arity * List(RecCallSite)`selfCalls ~>> Bool :
+  ({ : selfCalls.length = 0; Bool.true } ~
+   { : arity = 0; Bool.false } ~
+   { :
+     # 1. Single-parameter strict descent: exists i in 0..arity-1 where every call has arg[i] < param[i]
+     `found = local(Bool, Bool.false);
+     `i = local Nat 0;
+     `loop1 = { :
+       ({ : i.get < arity; found.get = Bool.false;
+          `allStrict = local(Bool, Bool.true);
+          for `c in selfCalls do
+            ({ : allStrict.get = Bool.true;
+               `ok = ({ : i.get < c.argRels.length;
+                        `r = c.argRels.at(i.get);
+                        ({ : r.paramIdx = i.get; r.strict = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+                      } ~ { : Bool.false })(unit);
+               ({ : ok = Bool.false; allStrict := Bool.false } ~ { : unit })(unit)
+             } ~ { : unit })(unit)
+          od;
+          ({ : allStrict.get = Bool.true; found := Bool.true } ~ { : unit })(unit);
+          i +:= 1; loop1()
+        } ~ { : unit })(unit)
+     };
+     loop1();
+
+     # 2. Lexicographic pair (i, j): at every call, (arg[i] < param[i]) OR (arg[i] <= param[i] AND arg[j] < param[j])
+     ({ : found.get = Bool.true; Bool.true } ~
+      { : arity < 2; Bool.false } ~
+      { :
+        `i2 = local Nat 0;
+        `loopI = { :
+          ({ : i2.get < arity; found.get = Bool.false;
+             `j2 = local Nat 0;
+             `loopJ = { :
+               ({ : j2.get < arity; found.get = Bool.false;
+                  ({ : i2.get ≠ j2.get;
+                     `allLex = local(Bool, Bool.true);
+                     for `c in selfCalls do
+                       ({ : allLex.get = Bool.true;
+                          `okLex = ({ : i2.get < c.argRels.length; j2.get < c.argRels.length;
+                                      `ri = c.argRels.at(i2.get);
+                                      `rj = c.argRels.at(j2.get);
+                                      ({ : ri.paramIdx = i2.get; ri.strict = Bool.true; Bool.true } ~
+                                       { : ri.paramIdx = i2.get; rj.paramIdx = j2.get; rj.strict = Bool.true; Bool.true } ~
+                                       { : Bool.false })(unit)
+                                    } ~ { : Bool.false })(unit);
+                          ({ : okLex = Bool.false; allLex := Bool.false } ~ { : unit })(unit)
+                        } ~ { : unit })(unit)
+                     od;
+                     ({ : allLex.get = Bool.true; found := Bool.true } ~ { : unit })(unit)
+                   } ~ { : unit })(unit);
+                  j2 +:= 1; loopJ()
+                } ~ { : unit })(unit)
+             };
+             loopJ();
+             i2 +:= 1; loopI()
+           } ~ { : unit })(unit)
+        };
+        loopI();
+        found.get
+      })(unit)
+   })(unit)
+};
+
+# Check if a call site carries at least one strict descent on any argument
+`callHasStrictDescent = { RecCallSite`c ~>> Bool :
+  `hit = local(Bool, Bool.false);
+  for `r in c.argRels do
+    ({ : r.paramIdx >= 0; r.strict = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+  od;
+  hit.get
+};
+
+# Check if a call site preserves size on at least one argument (<=)
+`callPreservesSize = { RecCallSite`c ~>> Bool :
+  `hit = local(Bool, Bool.false);
+  for `r in c.argRels do
+    ({ : r.paramIdx >= 0; hit := Bool.true } ~ { : unit })(unit)
+  od;
+  hit.get
+};
+
+# Entry point: verify structural descent for all recursive `=>>` functions in `rootAst`
+`checkTotalityAst = { Any`rootAst ~>> TotalityReport :
+  `errorsRef = local List(String) [];
+  `verifiedRef = local List(String) [];
+
+  `rootBody = unwrapLevel(rootAst) | ({ : $ = AstNode.closure `cd; cd.body } ~ { : rootAst });
+  `topStmts = unwrapLevel(rootBody) | ({ : $ = AstNode.semi `ss; ss } ~ { : [rootBody] });
+
+  # Pass A: Collect all top-level named `=>>` / `<=>>` / `<<=>>` closures (skipping bootstrap stdlib)
+  `topTotalNames = local FinSet(String) emptyFinSet;
+  `topTotalMap = local Map(String, Any) emptyMap;
+  for `st in topStmts do
+    ({ : isBootstrapStmt(st) = Bool.true; unit } ~
+     { :
+       `u = unwrapLevel(st);
+       (`hb, `bn) = bindingNameOpt(u);
+       ({ : hb = Bool.true;
+          `rhsU = u | ({ : $ = AstNode.equal `ep; unwrapLevel(ep.right) } ~ { : unit });
+          rhsU | (
+            { : $ = AstNode.closure `cd;
+              ({ : cd.hasArrow = Bool.true; totIsTotalArrow(cd.arrow) = Bool.true;
+                 topTotalNames := topTotalNames.get.add(bn);
+                 topTotalMap := topTotalMap.get.put(bn, rhsU)
+               } ~ { : unit })(unit)
+            } ~ { : unit }
+          )
+        } ~ { : unit })(unit)
+     })(unit)
+  od;
+
+  # Helper to check a single named `=>>` closure (top-level or nested)
+  `topInfosRef = local List(TopTotalFn) [];
+  `checkOneTotalFn = { String`fnName * Any`clNode * AstClosureData`cd * Bool`isTop ~>> Unit :
+    `params = totExtractParams(cd);
+    `tracked = ({ : isTop = Bool.true; topTotalNames.get.add(fnName) } ~ { : emptyFinSet.add(fnName) })(unit);
+    # Fast path: only analyze if selfName or (when isTop) a mutual top-level `=>>` is mentioned
+    `mentionsSelf = totMentionsIdent(cd.body, fnName);
+    `allCalls = ({ : isTop = Bool.true; analyzeTotalBody(fnName, params, cd.body, tracked) } ~
+                 { : mentionsSelf = Bool.true; analyzeTotalBody(fnName, params, cd.body, tracked) } ~
+                 { : [] })(unit);
+    `selfCalls = local List(RecCallSite) [];
+    for `c in allCalls do
+      ({ : c.callee = fnName; selfCalls := listAppend(selfCalls.get, c) } ~ { : unit })(unit)
+    od;
+    ({ : selfCalls.get.length > 0;
+       ({ : hasLexicographicDescent(params.length, selfCalls.get) = Bool.true;
+          verifiedRef := listAppend(verifiedRef.get, fnName)
+        } ~
+        { :
+          `loc = totNodeLoc(clNode);
+          errorsRef := listAppend(errorsRef.get,
+            "totality (" + loc + "): `=>>` function '" + fnName +
+            "' is recursive without proven structural descent (use `=>` for general/partial recursion, or structurally descend on a parameter)")
+        })(unit)
+     } ~ { : unit })(unit);
+    ({ : isTop = Bool.true; allCalls.length > 0;
+       topInfosRef := listAppend(topInfosRef.get, @<TopTotalFn :
+         name = fnName; params = params; calls = allCalls; loc = totNodeLoc(clNode);
+       >)
+     } ~ { : unit })(unit);
+    unit
+  };
+
+  # Walk AST to check all top-level and nested named `=>>` closures
+  `walkNestedRef = local Any unit;
+  `walkNested = { Any`node * Bool`isTop ~>> Unit :
+    `wn = walkNestedRef.get;
+    `u = unwrapLevel(node);
+    u | (
+      { : $ = AstNode.semi `ss;
+        for `s in ss do wn(s, Bool.false) od;
+        unit
+      } ~
+      { : $ = AstNode.equal `ep;
+        (`hb, `bn) = bindingNameOpt(u);
+        `rhsU = unwrapLevel(ep.right);
+        ({ : hb = Bool.true;
+           rhsU | (
+             { : $ = AstNode.closure `cd;
+               ({ : cd.hasArrow = Bool.true; totIsTotalArrow(cd.arrow) = Bool.true;
+                  `locNode = ({ : hasSpan(ep.right) = Bool.true; ep.right } ~ { : node })(unit);
+                  checkOneTotalFn(bn, locNode, cd, isTop)
+                } ~ { : unit })(unit);
+               wn(cd.body, Bool.false)
+             } ~ { : wn(ep.right, Bool.false) }
+           )
+         } ~ { : wn(ep.right, Bool.false) })(unit);
+        unit
+      } ~
+      { : $ = AstNode.closure `cd; wn(cd.body, Bool.false); unit } ~
+      { : $ = AstNode.forLoop `fl; wn(fl.streamExpr, Bool.false); wn(fl.body, Bool.false); unit } ~
+      { : $ = AstNode.foreach `fe; wn(fe.body, Bool.false); unit } ~
+      { : $ = AstNode.call `cp; wn(cp.left, Bool.false); wn(cp.right, Bool.false); unit } ~
+      { : $ = AstNode.tuple `ms; for `m in ms do wn(m, Bool.false) od; unit } ~
+      { : $ = AstNode.streamGen `sg; wn(sg.body, Bool.false); unit } ~
+      { : $ = AstNode.successTarget `e; wn(e, Bool.false); unit } ~
+      { : unit }
+    )
+  };
+  walkNestedRef := walkNested;
+
+  for `st in topStmts do
+    ({ : isBootstrapStmt(st) = Bool.true; unit } ~
+     { : walkNested(st, Bool.true) })(unit)
+  od;
+
+  # Pass B: Check direct mutual recursion cycles (length >= 2) among top-level `=>>` functions!
+  # If f calls g and g reaches f (without a strict descent edge along the cycle), reject!
+  `infoByName = local Map(String, TopTotalFn) emptyMap;
+  for `ti in topInfosRef.get do
+    infoByName := infoByName.get.put(ti.name, ti)
+  od;
+
+  `reportedMutual = local FinSet(String) emptyFinSet;
+  for `srcInfo in topInfosRef.get do
+    # DFS for cycles returning to srcInfo.name without any strict descent edge
+    `badCycle = local(Bool, Bool.false);
+    `dfsRef = local Any unit;
+    `dfs = { String`cur * Bool`sawStrict * Bool`allPres * FinSet(String)`vis ~>> Unit :
+      ({ : badCycle.get = Bool.true; unit } ~
+       { : infoByName.get.has(cur) = Bool.false; unit } ~
+       { :
+         `df = dfsRef.get;
+         `cInfo = infoByName.get.get(cur);
+         for `edge in cInfo.calls do
+           ({ : badCycle.get = Bool.false; edge.callee ≠ cur;
+              `eStrict = callHasStrictDescent(edge);
+              `ePres = callPreservesSize(edge);
+              `nowStrict = ({ : sawStrict = Bool.true; Bool.true } ~ { : eStrict })(unit);
+              `nowPres = ({ : allPres = Bool.true; ePres = Bool.true; Bool.true } ~ { : Bool.false })(unit);
+              `cycleUnsafe = ({ : nowStrict = Bool.false; Bool.true } ~ { : nowPres = Bool.false; Bool.true } ~ { : Bool.false })(unit);
+              ({ : edge.callee = srcInfo.name;
+                 ({ : cycleUnsafe = Bool.true; badCycle := Bool.true } ~ { : unit })(unit)
+               } ~
+               { : vis.has(edge.callee) = Bool.false;
+                 df(edge.callee, nowStrict, nowPres, vis.add(edge.callee))
+               } ~ { : unit })(unit)
+            } ~ { : unit })(unit)
+         od
+       })(unit)
+    };
+    dfsRef := dfs;
+    dfs(srcInfo.name, Bool.false, Bool.true, emptyFinSet.add(srcInfo.name));
+    ({ : badCycle.get = Bool.true; reportedMutual.get.has(srcInfo.name) = Bool.false;
+       reportedMutual := reportedMutual.get.add(srcInfo.name);
+       errorsRef := listAppend(errorsRef.get,
+         "totality (" + srcInfo.loc + "): mutually recursive `=>>` function '" + srcInfo.name +
+         "' participates in a cycle without proven structural descent (use `=>` for general/partial recursion)")
+     } ~ { : unit })(unit)
+  od;
+
+  @<TotalityReport :
+    errors = errorsRef.get;
+    verified = verifiedRef.get;
+  >
+};
+
+%^export all

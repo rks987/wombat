@@ -322,6 +322,88 @@ else
   assert_contains "verify-laws rejects weakened TLA+ law" "$out" "WEAKENED [tla] CounterSafe%"
 fi
 
+echo "=== 10. Mechanical Structural-Descent Totality for =>> ==="
+cat > "$TMPD/tot_good.w" <<EOF
+%/include $WLIB/wombat.wh
+\`fact = { Nat\`n =>> Nat : ({ : n = 0; 1 } ~ { : n × fact(n - 1) })(unit) };
+\`ack = { Nat\`m * Nat\`n =>> Nat :
+  ({ : m = 0; n + 1 } ~
+   { : n = 0; ack(m - 1, 1) } ~
+   { : ack(m - 1, ack(m, n - 1)) })(unit)
+};
+\`gcd = { Nat\`a * Nat\`b =>> Nat :
+  ({ : b = 0; a } ~ { : gcd(b, intMod(a, b)) })(unit)
+};
+\`isEven = { Nat\`n =>> Bool : ({ : n = 0; Bool.true } ~ { : isOdd(n - 1) })(unit) };
+\`isOdd  = { Nat\`n =>> Bool : ({ : n = 0; Bool.false } ~ { : isEven(n - 1) })(unit) };
+\`collatz = { Nat\`n => Nat :
+  ({ : n <= 1; 0 } ~
+   { : intMod(n, 2) = 0; 1 + collatz(bitShr(n, 1)) } ~
+   { : 1 + collatz(3 × n + 1) })(unit)
+};
+unit
+EOF
+if out="$("$BIN" check "$WLIB" "$TMPD/tot_good.w" 2>&1)"; then
+  assert_contains "accepts fact, Ackermann (lex), gcd, mutual isEven/isOdd & partial collatz" "$out" "total-verified: 3"
+else
+  fail "tot_good.w totality check" "$out"
+fi
+
+cat > "$TMPD/tot_spin.w" <<EOF
+%/include $WLIB/wombat.wh
+\`spin = { Nat\`n =>> Nat : spin(n) };
+unit
+EOF
+if out="$("$BIN" check "$WLIB" "$TMPD/tot_spin.w" 2>&1)"; then
+  fail "rejects direct non-descending =>> spin(n)" "unexpectedly succeeded"
+else
+  assert_contains "rejects direct non-descending =>> spin(n)" "$out" "without proven structural descent"
+fi
+
+cat > "$TMPD/tot_grow.w" <<EOF
+%/include $WLIB/wombat.wh
+\`grow = { Nat\`n =>> Nat : grow(n + 1) };
+unit
+EOF
+if out="$("$BIN" check "$WLIB" "$TMPD/tot_grow.w" 2>&1)"; then
+  fail "rejects upward-growing =>> grow(n + 1)" "unexpectedly succeeded"
+else
+  assert_contains "rejects upward-growing =>> grow(n + 1)" "$out" "without proven structural descent"
+fi
+
+cat > "$TMPD/tot_mutual.w" <<EOF
+%/include $WLIB/wombat.wh
+\`ping = { Nat\`n =>> Nat : pong(n) };
+\`pong = { Nat\`n =>> Nat : ping(n) };
+unit
+EOF
+if out="$("$BIN" check "$WLIB" "$TMPD/tot_mutual.w" 2>&1)"; then
+  fail "rejects non-descending mutual =>> cycle" "unexpectedly succeeded"
+else
+  assert_contains "rejects non-descending mutual =>> cycle" "$out" "mutually recursive"
+fi
+
+cat > "$TMPD/tot_collatz.w" <<EOF
+%/include $WLIB/wombat.wh
+\`collatzTotal = { Nat\`n =>> Nat :
+  ({ : n <= 1; 0 } ~
+   { : intMod(n, 2) = 0; 1 + collatzTotal(bitShr(n, 1)) } ~
+   { : 1 + collatzTotal(3 × n + 1) })(unit)
+};
+unit
+EOF
+if out="$("$BIN" check "$WLIB" "$TMPD/tot_collatz.w" 2>&1)"; then
+  fail "rejects Collatz marked total (=>>)" "unexpectedly succeeded"
+else
+  assert_contains "rejects Collatz marked total (=>>)" "$out" "collatzTotal"
+fi
+
+if out="$("$BIN" check "$WLIB" compiler_w/wombat_c.w 2>&1)"; then
+  assert_contains "self-checks entire compiler_w/wombat_c.w totality" "$out" "total-verified:"
+else
+  fail "self-check compiler_w/wombat_c.w totality" "$out"
+fi
+
 echo ""
 echo "========================================"
 echo "Wombat4 Native Test Summary: $PASS passed, $FAIL failed (ZERO Python)"
