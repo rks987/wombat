@@ -317,8 +317,8 @@ Bend 2's architectural shift — away from interaction nets toward a single-C-fi
   [Implemented],
   [*B5*],
   [*Structured, Contention-Free Fork-Join Parallelism*],
-  [Pure `parMap`, `parFold`, `parBoth` over proven-total `=>>` (and auto-promoted `~>>` $arrow$ `=>>`) functions, lowering from the single C99 file to lock-free CPU pthread fork-join (and optional CUDA/Metal kernels for `sciw` workloads)],
-  [Planned],
+  [Implemented in `runtime/wombat_rt.{h,c}`, `wlib/std/list.wh`, `compiler_w/typecheck.wh`, and `compiler_w/codegen_c.wh`: `W_TLS` per-thread frame/slot/transaction state + atomic cross-thread RC + structured binary fork-join (`parMap`, `parFold`, `parBoth`, `parRangeMap`) statically restricted to pure `=>>` and locally-encapsulated `~>>` $arrow$ `=>>` procedures],
+  [Implemented],
 )
 
 *Deliberate non-goals (where Wombat4 keeps its own design):* Wombat4 retains its stratified Topos/Class hierarchy (`Type : Class`, rejecting `Type : Type` statically) rather than relying on affine `Type : Type`, infers sharing/RC in the backend instead of requiring explicit `+` duplication annotations in source code, and preserves TLA+ temporal logic (`□%`, `◇%`, `WF%`, `SF%`), rigidity (`∃!%`), reversible arrows (`<=>>`), and custom mixfix environments (`sciw.wh`).

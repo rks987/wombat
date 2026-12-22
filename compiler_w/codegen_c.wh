@@ -149,6 +149,10 @@
   ("listContains", mkBi("w_list_contains", 2)),
   ("listSetAt", mkBi("w_list_set_at", 3)),
   ("sortIntPairs", mkBi("w_sort_int_pairs", 1)),
+  ("parMap", mkBi("w_par_map", 2)),
+  ("parFold", mkBi("w_par_fold", 3)),
+  ("parBoth", mkBi("w_par_both", 2)),
+  ("parRangeMap", mkBi("w_par_range_map", 2)),
   ("mapFromList", mkBi("w_map_from_list", 1)),
   ("finSetFromList", mkBi("w_finset_from_list", 1)),
   ("pathDirname", mkBi("w_io_path_dirname", 1)),
@@ -613,7 +617,8 @@
 
 `FRESH_CONTAINER_FNS = finSetFromList([
   "listAppend", "listSetAt", "listConcat", "listReverse", "listMap",
-  "listFilter", "listRange", "mapFromList", "finSetFromList"
+  "listFilter", "listRange", "mapFromList", "finSetFromList",
+  "parMap", "parRangeMap"
 ]);
 
 `READONLY_CONTAINER_PROPS = finSetFromList([".length", ".size"]);

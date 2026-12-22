@@ -498,7 +498,7 @@
         writeFile(tmpC, cSrc);
         `absRt = pathAbs(rtDir);
         `ccRc = runCmd([
-          "cc", "-std=c99", "-O2", "-I" + absRt, tmpC, pathJoin(absRt, "wombat_rt.c"), "-lm", "-o", tmpBin
+          "cc", "-std=c99", "-O2", "-pthread", "-I" + absRt, tmpC, pathJoin(absRt, "wombat_rt.c"), "-lm", "-o", tmpBin
         ]);
         removeFile(tmpC);
         ({ : ccRc ≠ 0;

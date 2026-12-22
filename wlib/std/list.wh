@@ -17,4 +17,10 @@
 `listSetAt = $builtin.listSetAt;
 `sortIntPairs = $builtin.sortIntPairs;
 
+# Structured, contention-free binary fork-join parallelism (pure `=>>` or locally-encapsulated `~>>`)
+`parMap = $builtin.parMap;
+`parFold = $builtin.parFold;
+`parBoth = $builtin.parBoth;
+`parRangeMap = $builtin.parRangeMap;
+
 %^export all

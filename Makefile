@@ -16,7 +16,7 @@ bootstrap: $(BUILD_DIR)/wombat_c
 
 $(BUILD_DIR)/wombat_seed: $(SEED) $(RUNTIME)/wombat_rt.h $(RUNTIME)/wombat_rt.c
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) -I$(RUNTIME) $(SEED) $(RUNTIME)/wombat_rt.c -lm -o $@
+	$(CC) $(CFLAGS) -pthread -I$(RUNTIME) $(SEED) $(RUNTIME)/wombat_rt.c -lm -o $@
 
 $(BUILD_DIR)/wombat_c: $(BUILD_DIR)/wombat_seed $(COMPILER_SRC) $(wildcard compiler_w/*.wh)
 	./$(BUILD_DIR)/wombat_seed build-c $(WLIB) $(RUNTIME) $(COMPILER_SRC) $@

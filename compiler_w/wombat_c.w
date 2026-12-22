@@ -242,7 +242,7 @@
          `cSrc = emitProgram(ast);
          writeFile(outC, cSrc);
          `rc = runCmd([
-           "cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+           "cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-pthread",
            "-I" + rtDir, outC, pathJoin(rtDir, "wombat_rt.c"), "-lm", "-o", outBin
          ]);
          ({ : rc = 0; print("[wombat-c] OK -> " + outBin); Bool.true } ~

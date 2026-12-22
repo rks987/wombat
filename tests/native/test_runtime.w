@@ -160,5 +160,35 @@ newV = 99;
 `txListRes = ({ : txList := listAppend(txList.get, 999); @⊥ } ~ { : txList.get })(unit);
 txListRes.length = 2;
 
+# 9. Stage B5: Structured, Contention-Free Binary Fork-Join Parallelism
+`sqFn = { Int`x =>> Int : x × x };
+`pmRes = parMap(sqFn, [1, 2, 3, 4, 5, 6, 7, 8]);
+pmRes = [1, 4, 9, 16, 25, 36, 49, 64];
+
+# Locally-encapsulated `~>>` -> `=>>` (`sumList` uses private `local` cell!) runs lock-free in parallel!
+`chunks = [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12], [13, 14], [15, 16]];
+`chunkSums = parMap(sumList, chunks);
+chunkSums = [6, 15, 24, 33, 27, 31];
+
+# `parRangeMap` + `parFold` associative binary tree reduction
+`squares100 = parRangeMap({ Int`k =>> Int : k × k }, 100);
+squares100.length = 100;
+squares100.at(9) = 81;
+`parAdd = { Int`a * Int`b =>> Int : a + b };
+`sumSq100 = parFold(parAdd, 0, squares100);
+sumSq100 = 328350;
+
+# `parBoth` runs two independent computations concurrently (including private `local` + `~` rollback)
+(`pbL, `pbR) = parBoth(
+  { Unit _ =>> Int : sumTo(2000, 0) },
+  { Unit _ ~>> Int :
+    `loc = local Int 10;
+    `v = ({ : loc := 999; @⊥ } ~ { : loc.get })(unit);
+    v + sumList([1, 2, 3, 4, 5])
+  }
+);
+pbL = 2001000;
+pbR = 25;
+
 print("[native-runtime] ALL CHECKS PASSED");
 unit

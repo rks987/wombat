@@ -451,6 +451,12 @@ WRes w_list_filter(WVal fn, WVal xs);
 WRes w_list_sum(WVal xs);
 WRes w_list_all_true(WVal xs);
 
+/* --- Stage B5: Structured, Contention-Free Binary Fork-Join Parallelism --- */
+WRes w_par_map(WVal fn, WVal xs);
+WRes w_par_fold(WVal op, WVal init, WVal xs);
+WRes w_par_both(WVal f, WVal g);
+WRes w_par_range_map(WVal fn, WVal n_val);
+
 WVal w_map_empty(void);
 WRes w_map_from_list(WVal xs);
 WRes w_map_put(WVal m, WVal k, WVal v);

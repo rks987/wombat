@@ -1149,19 +1149,59 @@
       { : $ = AstNode.tuple `ms; for `m in ms do wfn(m, env, "") od; unit } ~
       { : $ = AstNode.successTarget `e; wfn(e, env, ""); unit } ~
       { : $ = AstNode.call `cp;
-        # Check DisjointUnion tag validity (`Union.tag`)
+        # Check DisjointUnion tag validity (`Union.tag`) and Stage B5 parallel purity
         `fnU = unwrapLevel(cp.left);
         `argU = unwrapLevel(cp.right);
         fnU | (
           { : $ = AstNode.ident `un;
-            unionTags.get.has(un) = Bool.true;
-            argU | (
-              { : $ = AstNode.literal `tag;
-                startsWith(tag, ".") = Bool.true;
-                unionTags.get.get(un).has(tag) = Bool.false;
-                errors := listAppend(errors.get, "unknown DisjointUnion variant '" + un + tag + "'")
-              } ~ { : unit }
-            )
+            ({ : unionTags.get.has(un) = Bool.true;
+               argU | (
+                 { : $ = AstNode.literal `tag;
+                   startsWith(tag, ".") = Bool.true;
+                   unionTags.get.get(un).has(tag) = Bool.false;
+                   errors := listAppend(errors.get, "unknown DisjointUnion variant '" + un + tag + "'")
+                 } ~ { : unit }
+               )
+             } ~
+             { : ({ : un = "parMap"; Bool.true } ~
+                  { : un = "parFold"; Bool.true } ~
+                  { : un = "parBoth"; Bool.true } ~
+                  { : un = "parRangeMap"; Bool.true } ~
+                  { : Bool.false })(unit) = Bool.true;
+               `pArgs = unpackComma(argU);
+               `fnArgs = ({ : un = "parBoth"; pArgs.length = 2; [pArgs.at(0), pArgs.at(1)] } ~
+                          { : pArgs.length >= 1; [pArgs.at(0)] } ~
+                          { : [] })(unit);
+               for `fa in fnArgs do
+                 `faU = unwrapLevel(fa);
+                 faU | (
+                   { : $ = AstNode.closure `fcd;
+                     ({ : fcd.hasArrow = Bool.true; isActionArrowStr(fcd.arrow) = Bool.true;
+                          isLocallyEncapsulatedClosure(fcd, env) = Bool.false;
+                        errors := listAppend(errors.get,
+                          "parallelism error: '" + un + "' requires a pure (`=>>`) or locally-encapsulated procedure, got impure action closure")
+                      } ~ { : unit })(unit);
+                     unit
+                   } ~
+                   { : $ = AstNode.ident `fnm;
+                     ({ : IO_ACTION_NAMES.has(fnm) = Bool.true;
+                        errors := listAppend(errors.get,
+                          "parallelism error: '" + un + "' cannot run impure I/O action '" + fnm + "' in parallel")
+                      } ~
+                      { : env.has(fnm) = Bool.true;
+                        `fsig = env.get(fnm);
+                        ({ : fsig.kind = "arrow"; isActionArrowStr(fsig.arrow) = Bool.true; fsig.encapsulated = Bool.false;
+                           errors := listAppend(errors.get,
+                             "parallelism error: '" + un + "' requires a pure (`=>>`) or locally-encapsulated procedure, got impure action '" + fnm + "'")
+                         } ~ { : unit })(unit)
+                      } ~ { : unit })(unit);
+                     unit
+                   } ~
+                   { : unit }
+                 )
+               od;
+               unit
+             } ~ { : unit })(unit)
           } ~ { : unit }
         );
         wfn(cp.left, env, "");

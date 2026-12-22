@@ -413,6 +413,45 @@ else
   fail "self-check compiler_w/wombat_c.w totality" "$out"
 fi
 
+echo "=== 11. Structured, Contention-Free Fork-Join Parallelism ==="
+cat > "$TMPD/par_impure_io.w" <<EOF
+%/include $WLIB/wombat.wh
+%/include $WLIB/std/list.wh
+%/include $WLIB/std/io.wh
+parMap(print, ["a", "b"])
+EOF
+if out="$("$BIN" check "$WLIB" "$TMPD/par_impure_io.w" 2>&1)"; then
+  fail "rejects impure I/O action in parMap" "unexpectedly succeeded"
+else
+  assert_contains "rejects impure I/O action in parMap" "$out" "parallelism error"
+fi
+
+cat > "$TMPD/par_impure_ref.w" <<EOF
+%/include $WLIB/wombat.wh
+%/include $WLIB/std/list.wh
+\`shared = new Nat 0;
+\`badAct = { Nat\`x ~>> Nat : shared +:= x; shared.get };
+parMap(badAct, [1, 2, 3])
+EOF
+if out="$("$BIN" check "$WLIB" "$TMPD/par_impure_ref.w" 2>&1)"; then
+  fail "rejects un-encapsulated shared-ref action in parMap" "unexpectedly succeeded"
+else
+  assert_contains "rejects un-encapsulated shared-ref action in parMap" "$out" "parallelism error"
+fi
+
+# Verify deterministic parity between WOMBAT_THREADS=1 and WOMBAT_THREADS=4
+if out="$("$BIN" build-c "$WLIB" "$RT" tests/native/test_runtime.w "$TMPD/test_par_bin" 2>&1)"; then
+  out1="$(WOMBAT_THREADS=1 "$TMPD/test_par_bin" 2>&1)"
+  out4="$(WOMBAT_THREADS=4 "$TMPD/test_par_bin" 2>&1)"
+  if [ "$out1" = "$out4" ] && printf "%s" "$out4" | grep -qF "ALL CHECKS PASSED"; then
+    ok "parMap/parFold/parBoth/parRangeMap deterministic across 1 and 4 threads"
+  else
+    fail "parallel determinism (1 vs 4 threads)" "t1=$out1 t4=$out4"
+  fi
+else
+  fail "compile test_runtime.w for parallel determinism" "$out"
+fi
+
 echo ""
 echo "========================================"
 echo "Wombat4 Native Test Summary: $PASS passed, $FAIL failed (ZERO Python)"

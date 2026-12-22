@@ -7,6 +7,7 @@
 #include <ctype.h>
 #include <limits.h>
 #include <math.h>
+#include <pthread.h>
 #include <regex.h>
 #include <stdlib.h>
 #include <string.h>
@@ -169,15 +170,16 @@ static inline void w_slab_recycle(void *p) {
     uint8_t flags = (uint8_t)((hdr->meta >> W_HDR_FLAGS_SHIFT) & 0xFFU);
     if ((flags & (W_HDR_PINNED | W_HDR_FREED)) != 0U) return;
     uint8_t cls = (uint8_t)((hdr->meta >> W_HDR_CLASS_SHIFT) & 0xFFU);
+    uint16_t owner_tid = (uint16_t)((hdr->meta >> W_HDR_TID_SHIFT) & 0xFFFFU);
     hdr->meta = (hdr->meta & ~W_RC_MASK) | ((uint64_t)W_HDR_FREED << W_HDR_FLAGS_SHIFT);
     WThreadHeap *h = w_tl_heap();
     if (cls == W_SLAB_CLASS_LARGE) {
         h->stats.large_frees++;
-        if (h->stats.live_objs > 0) h->stats.live_objs--;
+        if (owner_tid == h->tid && h->stats.live_objs > 0) h->stats.live_objs--;
         free(hdr);
         return;
     }
-    if (cls < W_SLAB_CLASSES) {
+    if (cls < W_SLAB_CLASSES && owner_tid == h->tid) {
         *(void **)p = h->freelist[cls];
         h->freelist[cls] = p;
         h->stats.slab_frees++;
@@ -195,14 +197,35 @@ static inline void w_slab_ptr_inc(void *p) {
     uint64_t m = hdr->meta;
     uint8_t flags = (uint8_t)((m >> W_HDR_FLAGS_SHIFT) & 0xFFU);
     if ((flags & (W_HDR_PINNED | W_HDR_FREED)) != 0U) return;
-    uint32_t rc = (uint32_t)(m & W_RC_MASK);
-    if (rc >= W_RC_IMMORTAL - 1U) {
-        hdr->meta = (m & ~W_RC_MASK) | (uint64_t)W_RC_IMMORTAL | ((uint64_t)W_HDR_PINNED << W_HDR_FLAGS_SHIFT);
+    uint16_t owner_tid = (uint16_t)((m >> W_HDR_TID_SHIFT) & 0xFFFFU);
+    if (owner_tid == w_tl_heap()->tid) {
+        uint32_t rc = (uint32_t)(m & W_RC_MASK);
+        if (rc >= W_RC_IMMORTAL - 1U) {
+            hdr->meta = (m & ~W_RC_MASK) | (uint64_t)W_RC_IMMORTAL | ((uint64_t)W_HDR_PINNED << W_HDR_FLAGS_SHIFT);
+            return;
+        }
+        rc++;
+        uint64_t hot_bit = (rc >= 2U) ? ((uint64_t)W_HDR_HOT << W_HDR_FLAGS_SHIFT) : 0ULL;
+        hdr->meta = (m & ~W_RC_MASK) | (uint64_t)rc | hot_bit;
         return;
     }
-    rc++;
-    uint64_t hot_bit = (rc >= 2U) ? ((uint64_t)W_HDR_HOT << W_HDR_FLAGS_SHIFT) : 0ULL;
-    hdr->meta = (m & ~W_RC_MASK) | (uint64_t)rc | hot_bit;
+#if defined(__GNUC__) || defined(__clang__)
+    for (;;) {
+        uint64_t cur = __sync_fetch_and_or(&hdr->meta, 0ULL);
+        uint8_t fl = (uint8_t)((cur >> W_HDR_FLAGS_SHIFT) & 0xFFU);
+        if ((fl & (W_HDR_PINNED | W_HDR_FREED)) != 0U) return;
+        uint32_t rc = (uint32_t)(cur & W_RC_MASK);
+        uint64_t next;
+        if (rc >= W_RC_IMMORTAL - 1U) {
+            next = (cur & ~W_RC_MASK) | (uint64_t)W_RC_IMMORTAL | ((uint64_t)W_HDR_PINNED << W_HDR_FLAGS_SHIFT);
+        } else {
+            rc++;
+            uint64_t hot_bit = (rc >= 2U) ? ((uint64_t)W_HDR_HOT << W_HDR_FLAGS_SHIFT) : 0ULL;
+            next = (cur & ~W_RC_MASK) | (uint64_t)rc | hot_bit;
+        }
+        if (__sync_bool_compare_and_swap(&hdr->meta, cur, next)) return;
+    }
+#endif
 }
 
 static inline bool w_slab_ptr_dec_hit_zero(void *p) {
@@ -211,13 +234,33 @@ static inline bool w_slab_ptr_dec_hit_zero(void *p) {
     uint64_t m = hdr->meta;
     uint8_t flags = (uint8_t)((m >> W_HDR_FLAGS_SHIFT) & 0xFFU);
     if ((flags & (W_HDR_PINNED | W_HDR_FREED)) != 0U) return false;
-    uint32_t rc = (uint32_t)(m & W_RC_MASK);
-    if (rc <= 1U) {
-        hdr->meta = m & ~W_RC_MASK;
-        return true;
+    uint16_t owner_tid = (uint16_t)((m >> W_HDR_TID_SHIFT) & 0xFFFFU);
+    if (owner_tid == w_tl_heap()->tid) {
+        uint32_t rc = (uint32_t)(m & W_RC_MASK);
+        if (rc <= 1U) {
+            hdr->meta = m & ~W_RC_MASK;
+            return true;
+        }
+        hdr->meta = (m & ~W_RC_MASK) | (uint64_t)(rc - 1U);
+        return false;
     }
-    hdr->meta = (m & ~W_RC_MASK) | (uint64_t)(rc - 1U);
+#if defined(__GNUC__) || defined(__clang__)
+    for (;;) {
+        uint64_t cur = __sync_fetch_and_or(&hdr->meta, 0ULL);
+        uint8_t fl = (uint8_t)((cur >> W_HDR_FLAGS_SHIFT) & 0xFFU);
+        if ((fl & (W_HDR_PINNED | W_HDR_FREED)) != 0U) return false;
+        uint32_t rc = (uint32_t)(cur & W_RC_MASK);
+        if (rc <= 1U) {
+            uint64_t next = cur & ~W_RC_MASK;
+            if (__sync_bool_compare_and_swap(&hdr->meta, cur, next)) return true;
+        } else {
+            uint64_t next = (cur & ~W_RC_MASK) | (uint64_t)(rc - 1U);
+            if (__sync_bool_compare_and_swap(&hdr->meta, cur, next)) return false;
+        }
+    }
+#else
     return false;
+#endif
 }
 
 static void w_hamt_dec(WHamtNode *node);
@@ -335,12 +378,12 @@ static inline void *w_val_heap_ptr(WVal v) {
 
 bool w_val_is_unique(WVal v) {
     void *p = w_val_heap_ptr(v);
-    return p != NULL && w_obj_is_unique(p);
+    return p != NULL && w_obj_is_unique(p) && w_obj_owner_tid(p) == w_tl_heap()->tid;
 }
 
 void *w_slab_try_reuse(WVal v, WObjKind want_kind) {
     void *p = w_val_heap_ptr(v);
-    if (!p || !w_obj_is_unique(p)) return NULL;
+    if (!p || !w_obj_is_unique(p) || w_obj_owner_tid(p) != w_tl_heap()->tid) return NULL;
     if (w_obj_kind(p) != want_kind) return NULL;
     return p;
 }
@@ -363,9 +406,9 @@ typedef struct {
     size_t slot_cap;
 } WOwner;
 
-static WOwner *g_owners = NULL;
-static size_t g_owner_len = 0;
-static size_t g_owner_cap = 0;
+static W_TLS WOwner *g_owners = NULL;
+static W_TLS size_t g_owner_len = 0;
+static W_TLS size_t g_owner_cap = 0;
 
 typedef struct {
     WVal val;
@@ -375,9 +418,9 @@ typedef struct {
     uint32_t owner_id;
 } WSlot;
 
-static WSlot *g_slots = NULL;
-static size_t g_slot_len = 0;
-static size_t g_slot_cap = 0;
+static W_TLS WSlot *g_slots = NULL;
+static W_TLS size_t g_slot_len = 0;
+static W_TLS size_t g_slot_cap = 0;
 
 typedef struct {
     uint32_t slot_id;
@@ -386,12 +429,25 @@ typedef struct {
     uint32_t prev_gen;
 } WUndoEntry;
 
-static WUndoEntry *g_undo = NULL;
-static size_t g_undo_len = 0;
-static size_t g_undo_cap = 0;
-static int g_tx_depth = 0;
-static uint32_t *g_tx_owner_marks = NULL;
-static size_t g_tx_owner_cap = 0;
+static W_TLS WUndoEntry *g_undo = NULL;
+static W_TLS size_t g_undo_len = 0;
+static W_TLS size_t g_undo_cap = 0;
+static W_TLS int g_tx_depth = 0;
+static W_TLS uint32_t *g_tx_owner_marks = NULL;
+static W_TLS size_t g_tx_owner_cap = 0;
+
+static inline void w_ensure_tl_frame(void) {
+    if (g_owner_len == 0) {
+        g_owner_cap = 64;
+        g_owners = (WOwner *)calloc(g_owner_cap, sizeof(WOwner));
+        g_owner_len = 1; /* owner 0 = global/heap/static */
+    }
+    if (g_slot_len == 0) {
+        g_slot_cap = 128;
+        g_slots = (WSlot *)calloc(g_slot_cap, sizeof(WSlot));
+        g_slot_len = 1; /* slot 0 reserved */
+    }
+}
 
 static uint64_t w_fnv1a(const char *data, size_t len) {
     uint64_t h = 14695981039346656037ULL;
@@ -429,8 +485,13 @@ static void w_init_str_tables(void) {
 
 static inline uint64_t w_str_hash(WStr *s) {
     if (!s->has_hash) {
-        s->hash = w_fnv1a(s->data, s->len);
+        uint64_t h = w_fnv1a(s->data, s->len);
+        s->hash = h;
+#if defined(__GNUC__) || defined(__clang__)
+        __sync_synchronize();
+#endif
         s->has_hash = true;
+        return h;
     }
     return s->hash;
 }
@@ -447,16 +508,7 @@ void w_rt_init(int argc, char **argv) {
     g_argc = argc;
     g_argv = argv;
     w_init_str_tables();
-    if (g_owner_len == 0) {
-        g_owner_cap = 64;
-        g_owners = (WOwner *)calloc(g_owner_cap, sizeof(WOwner));
-        g_owner_len = 1; /* owner 0 = global/heap/static */
-    }
-    if (g_slot_len == 0) {
-        g_slot_cap = 128;
-        g_slots = (WSlot *)calloc(g_slot_cap, sizeof(WSlot));
-        g_slot_len = 1; /* slot 0 reserved */
-    }
+    w_ensure_tl_frame();
 }
 
 void w_rt_set_cli_args(int argc, char **argv) {
@@ -508,6 +560,7 @@ void w_tx_rollback(size_t mark) {
 }
 
 uint32_t w_new_owner(uint32_t parent_owner, bool is_region) {
+    w_ensure_tl_frame();
     if (g_owner_len >= g_owner_cap) {
         g_owner_cap = g_owner_cap ? g_owner_cap * 2 : 64;
         g_owners = (WOwner *)w_xrealloc(g_owners, g_owner_cap * sizeof(WOwner));
@@ -644,6 +697,7 @@ void w_close_owner(uint32_t owner_id) {
 }
 
 WRes w_alloc(uint8_t lifetime, uint32_t owner_id, bool has_init, WVal init_val, bool is_ptr) {
+    w_ensure_tl_frame();
     if (has_init) {
         if (!is_ptr && init_val.tag == W_REF && !init_val.as.ref.is_ptr) {
             WRes dv = w_read_ref(init_val);
@@ -3701,4 +3755,262 @@ void w_fprint_val(FILE *fp, WVal v) {
             fprintf(fp, "<type:%s>", v.as.type_name);
             break;
     }
+}
+
+/* -------------------------------------------------------------------------
+ * Stage B5: Structured, Contention-Free Binary Fork-Join Parallelism
+ *
+ * Inspired by Bend 2's structured binary fork-join machine (no work-stealing
+ * lock contention): splits balanced work across up to 2^depth POSIX threads,
+ * where each thread owns a private `WThreadHeap` slab allocator and private
+ * `W_TLS` frame/slot/transaction state (safe for pure `=>>` AND locally-
+ * encapsulated `~>>` -> `=>>` closures).
+ * ------------------------------------------------------------------------- */
+
+static int w_par_max_depth(void) {
+    long ncpu = 0;
+    const char *env_t = getenv("WOMBAT_THREADS");
+    if (env_t && env_t[0]) {
+        ncpu = strtol(env_t, NULL, 10);
+    } else {
+        ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+    }
+    if (ncpu < 1) ncpu = 1;
+    if (ncpu > 16) ncpu = 16;
+    int depth = 0;
+    long p = 1;
+    while (p * 2 <= ncpu) {
+        p *= 2;
+        depth++;
+    }
+    return depth;
+}
+
+typedef struct {
+    WVal fn;
+    const WList *list; /* NULL => range mode (pass index as W_INT) */
+    WVal *outs;
+    const char **errs;
+    size_t lo;
+    size_t hi;
+    int depth;
+} WParMapTask;
+
+static void *w_par_map_worker(void *arg) {
+    WParMapTask *t = (WParMapTask *)arg;
+    size_t lo = t->lo, hi = t->hi;
+    if (t->depth <= 0 || (hi - lo) <= 1) {
+        for (size_t i = lo; i < hi; i++) {
+            WVal elem = t->list ? w_list_get_unchecked(t->list, i) : w_int((int64_t)i);
+            WRes r = w_call(t->fn, elem);
+            if (!r.ok) {
+                t->errs[i] = r.err ? r.err : "parMap failure";
+                t->outs[i] = w_unit();
+            } else {
+                t->outs[i] = r.val;
+            }
+        }
+        return NULL;
+    }
+    size_t mid = lo + (hi - lo) / 2;
+    WParMapTask left_t = *t;
+    left_t.lo = lo;
+    left_t.hi = mid;
+    left_t.depth = t->depth - 1;
+
+    WParMapTask right_t = *t;
+    right_t.lo = mid;
+    right_t.hi = hi;
+    right_t.depth = t->depth - 1;
+
+    pthread_t th;
+    if (pthread_create(&th, NULL, w_par_map_worker, &left_t) == 0) {
+        w_par_map_worker(&right_t);
+        (void)pthread_join(th, NULL);
+    } else {
+        w_par_map_worker(&left_t);
+        w_par_map_worker(&right_t);
+    }
+    return NULL;
+}
+
+WRes w_par_map(WVal fn, WVal xs) {
+    WRes df = w_deref(fn), dx = w_deref(xs);
+    if (!df.ok) return df;
+    if (!dx.ok) return dx;
+    if (df.val.tag != W_CLOSURE) return w_fail("parMap expects a pure procedure");
+    if (dx.val.tag != W_LIST) return w_fail("parMap expects a List");
+    size_t n = dx.val.as.list->len;
+    if (n == 0) return w_ok(w_list_empty());
+    WVal *outs = (WVal *)w_xmalloc(n * sizeof(WVal));
+    const char **errs = (const char **)calloc(n, sizeof(const char *));
+    if (!errs) { fprintf(stderr, "wombat_rt: out of memory\n"); abort(); }
+
+    WParMapTask root;
+    root.fn = df.val;
+    root.list = dx.val.as.list;
+    root.outs = outs;
+    root.errs = errs;
+    root.lo = 0;
+    root.hi = n;
+    root.depth = w_par_max_depth();
+    w_par_map_worker(&root);
+
+    const char *first_err = NULL;
+    for (size_t i = 0; i < n; i++) {
+        if (errs[i]) { first_err = errs[i]; break; }
+    }
+    if (first_err) {
+        free(outs);
+        free(errs);
+        return w_fail(first_err);
+    }
+    WVal res = w_list_new(n, outs);
+    free(outs);
+    free(errs);
+    return w_ok(res);
+}
+
+WRes w_par_range_map(WVal fn, WVal n_val) {
+    WRes df = w_deref(fn), dn = w_deref(n_val);
+    if (!df.ok) return df;
+    if (!dn.ok) return dn;
+    if (df.val.tag != W_CLOSURE) return w_fail("parRangeMap expects a pure procedure");
+    if (dn.val.tag != W_INT) return w_fail("parRangeMap expects Nat");
+    int64_t ni = dn.val.as.i;
+    if (ni <= 0) return w_ok(w_list_empty());
+    size_t n = (size_t)ni;
+    WVal *outs = (WVal *)w_xmalloc(n * sizeof(WVal));
+    const char **errs = (const char **)calloc(n, sizeof(const char *));
+    if (!errs) { fprintf(stderr, "wombat_rt: out of memory\n"); abort(); }
+
+    WParMapTask root;
+    root.fn = df.val;
+    root.list = NULL;
+    root.outs = outs;
+    root.errs = errs;
+    root.lo = 0;
+    root.hi = n;
+    root.depth = w_par_max_depth();
+    w_par_map_worker(&root);
+
+    const char *first_err = NULL;
+    for (size_t i = 0; i < n; i++) {
+        if (errs[i]) { first_err = errs[i]; break; }
+    }
+    if (first_err) {
+        free(outs);
+        free(errs);
+        return w_fail(first_err);
+    }
+    WVal res = w_list_new(n, outs);
+    free(outs);
+    free(errs);
+    return w_ok(res);
+}
+
+typedef struct {
+    WVal op;
+    const WList *list;
+    size_t lo;
+    size_t hi;
+    int depth;
+    WRes res;
+} WParFoldTask;
+
+static void *w_par_fold_worker(void *arg) {
+    WParFoldTask *t = (WParFoldTask *)arg;
+    size_t lo = t->lo, hi = t->hi;
+    if (t->depth <= 0 || (hi - lo) <= 2) {
+        WVal acc = w_list_get_unchecked(t->list, lo);
+        for (size_t i = lo + 1; i < hi; i++) {
+            WRes r = w_call(t->op, w_pair(acc, w_list_get_unchecked(t->list, i)));
+            if (!r.ok) { t->res = r; return NULL; }
+            acc = r.val;
+        }
+        t->res = w_ok(acc);
+        return NULL;
+    }
+    size_t mid = lo + (hi - lo) / 2;
+    WParFoldTask left_t = *t;
+    left_t.lo = lo;
+    left_t.hi = mid;
+    left_t.depth = t->depth - 1;
+
+    WParFoldTask right_t = *t;
+    right_t.lo = mid;
+    right_t.hi = hi;
+    right_t.depth = t->depth - 1;
+
+    pthread_t th;
+    if (pthread_create(&th, NULL, w_par_fold_worker, &left_t) == 0) {
+        w_par_fold_worker(&right_t);
+        (void)pthread_join(th, NULL);
+    } else {
+        w_par_fold_worker(&left_t);
+        w_par_fold_worker(&right_t);
+    }
+    if (!left_t.res.ok) { t->res = left_t.res; return NULL; }
+    if (!right_t.res.ok) { t->res = right_t.res; return NULL; }
+    t->res = w_call(t->op, w_pair(left_t.res.val, right_t.res.val));
+    return NULL;
+}
+
+WRes w_par_fold(WVal op, WVal init, WVal xs) {
+    WRes dop = w_deref(op), di = w_deref(init), dx = w_deref(xs);
+    if (!dop.ok) return dop;
+    if (!di.ok) return di;
+    if (!dx.ok) return dx;
+    if (dop.val.tag != W_CLOSURE) return w_fail("parFold expects an associative pure binary procedure");
+    if (dx.val.tag != W_LIST) return w_fail("parFold expects a List");
+    size_t n = dx.val.as.list->len;
+    if (n == 0) return w_ok(di.val);
+    WParFoldTask root;
+    root.op = dop.val;
+    root.list = dx.val.as.list;
+    root.lo = 0;
+    root.hi = n;
+    root.depth = w_par_max_depth();
+    root.res = w_ok(w_unit());
+    w_par_fold_worker(&root);
+    if (!root.res.ok) return root.res;
+    return w_call(dop.val, w_pair(di.val, root.res.val));
+}
+
+typedef struct {
+    WVal fn;
+    WRes res;
+} WParBothTask;
+
+static void *w_par_both_worker(void *arg) {
+    WParBothTask *t = (WParBothTask *)arg;
+    t->res = w_call(t->fn, w_unit());
+    return NULL;
+}
+
+WRes w_par_both(WVal f, WVal g) {
+    WRes df = w_deref(f), dg = w_deref(g);
+    if (!df.ok) return df;
+    if (!dg.ok) return dg;
+    if (df.val.tag != W_CLOSURE || dg.val.tag != W_CLOSURE) return w_fail("parBoth expects two pure thunks");
+    WParBothTask lt;
+    lt.fn = df.val;
+    lt.res = w_ok(w_unit());
+    WRes rg;
+    if (w_par_max_depth() > 0) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, w_par_both_worker, &lt) == 0) {
+            rg = w_call(dg.val, w_unit());
+            (void)pthread_join(th, NULL);
+        } else {
+            lt.res = w_call(df.val, w_unit());
+            rg = w_call(dg.val, w_unit());
+        }
+    } else {
+        lt.res = w_call(df.val, w_unit());
+        rg = w_call(dg.val, w_unit());
+    }
+    if (!lt.res.ok) return lt.res;
+    if (!rg.ok) return rg;
+    return w_ok(w_pair(lt.res.val, rg.val));
 }
