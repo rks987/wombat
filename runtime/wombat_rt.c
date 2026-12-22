@@ -34,29 +34,309 @@ static void *w_xrealloc(void *ptr, size_t n) {
     return p;
 }
 
-/* Fast bump-arena allocator for persistent/immutable runtime objects (WList, WStr,
- * WTuple, WStruct, WVariant, WClosure, WHamtNode): 2-instruction allocation,
- * zero per-object malloc header overhead, sequential cache-local layout. */
-#define W_ARENA_CHUNK_SIZE (4U * 1024U * 1024U)
-static unsigned char *g_arena_cur = NULL;
-static unsigned char *g_arena_end = NULL;
+/* -------------------------------------------------------------------------
+ * Stage B3: Thread-Local Size-Class Slab + Freelist Arena & 24-bit RC
+ *
+ * Every pure runtime object (`WStr`, `WTuple`, `WList`, `WListBuf`, `WMap`,
+ * `WFinSet`, `WHamtNode`, `WStruct`, `WVariant`, `WClosure`, `WStream`) sits
+ * immediately after an 8-byte `WObjHdr` packing a 24-bit share count, flags,
+ * size-class index, object kind, and owning thread ID.
+ *   - O(1) thread-local freelist pop/push (zero lock contention in Stage B5)
+ *   - 64 KB contiguous slab pages per size class (no per-object malloc header)
+ *   - Unique (`rc == 1`) objects ready for Perceus-style in-place reuse (Stage B4)
+ * ------------------------------------------------------------------------- */
 
-static inline void *w_arena_alloc(size_t n) {
-    size_t sz = (n + 7U) & ~(size_t)7U;
-    if (sz == 0) sz = 8;
-    if (sz > (W_ARENA_CHUNK_SIZE / 4U)) return w_xmalloc(sz);
-    if (!g_arena_cur || (size_t)(g_arena_end - g_arena_cur) < sz) {
-        g_arena_cur = (unsigned char *)w_xmalloc(W_ARENA_CHUNK_SIZE);
-        g_arena_end = g_arena_cur + W_ARENA_CHUNK_SIZE;
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+#define W_TLS _Thread_local
+#elif defined(__GNUC__) || defined(__clang__)
+#define W_TLS __thread
+#else
+#define W_TLS
+#endif
+
+#define W_SLAB_CLASSES   9U
+#define W_SLAB_PAGE_SIZE (64U * 1024U)
+
+static const size_t W_SLAB_SIZES[W_SLAB_CLASSES] = {
+    24U, 32U, 48U, 64U, 96U, 128U, 192U, 256U, 512U
+};
+
+typedef struct {
+    uint16_t tid;
+    bool initialized;
+    void *freelist[W_SLAB_CLASSES];
+    unsigned char *bump_cur[W_SLAB_CLASSES];
+    unsigned char *bump_end[W_SLAB_CLASSES];
+    WHeapStats stats;
+} WThreadHeap;
+
+static volatile uint32_t g_next_heap_tid = 0;
+static W_TLS WThreadHeap g_tl_heap;
+
+static inline WThreadHeap *w_tl_heap(void) {
+    if (!g_tl_heap.initialized) {
+        memset(&g_tl_heap, 0, sizeof(g_tl_heap));
+#if defined(__GNUC__) || defined(__clang__)
+        uint32_t id = __sync_add_and_fetch(&g_next_heap_tid, 1U);
+#else
+        uint32_t id = ++g_next_heap_tid;
+#endif
+        g_tl_heap.tid = (uint16_t)(id & 0xFFFFU);
+        if (g_tl_heap.tid == 0) g_tl_heap.tid = 1;
+        g_tl_heap.initialized = true;
     }
-    void *p = g_arena_cur;
-    g_arena_cur += sz;
+    return &g_tl_heap;
+}
+
+uint16_t w_heap_thread_id(void) {
+    return w_tl_heap()->tid;
+}
+
+WHeapStats w_heap_get_stats(void) {
+    return w_tl_heap()->stats;
+}
+
+void w_heap_reset_stats(void) {
+    WThreadHeap *h = w_tl_heap();
+    memset(&h->stats, 0, sizeof(h->stats));
+}
+
+static inline uint8_t w_slab_class_for(size_t total_bytes) {
+    if (total_bytes <= 24U) return 0U;
+    if (total_bytes <= 32U) return 1U;
+    if (total_bytes <= 48U) return 2U;
+    if (total_bytes <= 64U) return 3U;
+    if (total_bytes <= 96U) return 4U;
+    if (total_bytes <= 128U) return 5U;
+    if (total_bytes <= 192U) return 6U;
+    if (total_bytes <= 256U) return 7U;
+    if (total_bytes <= 512U) return 8U;
+    return W_SLAB_CLASS_LARGE;
+}
+
+void *w_slab_alloc_obj(size_t payload_size, WObjKind kind, bool hot) {
+    WThreadHeap *h = w_tl_heap();
+    size_t need = sizeof(WObjHdr) + (payload_size ? payload_size : 1U);
+    uint8_t cls = w_slab_class_for(need);
+    uint8_t flags = (uint8_t)(W_HDR_SLAB | (hot ? W_HDR_HOT : 0U));
+    WObjHdr *hdr = NULL;
+    if (cls == W_SLAB_CLASS_LARGE) {
+        size_t alloc_sz = (need + 7U) & ~(size_t)7U;
+        hdr = (WObjHdr *)w_xmalloc(alloc_sz);
+        h->stats.large_allocs++;
+        h->stats.live_objs++;
+    } else if (h->freelist[cls] != NULL) {
+        void *payload = h->freelist[cls];
+        h->freelist[cls] = *(void **)payload;
+        hdr = w_obj_hdr(payload);
+        h->stats.slab_reuses++;
+        h->stats.live_objs++;
+    } else {
+        size_t stride = W_SLAB_SIZES[cls];
+        if (!h->bump_cur[cls] || (size_t)(h->bump_end[cls] - h->bump_cur[cls]) < stride) {
+            unsigned char *page = (unsigned char *)w_xmalloc(W_SLAB_PAGE_SIZE);
+            h->bump_cur[cls] = page;
+            h->bump_end[cls] = page + W_SLAB_PAGE_SIZE;
+            h->stats.slab_pages++;
+        }
+        hdr = (WObjHdr *)h->bump_cur[cls];
+        h->bump_cur[cls] += stride;
+        h->stats.slab_allocs++;
+        h->stats.live_objs++;
+    }
+    hdr->meta = w_hdr_pack(1U, flags, cls, (uint8_t)kind, h->tid);
+    return (void *)(hdr + 1);
+}
+
+void *w_slab_alloc_raw(size_t n) {
+    return w_slab_alloc_obj(n, W_OBJ_RAW, false);
+}
+
+void *w_slab_calloc_raw(size_t n) {
+    void *p = w_slab_alloc_obj(n, W_OBJ_RAW, false);
+    if (n > 0) memset(p, 0, n);
     return p;
 }
 
-static inline void *w_arena_calloc(size_t n) {
-    void *p = w_arena_alloc(n);
-    if (n > 0) memset(p, 0, n);
+static inline void w_slab_recycle(void *p) {
+    if (!p) return;
+    WObjHdr *hdr = w_obj_hdr(p);
+    uint8_t flags = (uint8_t)((hdr->meta >> W_HDR_FLAGS_SHIFT) & 0xFFU);
+    if ((flags & (W_HDR_PINNED | W_HDR_FREED)) != 0U) return;
+    uint8_t cls = (uint8_t)((hdr->meta >> W_HDR_CLASS_SHIFT) & 0xFFU);
+    hdr->meta = (hdr->meta & ~W_RC_MASK) | ((uint64_t)W_HDR_FREED << W_HDR_FLAGS_SHIFT);
+    WThreadHeap *h = w_tl_heap();
+    if (cls == W_SLAB_CLASS_LARGE) {
+        h->stats.large_frees++;
+        if (h->stats.live_objs > 0) h->stats.live_objs--;
+        free(hdr);
+        return;
+    }
+    if (cls < W_SLAB_CLASSES) {
+        *(void **)p = h->freelist[cls];
+        h->freelist[cls] = p;
+        h->stats.slab_frees++;
+        if (h->stats.live_objs > 0) h->stats.live_objs--;
+    }
+}
+
+void w_slab_free_raw(void *p) {
+    w_slab_recycle(p);
+}
+
+static inline void w_slab_ptr_inc(void *p) {
+    if (!p) return;
+    WObjHdr *hdr = w_obj_hdr(p);
+    uint64_t m = hdr->meta;
+    uint8_t flags = (uint8_t)((m >> W_HDR_FLAGS_SHIFT) & 0xFFU);
+    if ((flags & (W_HDR_PINNED | W_HDR_FREED)) != 0U) return;
+    uint32_t rc = (uint32_t)(m & W_RC_MASK);
+    if (rc >= W_RC_IMMORTAL - 1U) {
+        hdr->meta = (m & ~W_RC_MASK) | (uint64_t)W_RC_IMMORTAL | ((uint64_t)W_HDR_PINNED << W_HDR_FLAGS_SHIFT);
+        return;
+    }
+    rc++;
+    uint64_t hot_bit = (rc >= 2U) ? ((uint64_t)W_HDR_HOT << W_HDR_FLAGS_SHIFT) : 0ULL;
+    hdr->meta = (m & ~W_RC_MASK) | (uint64_t)rc | hot_bit;
+}
+
+static inline bool w_slab_ptr_dec_hit_zero(void *p) {
+    if (!p) return false;
+    WObjHdr *hdr = w_obj_hdr(p);
+    uint64_t m = hdr->meta;
+    uint8_t flags = (uint8_t)((m >> W_HDR_FLAGS_SHIFT) & 0xFFU);
+    if ((flags & (W_HDR_PINNED | W_HDR_FREED)) != 0U) return false;
+    uint32_t rc = (uint32_t)(m & W_RC_MASK);
+    if (rc <= 1U) {
+        hdr->meta = m & ~W_RC_MASK;
+        return true;
+    }
+    hdr->meta = (m & ~W_RC_MASK) | (uint64_t)(rc - 1U);
+    return false;
+}
+
+static void w_hamt_dec(WHamtNode *node);
+
+static void w_listbuf_dec(WListBuf *b) {
+    if (!b || !w_slab_ptr_dec_hit_zero(b)) return;
+    for (size_t i = 0; i < b->used; i++) w_rc_dec(b->items[i]);
+    free(b->items);
+    w_slab_recycle(b);
+}
+
+void w_rc_inc(WVal v) {
+    switch (v.tag) {
+        case W_STR:     w_slab_ptr_inc(v.as.str); break;
+        case W_TUPLE:   w_slab_ptr_inc(v.as.tup); break;
+        case W_LIST:    w_slab_ptr_inc(v.as.list); break;
+        case W_MAP:     w_slab_ptr_inc(v.as.map); break;
+        case W_FINSET:  w_slab_ptr_inc(v.as.finset); break;
+        case W_STRUCT:  w_slab_ptr_inc(v.as.st); break;
+        case W_VARIANT: w_slab_ptr_inc(v.as.var); break;
+        case W_CLOSURE: w_slab_ptr_inc(v.as.cl); break;
+        case W_STREAM:  w_slab_ptr_inc(v.as.stream); break;
+        default: break;
+    }
+}
+
+void w_rc_dec(WVal v) {
+    switch (v.tag) {
+        case W_STR: {
+            WStr *s = v.as.str;
+            if (!s || !w_slab_ptr_dec_hit_zero(s)) return;
+            uint8_t fl = w_obj_flags(s);
+            if ((fl & W_HDR_BORROWED_DATA) == 0U && s->data) w_slab_free_raw(s->data);
+            w_slab_recycle(s);
+            return;
+        }
+        case W_TUPLE: {
+            WTuple *t = v.as.tup;
+            if (!t || !w_slab_ptr_dec_hit_zero(t)) return;
+            for (size_t i = 0; i < t->len; i++) w_rc_dec(t->items[i]);
+            if (t->items) w_slab_free_raw(t->items);
+            w_slab_recycle(t);
+            return;
+        }
+        case W_LIST: {
+            WList *l = v.as.list;
+            if (!l || !w_slab_ptr_dec_hit_zero(l)) return;
+            if (l->buf) w_listbuf_dec(l->buf);
+            w_slab_recycle(l);
+            return;
+        }
+        case W_MAP: {
+            WMap *m = v.as.map;
+            if (!m || !w_slab_ptr_dec_hit_zero(m)) return;
+            if (m->root) w_hamt_dec(m->root);
+            w_slab_recycle(m);
+            return;
+        }
+        case W_FINSET: {
+            WFinSet *fs = v.as.finset;
+            if (!fs || !w_slab_ptr_dec_hit_zero(fs)) return;
+            if (fs->root) w_hamt_dec(fs->root);
+            w_slab_recycle(fs);
+            return;
+        }
+        case W_STRUCT: {
+            WStruct *st = v.as.st;
+            if (!st || !w_slab_ptr_dec_hit_zero(st)) return;
+            for (size_t i = 0; i < st->len; i++) w_rc_dec(st->fields[i].val);
+            if (st->fields) w_slab_free_raw(st->fields);
+            w_slab_recycle(st);
+            return;
+        }
+        case W_VARIANT: {
+            WVariant *vr = v.as.var;
+            if (!vr || !w_slab_ptr_dec_hit_zero(vr)) return;
+            w_rc_dec(vr->payload);
+            w_slab_recycle(vr);
+            return;
+        }
+        case W_CLOSURE: {
+            WClosure *cl = v.as.cl;
+            if (!cl || !w_slab_ptr_dec_hit_zero(cl)) return;
+            for (size_t i = 0; i < cl->env_len; i++) w_rc_dec(cl->env[i]);
+            if (cl->env) w_slab_free_raw(cl->env);
+            w_slab_recycle(cl);
+            return;
+        }
+        case W_STREAM: {
+            WStream *st = v.as.stream;
+            if (!st || !w_slab_ptr_dec_hit_zero(st)) return;
+            if (st->state) w_slab_free_raw(st->state);
+            w_slab_recycle(st);
+            return;
+        }
+        default:
+            return;
+    }
+}
+
+static inline void *w_val_heap_ptr(WVal v) {
+    switch (v.tag) {
+        case W_STR:     return v.as.str;
+        case W_TUPLE:   return v.as.tup;
+        case W_LIST:    return v.as.list;
+        case W_MAP:     return v.as.map;
+        case W_FINSET:  return v.as.finset;
+        case W_STRUCT:  return v.as.st;
+        case W_VARIANT: return v.as.var;
+        case W_CLOSURE: return v.as.cl;
+        case W_STREAM:  return v.as.stream;
+        default:        return NULL;
+    }
+}
+
+bool w_val_is_unique(WVal v) {
+    void *p = w_val_heap_ptr(v);
+    return p != NULL && w_obj_is_unique(p);
+}
+
+void *w_slab_try_reuse(WVal v, WObjKind want_kind) {
+    void *p = w_val_heap_ptr(v);
+    if (!p || !w_obj_is_unique(p)) return NULL;
+    if (w_obj_kind(p) != want_kind) return NULL;
     return p;
 }
 
@@ -117,24 +397,27 @@ static uint64_t w_fnv1a(const char *data, size_t len) {
     return h;
 }
 
+typedef struct { WObjHdr hdr; WStr val; } WPinnedStr;
 static char g_byte_chars[256][2];
-static WStr g_byte_strs[256];
-static WStr g_empty_str;
+static WPinnedStr g_byte_strs[256];
+static WPinnedStr g_empty_str;
 static bool g_str_tables_init = false;
 
 static void w_init_str_tables(void) {
     if (g_str_tables_init) return;
-    g_empty_str.len = 0;
-    g_empty_str.data = (char *)"";
-    g_empty_str.hash = w_fnv1a("", 0);
-    g_empty_str.has_hash = true;
+    g_empty_str.hdr.meta = w_hdr_pack(W_RC_IMMORTAL, W_HDR_PINNED | W_HDR_BORROWED_DATA, W_SLAB_CLASS_LARGE, W_OBJ_STR, 0);
+    g_empty_str.val.len = 0;
+    g_empty_str.val.data = (char *)"";
+    g_empty_str.val.hash = w_fnv1a("", 0);
+    g_empty_str.val.has_hash = true;
     for (int i = 0; i < 256; i++) {
         g_byte_chars[i][0] = (char)i;
         g_byte_chars[i][1] = '\0';
-        g_byte_strs[i].len = 1;
-        g_byte_strs[i].data = g_byte_chars[i];
-        g_byte_strs[i].hash = w_fnv1a(g_byte_chars[i], 1);
-        g_byte_strs[i].has_hash = true;
+        g_byte_strs[i].hdr.meta = w_hdr_pack(W_RC_IMMORTAL, W_HDR_PINNED | W_HDR_BORROWED_DATA, W_SLAB_CLASS_LARGE, W_OBJ_STR, 0);
+        g_byte_strs[i].val.len = 1;
+        g_byte_strs[i].val.data = g_byte_chars[i];
+        g_byte_strs[i].val.hash = w_fnv1a(g_byte_chars[i], 1);
+        g_byte_strs[i].val.has_hash = true;
     }
     g_str_tables_init = true;
 }
@@ -517,16 +800,16 @@ WVal w_str_new(const char *s, size_t len) {
     WVal v;
     v.tag = W_STR;
     if (len == 0) {
-        v.as.str = &g_empty_str;
+        v.as.str = &g_empty_str.val;
         return v;
     }
     if (len == 1) {
-        v.as.str = &g_byte_strs[(unsigned char)s[0]];
+        v.as.str = &g_byte_strs[(unsigned char)s[0]].val;
         return v;
     }
-    WStr *ws = (WStr *)w_arena_alloc(sizeof(WStr));
+    WStr *ws = (WStr *)w_slab_alloc_obj(sizeof(WStr), W_OBJ_STR, false);
     ws->len = len;
-    ws->data = (char *)w_arena_alloc(len + 1);
+    ws->data = (char *)w_slab_alloc_raw(len + 1);
     memcpy(ws->data, s, len);
     ws->data[len] = '\0';
     ws->hash = 0;
@@ -541,13 +824,14 @@ WVal w_str_cstr(const char *s) {
 
 WVal w_tuple_new(size_t n, const WVal *items) {
     if (n == 0) return w_unit();
-    WTuple *t = (WTuple *)w_arena_alloc(sizeof(WTuple));
+    WTuple *t = (WTuple *)w_slab_alloc_obj(sizeof(WTuple), W_OBJ_TUPLE, false);
     t->len = n;
-    t->items = (WVal *)w_arena_alloc(n * sizeof(WVal));
+    t->items = (WVal *)w_slab_alloc_raw(n * sizeof(WVal));
     memcpy(t->items, items, n * sizeof(WVal));
     bool hr = false;
     for (size_t i = 0; i < n; i++) {
-        if (w_val_has_ref(items[i])) { hr = true; break; }
+        w_rc_inc(items[i]);
+        if (w_val_has_ref(items[i])) hr = true;
     }
     t->has_ref = hr;
     WVal v;
@@ -561,16 +845,20 @@ WVal w_pair(WVal a, WVal b) {
     return w_tuple_new(2, items);
 }
 
-static WList g_empty_list_val = { 0, 0, NULL, false };
+typedef struct { WObjHdr hdr; WList val; } WPinnedList;
+static WPinnedList g_empty_list_obj = {
+    { ((uint64_t)W_RC_IMMORTAL) | ((uint64_t)W_HDR_PINNED << W_HDR_FLAGS_SHIFT) | ((uint64_t)W_SLAB_CLASS_LARGE << W_HDR_CLASS_SHIFT) | ((uint64_t)W_OBJ_LIST << W_HDR_KIND_SHIFT) },
+    { 0, 0, NULL, false }
+};
 
 WVal w_list_new(size_t n, const WVal *items) {
     if (n == 0) {
         WVal v;
         v.tag = W_LIST;
-        v.as.list = &g_empty_list_val;
+        v.as.list = &g_empty_list_obj.val;
         return v;
     }
-    WListBuf *b = (WListBuf *)w_arena_alloc(sizeof(WListBuf));
+    WListBuf *b = (WListBuf *)w_slab_alloc_obj(sizeof(WListBuf), W_OBJ_LISTBUF, false);
     b->used = n;
     b->cap = n < 8 ? 8 : n;
     b->items = (WVal *)w_xmalloc(b->cap * sizeof(WVal));
@@ -578,10 +866,11 @@ WVal w_list_new(size_t n, const WVal *items) {
     if (items) {
         memcpy(b->items, items, n * sizeof(WVal));
         for (size_t i = 0; i < n; i++) {
-            if (w_val_has_ref(items[i])) { hr = true; break; }
+            w_rc_inc(items[i]);
+            if (w_val_has_ref(items[i])) hr = true;
         }
     }
-    WList *l = (WList *)w_arena_alloc(sizeof(WList));
+    WList *l = (WList *)w_slab_alloc_obj(sizeof(WList), W_OBJ_LIST, false);
     l->offset = 0;
     l->len = n;
     l->buf = b;
@@ -595,19 +884,20 @@ WVal w_list_new(size_t n, const WVal *items) {
 WVal w_list_empty(void) {
     WVal v;
     v.tag = W_LIST;
-    v.as.list = &g_empty_list_val;
+    v.as.list = &g_empty_list_obj.val;
     return v;
 }
 
 WVal w_struct_new(const char *type_name, size_t n, const char **names, const WVal *vals) {
-    WStruct *st = (WStruct *)w_arena_alloc(sizeof(WStruct));
+    WStruct *st = (WStruct *)w_slab_alloc_obj(sizeof(WStruct), W_OBJ_STRUCT, false);
     st->type_name = type_name;
     st->len = n;
-    st->fields = n ? (WField *)w_arena_alloc(n * sizeof(WField)) : NULL;
+    st->fields = n ? (WField *)w_slab_alloc_raw(n * sizeof(WField)) : NULL;
     bool hr = false;
     for (size_t i = 0; i < n; i++) {
         st->fields[i].name = names[i];
         st->fields[i].val = vals[i];
+        w_rc_inc(vals[i]);
         if (w_val_has_ref(vals[i])) hr = true;
     }
     st->has_ref = hr;
@@ -618,10 +908,11 @@ WVal w_struct_new(const char *type_name, size_t n, const char **names, const WVa
 }
 
 WVal w_variant_new(const char *union_name, const char *tag, WVal payload) {
-    WVariant *vr = (WVariant *)w_arena_alloc(sizeof(WVariant));
+    WVariant *vr = (WVariant *)w_slab_alloc_obj(sizeof(WVariant), W_OBJ_VARIANT, false);
     vr->union_name = union_name;
     vr->tag = tag;
     vr->payload = payload;
+    w_rc_inc(payload);
     vr->has_ref = w_val_has_ref(payload);
     WVal v;
     v.tag = W_VARIANT;
@@ -630,11 +921,14 @@ WVal w_variant_new(const char *union_name, const char *tag, WVal payload) {
 }
 
 WVal w_closure_new(WFnPtr fn, size_t env_len, const WVal *env, const char *name) {
-    WClosure *cl = (WClosure *)w_arena_alloc(sizeof(WClosure));
+    WClosure *cl = (WClosure *)w_slab_alloc_obj(sizeof(WClosure), W_OBJ_CLOSURE, false);
     cl->fn = fn;
     cl->env_len = env_len;
-    cl->env = env_len ? (WVal *)w_arena_alloc(env_len * sizeof(WVal)) : NULL;
-    if (env_len > 0 && env) memcpy(cl->env, env, env_len * sizeof(WVal));
+    cl->env = env_len ? (WVal *)w_slab_alloc_raw(env_len * sizeof(WVal)) : NULL;
+    if (env_len > 0 && env) {
+        memcpy(cl->env, env, env_len * sizeof(WVal));
+        for (size_t i = 0; i < env_len; i++) w_rc_inc(env[i]);
+    }
     cl->name = name;
     WVal v;
     v.tag = W_CLOSURE;
@@ -643,10 +937,10 @@ WVal w_closure_new(WFnPtr fn, size_t env_len, const WVal *env, const char *name)
 }
 
 WVal w_closure_new_empty(WFnPtr fn, size_t env_len, const char *name) {
-    WClosure *cl = (WClosure *)w_arena_alloc(sizeof(WClosure));
+    WClosure *cl = (WClosure *)w_slab_alloc_obj(sizeof(WClosure), W_OBJ_CLOSURE, false);
     cl->fn = fn;
     cl->env_len = env_len;
-    cl->env = env_len ? (WVal *)w_arena_calloc(env_len * sizeof(WVal)) : NULL;
+    cl->env = env_len ? (WVal *)w_slab_calloc_raw(env_len * sizeof(WVal)) : NULL;
     cl->name = name;
     WVal v;
     v.tag = W_CLOSURE;
@@ -994,10 +1288,11 @@ WRes w_list_uncons(WVal xs, WVal *out_head, WVal *out_tail) {
     if (dx.val.tag != W_LIST || dx.val.as.list->len == 0) return w_fail("cannot destructure empty List");
     WList *ol = dx.val.as.list;
     *out_head = w_list_get_unchecked(ol, 0);
-    WList *tl = (WList *)w_arena_alloc(sizeof(WList));
+    WList *tl = (WList *)w_slab_alloc_obj(sizeof(WList), W_OBJ_LIST, false);
     tl->offset = ol->offset + 1;
     tl->len = ol->len - 1;
     tl->buf = ol->buf;
+    w_slab_ptr_inc(ol->buf);
     tl->has_ref = ol->has_ref;
     WVal tv;
     tv.tag = W_LIST;
@@ -1139,10 +1434,10 @@ static int w_list_stream_step(void *st, WVal *out_item, WStream **out_next, cons
     WListStreamState *ls = (WListStreamState *)st;
     if (ls->idx >= ls->list_val.as.list->len) return 0;
     *out_item = w_list_get_unchecked(ls->list_val.as.list, ls->idx);
-    WListStreamState *ns = (WListStreamState *)w_xmalloc(sizeof(WListStreamState));
+    WListStreamState *ns = (WListStreamState *)w_slab_alloc_raw(sizeof(WListStreamState));
     ns->list_val = ls->list_val;
     ns->idx = ls->idx + 1;
-    WStream *nxt = (WStream *)w_xmalloc(sizeof(WStream));
+    WStream *nxt = (WStream *)w_slab_alloc_obj(sizeof(WStream), W_OBJ_STREAM, false);
     nxt->is_action = false;
     nxt->step_fn = w_list_stream_step;
     nxt->state = ns;
@@ -1151,10 +1446,10 @@ static int w_list_stream_step(void *st, WVal *out_item, WStream **out_next, cons
 }
 
 WVal w_stream_from_list(WVal list_val) {
-    WListStreamState *st = (WListStreamState *)w_xmalloc(sizeof(WListStreamState));
+    WListStreamState *st = (WListStreamState *)w_slab_alloc_raw(sizeof(WListStreamState));
     st->list_val = list_val;
     st->idx = 0;
-    WStream *s = (WStream *)w_xmalloc(sizeof(WStream));
+    WStream *s = (WStream *)w_slab_alloc_obj(sizeof(WStream), W_OBJ_STREAM, false);
     s->is_action = false;
     s->step_fn = w_list_stream_step;
     s->state = st;
@@ -1175,10 +1470,10 @@ static int w_take_stream_step(void *st, WVal *out_item, WStream **out_next, cons
     WStream *inner_next = NULL;
     int rc = ts->inner->step_fn(ts->inner->state, out_item, &inner_next, out_err);
     if (rc != 1) return rc;
-    WTakeStreamState *ns = (WTakeStreamState *)w_xmalloc(sizeof(WTakeStreamState));
+    WTakeStreamState *ns = (WTakeStreamState *)w_slab_alloc_raw(sizeof(WTakeStreamState));
     ns->rem = ts->rem - 1;
     ns->inner = inner_next;
-    WStream *nxt = (WStream *)w_xmalloc(sizeof(WStream));
+    WStream *nxt = (WStream *)w_slab_alloc_obj(sizeof(WStream), W_OBJ_STREAM, false);
     nxt->is_action = ts->inner->is_action;
     nxt->step_fn = w_take_stream_step;
     nxt->state = ns;
@@ -1190,10 +1485,10 @@ WVal w_stream_take_lazy(WVal n_val, WVal src) {
     WVal s_val = src;
     if (s_val.tag == W_LIST) s_val = w_stream_from_list(s_val);
     if (s_val.tag == W_FINSET) s_val = w_stream_from_list(w_finset_to_list(s_val).val);
-    WTakeStreamState *ts = (WTakeStreamState *)w_xmalloc(sizeof(WTakeStreamState));
+    WTakeStreamState *ts = (WTakeStreamState *)w_slab_alloc_raw(sizeof(WTakeStreamState));
     ts->rem = (n_val.tag == W_INT && n_val.as.i > 0) ? n_val.as.i : 0;
     ts->inner = s_val.as.stream;
-    WStream *s = (WStream *)w_xmalloc(sizeof(WStream));
+    WStream *s = (WStream *)w_slab_alloc_obj(sizeof(WStream), W_OBJ_STREAM, false);
     s->is_action = ts->inner->is_action;
     s->step_fn = w_take_stream_step;
     s->state = ts;
@@ -1358,7 +1653,8 @@ WRes w_str_slice(WVal s, WVal a, WVal b) {
     if (j <= i) return w_ok(w_str_new("", 0));
     if (i == 0 && j == n) return w_ok(ds.val);
     if (j == n && (j - i) > 1) {
-        WStr *ws = (WStr *)w_arena_alloc(sizeof(WStr));
+        WStr *ws = (WStr *)w_slab_alloc_obj(sizeof(WStr), W_OBJ_STR, false);
+        w_obj_hdr(ws)->meta |= ((uint64_t)W_HDR_BORROWED_DATA << W_HDR_FLAGS_SHIFT);
         ws->len = (size_t)(j - i);
         ws->data = ds.val.as.str->data + i;
         ws->hash = 0;
@@ -1666,10 +1962,12 @@ WRes w_list_append(WVal xs, WVal item) {
             b->items = (WVal *)w_xrealloc(b->items, b->cap * sizeof(WVal));
         }
         b->items[b->used++] = di.val;
-        WList *nl = (WList *)w_arena_alloc(sizeof(WList));
+        w_rc_inc(di.val);
+        WList *nl = (WList *)w_slab_alloc_obj(sizeof(WList), W_OBJ_LIST, false);
         nl->offset = ol->offset;
         nl->len = ol->len + 1;
         nl->buf = b;
+        w_slab_ptr_inc(b);
         nl->has_ref = ol->has_ref || w_val_has_ref(di.val);
         WVal res;
         res.tag = W_LIST;
@@ -1723,10 +2021,11 @@ WRes w_list_slice(WVal xs, WVal a, WVal b) {
     if (i < 0) i = 0;
     if (j > n) j = n;
     if (j <= i) return w_ok(w_list_empty());
-    WList *sl = (WList *)w_arena_alloc(sizeof(WList));
+    WList *sl = (WList *)w_slab_alloc_obj(sizeof(WList), W_OBJ_LIST, false);
     sl->offset = dx.val.as.list->offset + (size_t)i;
     sl->len = (size_t)(j - i);
     sl->buf = dx.val.as.list->buf;
+    w_slab_ptr_inc(sl->buf);
     sl->has_ref = dx.val.as.list->has_ref;
     WVal rv;
     rv.tag = W_LIST;
@@ -1952,15 +2251,32 @@ static uint64_t w_val_hash(WVal v) {
     }
 }
 
+static void w_hamt_dec(WHamtNode *node) {
+    if (!node || !w_slab_ptr_dec_hit_zero(node)) return;
+    if (node->is_leaf) {
+        for (size_t i = 0; i < node->count; i++) {
+            w_rc_dec(node->u.entries[i].key);
+            w_rc_dec(node->u.entries[i].val);
+        }
+        if (node->u.entries) w_slab_free_raw(node->u.entries);
+    } else {
+        for (size_t i = 0; i < node->count; i++) w_hamt_dec(node->u.children[i]);
+        if (node->u.children) w_slab_free_raw(node->u.children);
+    }
+    w_slab_recycle(node);
+}
+
 static WHamtNode *w_hamt_leaf1(uint64_t hash, WVal k, WVal v) {
-    WHamtNode *n = (WHamtNode *)w_arena_alloc(sizeof(WHamtNode));
+    WHamtNode *n = (WHamtNode *)w_slab_alloc_obj(sizeof(WHamtNode), W_OBJ_HAMT, false);
     n->is_leaf = true;
     n->bitmap = 0;
     n->leaf_hash = hash;
     n->count = 1;
-    n->u.entries = (WMapEntry *)w_arena_alloc(sizeof(WMapEntry));
+    n->u.entries = (WMapEntry *)w_slab_alloc_raw(sizeof(WMapEntry));
     n->u.entries[0].key = k;
     n->u.entries[0].val = v;
+    w_rc_inc(k);
+    w_rc_inc(v);
     return n;
 }
 
@@ -1992,43 +2308,52 @@ static WHamtNode *w_hamt_put(WHamtNode *node, uint64_t hash, WVal k, WVal v, uns
             for (size_t i = 0; i < node->count; i++) {
                 if (w_eq(node->u.entries[i].key, k)) {
                     *added = false;
-                    WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+                    WHamtNode *nn = (WHamtNode *)w_slab_alloc_obj(sizeof(WHamtNode), W_OBJ_HAMT, false);
                     *nn = *node;
-                    nn->u.entries = (WMapEntry *)w_xmalloc(node->count * sizeof(WMapEntry));
+                    nn->u.entries = (WMapEntry *)w_slab_alloc_raw(node->count * sizeof(WMapEntry));
                     memcpy(nn->u.entries, node->u.entries, node->count * sizeof(WMapEntry));
                     nn->u.entries[i].val = v;
+                    for (size_t j = 0; j < node->count; j++) {
+                        w_rc_inc(nn->u.entries[j].key);
+                        w_rc_inc(nn->u.entries[j].val);
+                    }
                     return nn;
                 }
             }
             *added = true;
-            WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+            WHamtNode *nn = (WHamtNode *)w_slab_alloc_obj(sizeof(WHamtNode), W_OBJ_HAMT, false);
             nn->is_leaf = true;
             nn->bitmap = 0;
             nn->leaf_hash = hash;
             nn->count = node->count + 1;
-            nn->u.entries = (WMapEntry *)w_xmalloc(nn->count * sizeof(WMapEntry));
+            nn->u.entries = (WMapEntry *)w_slab_alloc_raw(nn->count * sizeof(WMapEntry));
             memcpy(nn->u.entries, node->u.entries, node->count * sizeof(WMapEntry));
             nn->u.entries[node->count].key = k;
             nn->u.entries[node->count].val = v;
+            for (size_t j = 0; j < nn->count; j++) {
+                w_rc_inc(nn->u.entries[j].key);
+                w_rc_inc(nn->u.entries[j].val);
+            }
             return nn;
         }
         /* Split leaf into internal node at current shift */
         uint32_t old_frag = (uint32_t)((node->leaf_hash >> shift) & 31U);
         uint32_t new_frag = (uint32_t)((hash >> shift) & 31U);
-        WHamtNode *in = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+        WHamtNode *in = (WHamtNode *)w_slab_alloc_obj(sizeof(WHamtNode), W_OBJ_HAMT, false);
         in->is_leaf = false;
         in->leaf_hash = 0;
         if (old_frag == new_frag) {
             in->bitmap = 1U << old_frag;
             in->count = 1;
-            in->u.children = (WHamtNode **)w_xmalloc(sizeof(WHamtNode *));
+            in->u.children = (WHamtNode **)w_slab_alloc_raw(sizeof(WHamtNode *));
             in->u.children[0] = w_hamt_put(node, hash, k, v, shift + 5, added);
         } else {
             *added = true;
             WHamtNode *nl = w_hamt_leaf1(hash, k, v);
+            w_slab_ptr_inc(node);
             in->bitmap = (1U << old_frag) | (1U << new_frag);
             in->count = 2;
-            in->u.children = (WHamtNode **)w_xmalloc(2 * sizeof(WHamtNode *));
+            in->u.children = (WHamtNode **)w_slab_alloc_raw(2 * sizeof(WHamtNode *));
             if (old_frag < new_frag) {
                 in->u.children[0] = node;
                 in->u.children[1] = nl;
@@ -2041,24 +2366,30 @@ static WHamtNode *w_hamt_put(WHamtNode *node, uint64_t hash, WVal k, WVal v, uns
     }
     uint32_t bit = 1U << ((hash >> shift) & 31U);
     uint32_t idx = w_popcount32(node->bitmap & (bit - 1U));
-    WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+    WHamtNode *nn = (WHamtNode *)w_slab_alloc_obj(sizeof(WHamtNode), W_OBJ_HAMT, false);
     nn->is_leaf = false;
     nn->leaf_hash = 0;
     if (node->bitmap & bit) {
         WHamtNode *new_child = w_hamt_put(node->u.children[idx], hash, k, v, shift + 5, added);
         nn->bitmap = node->bitmap;
         nn->count = node->count;
-        nn->u.children = (WHamtNode **)w_xmalloc(node->count * sizeof(WHamtNode *));
+        nn->u.children = (WHamtNode **)w_slab_alloc_raw(node->count * sizeof(WHamtNode *));
         memcpy(nn->u.children, node->u.children, node->count * sizeof(WHamtNode *));
+        for (size_t j = 0; j < node->count; j++) {
+            if (j != idx) w_slab_ptr_inc(nn->u.children[j]);
+        }
         nn->u.children[idx] = new_child;
     } else {
         *added = true;
         nn->bitmap = node->bitmap | bit;
         nn->count = node->count + 1;
-        nn->u.children = (WHamtNode **)w_xmalloc(nn->count * sizeof(WHamtNode *));
+        nn->u.children = (WHamtNode **)w_slab_alloc_raw(nn->count * sizeof(WHamtNode *));
         if (idx > 0) memcpy(nn->u.children, node->u.children, idx * sizeof(WHamtNode *));
         nn->u.children[idx] = w_hamt_leaf1(hash, k, v);
         if (idx < node->count) memcpy(nn->u.children + idx + 1, node->u.children + idx, (node->count - idx) * sizeof(WHamtNode *));
+        for (size_t j = 0; j < nn->count; j++) {
+            if (j != idx) w_slab_ptr_inc(nn->u.children[j]);
+        }
     }
     return nn;
 }
@@ -2071,15 +2402,20 @@ static WHamtNode *w_hamt_remove(WHamtNode *node, uint64_t hash, WVal k, unsigned
             if (w_eq(node->u.entries[i].key, k)) {
                 *removed = true;
                 if (node->count == 1) return NULL;
-                WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+                WHamtNode *nn = (WHamtNode *)w_slab_alloc_obj(sizeof(WHamtNode), W_OBJ_HAMT, false);
                 nn->is_leaf = true;
                 nn->bitmap = 0;
                 nn->leaf_hash = hash;
                 nn->count = node->count - 1;
-                nn->u.entries = (WMapEntry *)w_xmalloc(nn->count * sizeof(WMapEntry));
+                nn->u.entries = (WMapEntry *)w_slab_alloc_raw(nn->count * sizeof(WMapEntry));
                 size_t dst = 0;
                 for (size_t j = 0; j < node->count; j++) {
-                    if (j != i) nn->u.entries[dst++] = node->u.entries[j];
+                    if (j != i) {
+                        nn->u.entries[dst] = node->u.entries[j];
+                        w_rc_inc(nn->u.entries[dst].key);
+                        w_rc_inc(nn->u.entries[dst].val);
+                        dst++;
+                    }
                 }
                 return nn;
             }
@@ -2095,25 +2431,32 @@ static WHamtNode *w_hamt_remove(WHamtNode *node, uint64_t hash, WVal k, unsigned
         if (node->count == 1) return NULL;
         if (node->count == 2) {
             WHamtNode *other = node->u.children[1 - idx];
-            if (other->is_leaf) return other;
+            if (other->is_leaf) {
+                w_slab_ptr_inc(other);
+                return other;
+            }
         }
-        WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+        WHamtNode *nn = (WHamtNode *)w_slab_alloc_obj(sizeof(WHamtNode), W_OBJ_HAMT, false);
         nn->is_leaf = false;
         nn->leaf_hash = 0;
         nn->bitmap = node->bitmap & ~bit;
         nn->count = node->count - 1;
-        nn->u.children = (WHamtNode **)w_xmalloc(nn->count * sizeof(WHamtNode *));
+        nn->u.children = (WHamtNode **)w_slab_alloc_raw(nn->count * sizeof(WHamtNode *));
         if (idx > 0) memcpy(nn->u.children, node->u.children, idx * sizeof(WHamtNode *));
         if (idx + 1 < node->count) memcpy(nn->u.children + idx, node->u.children + idx + 1, (node->count - idx - 1) * sizeof(WHamtNode *));
+        for (size_t j = 0; j < nn->count; j++) w_slab_ptr_inc(nn->u.children[j]);
         return nn;
     }
-    WHamtNode *nn = (WHamtNode *)w_xmalloc(sizeof(WHamtNode));
+    WHamtNode *nn = (WHamtNode *)w_slab_alloc_obj(sizeof(WHamtNode), W_OBJ_HAMT, false);
     nn->is_leaf = false;
     nn->leaf_hash = 0;
     nn->bitmap = node->bitmap;
     nn->count = node->count;
-    nn->u.children = (WHamtNode **)w_xmalloc(node->count * sizeof(WHamtNode *));
+    nn->u.children = (WHamtNode **)w_slab_alloc_raw(node->count * sizeof(WHamtNode *));
     memcpy(nn->u.children, node->u.children, node->count * sizeof(WHamtNode *));
+    for (size_t j = 0; j < node->count; j++) {
+        if (j != idx) w_slab_ptr_inc(nn->u.children[j]);
+    }
     nn->u.children[idx] = new_child;
     return nn;
 }
@@ -2178,13 +2521,21 @@ static void w_hamt_fprint(FILE *fp, const WHamtNode *node, bool is_map, bool *fi
     for (size_t i = 0; i < node->count; i++) w_hamt_fprint(fp, node->u.children[i], is_map, first);
 }
 
-static WMap g_empty_map = { 0, NULL };
-static WFinSet g_empty_finset = { 0, NULL };
+typedef struct { WObjHdr hdr; WMap val; } WPinnedMap;
+typedef struct { WObjHdr hdr; WFinSet val; } WPinnedFinSet;
+static WPinnedMap g_empty_map = {
+    { ((uint64_t)W_RC_IMMORTAL) | ((uint64_t)W_HDR_PINNED << W_HDR_FLAGS_SHIFT) | ((uint64_t)W_SLAB_CLASS_LARGE << W_HDR_CLASS_SHIFT) | ((uint64_t)W_OBJ_MAP << W_HDR_KIND_SHIFT) },
+    { 0, NULL }
+};
+static WPinnedFinSet g_empty_finset = {
+    { ((uint64_t)W_RC_IMMORTAL) | ((uint64_t)W_HDR_PINNED << W_HDR_FLAGS_SHIFT) | ((uint64_t)W_SLAB_CLASS_LARGE << W_HDR_CLASS_SHIFT) | ((uint64_t)W_OBJ_FINSET << W_HDR_KIND_SHIFT) },
+    { 0, NULL }
+};
 
 WVal w_map_empty(void) {
     WVal v;
     v.tag = W_MAP;
-    v.as.map = &g_empty_map;
+    v.as.map = &g_empty_map.val;
     return v;
 }
 
@@ -2205,7 +2556,7 @@ WRes w_map_put(WVal m, WVal k, WVal v) {
     bool added = false;
     uint64_t h = w_val_hash(dk.val);
     WHamtNode *nr = w_hamt_put(dm.val.as.map->root, h, dk.val, dv.val, 0, &added);
-    WMap *nm = (WMap *)w_arena_alloc(sizeof(WMap));
+    WMap *nm = (WMap *)w_slab_alloc_obj(sizeof(WMap), W_OBJ_MAP, false);
     nm->len = dm.val.as.map->len + (added ? 1 : 0);
     nm->root = nr;
     WVal res;
@@ -2253,7 +2604,7 @@ WRes w_map_remove(WVal m, WVal k) {
     WHamtNode *nr = w_hamt_remove(dm.val.as.map->root, w_val_hash(dk.val), dk.val, 0, &removed);
     if (!removed) return w_ok(dm.val);
     if (nr == NULL) return w_ok(w_map_empty());
-    WMap *nm = (WMap *)w_xmalloc(sizeof(WMap));
+    WMap *nm = (WMap *)w_slab_alloc_obj(sizeof(WMap), W_OBJ_MAP, false);
     nm->len = dm.val.as.map->len - 1;
     nm->root = nr;
     WVal res;
@@ -2323,7 +2674,7 @@ WRes w_map_from_list(WVal xs) {
 WVal w_finset_empty(void) {
     WVal v;
     v.tag = W_FINSET;
-    v.as.finset = &g_empty_finset;
+    v.as.finset = &g_empty_finset.val;
     return v;
 }
 
@@ -2345,7 +2696,7 @@ WRes w_finset_add(WVal s, WVal x) {
     if (w_hamt_find(ds.val.as.finset->root, h, dx.val, 0) != NULL) return w_ok(ds.val);
     bool added = false;
     WHamtNode *nr = w_hamt_put(ds.val.as.finset->root, h, dx.val, w_unit(), 0, &added);
-    WFinSet *ns = (WFinSet *)w_xmalloc(sizeof(WFinSet));
+    WFinSet *ns = (WFinSet *)w_slab_alloc_obj(sizeof(WFinSet), W_OBJ_FINSET, false);
     ns->len = ds.val.as.finset->len + (added ? 1 : 0);
     ns->root = nr;
     WVal v;
@@ -2363,7 +2714,7 @@ WRes w_finset_remove(WVal s, WVal x) {
     WHamtNode *nr = w_hamt_remove(ds.val.as.finset->root, w_val_hash(dx.val), dx.val, 0, &removed);
     if (!removed) return w_ok(ds.val);
     if (nr == NULL) return w_ok(w_finset_empty());
-    WFinSet *ns = (WFinSet *)w_xmalloc(sizeof(WFinSet));
+    WFinSet *ns = (WFinSet *)w_slab_alloc_obj(sizeof(WFinSet), W_OBJ_FINSET, false);
     ns->len = ds.val.as.finset->len - 1;
     ns->root = nr;
     WVal v;

@@ -60,7 +60,16 @@ else
   fail "bootstrap fixed-point mismatch"
 fi
 
-echo "=== 2. Native Runtime, Memory Safety, Streams, HAMT, TCO & JSON ==="
+echo "=== 2. Native Runtime, Slabs/RC, Memory Safety, Streams, HAMT, TCO & JSON ==="
+if cc -std=c99 -O2 -Wall -Wextra -Werror -pthread -I"$RT" tests/native/test_slab_rc.c "$RT/wombat_rt.c" -lm -o "$TMPD/test_slab_rc" 2>&1; then
+  if out="$("$TMPD/test_slab_rc" 2>&1)"; then
+    assert_contains "9-class TLS slabs, 24-bit RC, HAMT/ListBuf & 4-thread isolation" "$out" "ALL CHECKS PASSED"
+  else
+    fail "test_slab_rc execution" "$out"
+  fi
+else
+  fail "compile test_slab_rc.c" "cc failed"
+fi
 out="$("$BIN" build-c "$WLIB" "$RT" tests/native/test_runtime.w "$TMPD/test_runtime" 2>&1)"
 run_out="$("$TMPD/test_runtime" 2>&1)"
 assert_contains "compiled test_runtime.w executes cleanly" "$run_out" "[native-runtime] ALL CHECKS PASSED"

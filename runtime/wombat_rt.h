@@ -237,6 +237,115 @@ static inline WVal w_type(const char *name) {
     return v;
 }
 
+/* --- Stage B3: Thread-Local Slab + Freelist Arena & Compact 24-bit RC Headers --- */
+typedef enum {
+    W_OBJ_RAW = 0,
+    W_OBJ_STR = 1,
+    W_OBJ_TUPLE = 2,
+    W_OBJ_LIST = 3,
+    W_OBJ_LISTBUF = 4,
+    W_OBJ_MAP = 5,
+    W_OBJ_FINSET = 6,
+    W_OBJ_HAMT = 7,
+    W_OBJ_STRUCT = 8,
+    W_OBJ_VARIANT = 9,
+    W_OBJ_CLOSURE = 10,
+    W_OBJ_STREAM = 11
+} WObjKind;
+
+#define W_RC_MASK            ((uint64_t)0x00FFFFFFULL)
+#define W_RC_IMMORTAL        ((uint32_t)0x00FFFFFFU)
+#define W_HDR_FLAGS_SHIFT    24U
+#define W_HDR_CLASS_SHIFT    32U
+#define W_HDR_KIND_SHIFT     40U
+#define W_HDR_TID_SHIFT      48U
+
+#define W_HDR_HOT            ((uint8_t)(1U << 0))
+#define W_HDR_SLAB           ((uint8_t)(1U << 1))
+#define W_HDR_FREED          ((uint8_t)(1U << 2))
+#define W_HDR_PINNED         ((uint8_t)(1U << 3))
+#define W_HDR_BORROWED_DATA  ((uint8_t)(1U << 4))
+#define W_SLAB_CLASS_LARGE   ((uint8_t)0xFFU)
+
+typedef struct {
+    uint64_t meta;
+} WObjHdr;
+
+static inline uint64_t w_hdr_pack(uint32_t rc, uint8_t flags, uint8_t size_cls, uint8_t kind, uint16_t tid) {
+    return ((uint64_t)(rc & 0x00FFFFFFU))
+         | ((uint64_t)flags << W_HDR_FLAGS_SHIFT)
+         | ((uint64_t)size_cls << W_HDR_CLASS_SHIFT)
+         | ((uint64_t)kind << W_HDR_KIND_SHIFT)
+         | ((uint64_t)tid << W_HDR_TID_SHIFT);
+}
+
+static inline WObjHdr *w_obj_hdr(void *p) {
+    return ((WObjHdr *)p) - 1;
+}
+
+static inline const WObjHdr *w_obj_hdr_const(const void *p) {
+    return ((const WObjHdr *)p) - 1;
+}
+
+static inline uint32_t w_obj_rc(const void *p) {
+    return (uint32_t)(w_obj_hdr_const(p)->meta & W_RC_MASK);
+}
+
+static inline uint8_t w_obj_flags(const void *p) {
+    return (uint8_t)((w_obj_hdr_const(p)->meta >> W_HDR_FLAGS_SHIFT) & 0xFFU);
+}
+
+static inline uint8_t w_obj_size_class(const void *p) {
+    return (uint8_t)((w_obj_hdr_const(p)->meta >> W_HDR_CLASS_SHIFT) & 0xFFU);
+}
+
+static inline WObjKind w_obj_kind(const void *p) {
+    return (WObjKind)((w_obj_hdr_const(p)->meta >> W_HDR_KIND_SHIFT) & 0xFFU);
+}
+
+static inline uint16_t w_obj_owner_tid(const void *p) {
+    return (uint16_t)((w_obj_hdr_const(p)->meta >> W_HDR_TID_SHIFT) & 0xFFFFU);
+}
+
+static inline bool w_obj_is_unique(const void *p) {
+    if (!p) return false;
+    uint64_t m = w_obj_hdr_const(p)->meta;
+    uint32_t rc = (uint32_t)(m & W_RC_MASK);
+    uint8_t fl = (uint8_t)((m >> W_HDR_FLAGS_SHIFT) & 0xFFU);
+    return rc == 1U && ((fl & (W_HDR_PINNED | W_HDR_FREED)) == 0U);
+}
+
+static inline bool w_obj_is_hot(const void *p) {
+    return p != NULL && ((w_obj_flags(p) & W_HDR_HOT) != 0U);
+}
+
+static inline void w_obj_set_hot(void *p) {
+    if (!p) return;
+    w_obj_hdr(p)->meta |= ((uint64_t)W_HDR_HOT << W_HDR_FLAGS_SHIFT);
+}
+
+typedef struct {
+    uint64_t slab_allocs;
+    uint64_t slab_reuses;
+    uint64_t slab_frees;
+    uint64_t large_allocs;
+    uint64_t large_frees;
+    uint64_t slab_pages;
+    uint64_t live_objs;
+} WHeapStats;
+
+uint16_t w_heap_thread_id(void);
+WHeapStats w_heap_get_stats(void);
+void w_heap_reset_stats(void);
+void *w_slab_alloc_obj(size_t payload_size, WObjKind kind, bool hot);
+void *w_slab_alloc_raw(size_t n);
+void *w_slab_calloc_raw(size_t n);
+void w_slab_free_raw(void *p);
+void w_rc_inc(WVal v);
+void w_rc_dec(WVal v);
+bool w_val_is_unique(WVal v);
+void *w_slab_try_reuse(WVal v, WObjKind want_kind);
+
 /* --- Runtime Lifecycle --- */
 void w_rt_init(int argc, char **argv);
 void w_rt_set_cli_args(int argc, char **argv);
