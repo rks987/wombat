@@ -56,30 +56,8 @@ runtime/
   wombat_rt.h / .c        Zero-UB C99 runtime (32-way HAMT `Map`/`FinSet`, persistent `WListBuf`,
                           4 MB bump arena, generational refs, `TimeOrder` undo log, lazy streams, thin OS I/O)
 .agents/skills/wombat4/   Cross-agent AI programming skill (`SKILL.md` + `references/`)
-src/                      Stage-0 Python reference compiler, interpreter, provers, scientific engines & LSP
-  lexer.py                Configurable lexer (with optional uniform size suffixes)
-  woperator.py            Mixfix, choice & repeating operator table
-  wast.py                 AST definitions
-  compiler.py             Operator-precedence parser & MCT directives
-  wuniverse.py            mugen size-stratification solver (Type / Class / paradox detection)
-  wtype.py                Adhesive `isa` type lattice (Union/Intersection, subsets, Assignable/Pointer)
-  wengine.py              Outer-inwards actor/propagator engine, TimeOrder store, regions, streams & rollback
-  wga.py                  Pure-Python Geometric Algebra Cl(p,q,r) & exact Q[i] ClC / Lie engine
-  wsym.py                 Exact symbolic 26D BosonicString oscillator & Virasoro engine
-  woct_e7.py              Exact STA-Octonion (Lasenby) & E7 3-generation (Baez) engine
-  wlit.py                 Literate Wombat (`#%` LaTeX comments + `@eval`/`@verify`/`@table` -> PDF)
-  wops.py                 Bidirectional arithmetic, comparisons, NewType/Assignable/Pointer/sciw ops
-  wproof.py               Mitchell-Bénabou `Prop` & TLA+ formal proof checker
-  wimpl.py                Multi-implementation registry, fastOverride/fastConvert & adaptive migration
-  wtla.py                 Executable TLA+ trace monitor & Mini-TLC finite-state model checker
-  wlint.py                Precedence, bracketing & layout linter (W001..W006 + Quick Fixes)
-  wlsp.py                 Zero-dependency pure-Python JSON-RPC LSP server (stdio)
-  wcodegen.py             Stage-0 Python -> C99 bootstrap codegen (bit-identical to `compiler_w/codegen_c.wh`)
-  wombat.py               CLI (`--lint`, `--check-sizes`, `--check-proofs`, `--strict-proofs`, `--check-tla`,
-                               `--literate`, `--tex`, `--emit-c`, `--build-c`, `--call`, `--rev`, `--trace`)
-  wbuiltin.py / utility.py Bootstrap builtins, minimal evaluator & error reporting
 editors/
-  vscode/                 VS Code extension (TextMate grammar, auto-closing brackets, LSP client)
+  vscode/                 VS Code extension (TextMate grammar, auto-closing brackets, native `wombat_c lsp` client)
 wlib/
   wombat.wh               Core lexical rules & AST operators (`wombat.core`)
   builtin.wh              Topos builtins (`Type`, `Prop`, `⊤`, `⊥`, `Class`, `Assignable`, `Pointer`, streams, TLA+)
@@ -131,14 +109,9 @@ examples/                 Runnable programs & live-verified Literate Wombat PDFs
   lasenby_sta_octonions.w / .pdf    Literate verification: Lasenby STA-Octonions in Cl(1,3)
   baez_e7_three_generations.w/.pdf  Literate verification: Baez E7 three-generation structure
   unified_sta_e7_clifford11_1.w/.pdf Literate synthesis bridging Lasenby, Baez & Hamilton
-tests/                    25 unittest suites (184 tests, zero external Python dependencies)
-  test_selfhost_*.py      Zero-Python C99-seed bootstrap, Stage 0->3 fixed point, frontend parity, native tools, LSP, sciw & literate PDFs
-  test_codegen_c.py       C99 codegen, runtime, HAMT, TCO & optimization correctness
-  test_pipeline.py / test_engine.py / test_topos_sizes.py / test_doc_snippets.py
-  test_proofs.py / test_tla_checker.py / test_tla_proofs.py / test_multi_impl.py
-  test_actions.py / test_memory_safety.py / test_streams.py / test_std_selfhost.py
-  test_approx.py / test_sciw.py / test_lie_and_lit.py / test_clifford11_1_*.py / test_lasenby_baez_unified.py
-  test_lint.py / test_lsp.py
+tests/                    Pure zero-Python native test suite (`make test`)
+  run_tests.sh            End-to-end native runner (bootstrap fixed point, runtime, check, lint, proofs, TLA+, LSP, sciw, literate PDFs)
+  native/test_runtime.w   Native Wombat4 runtime/TCO/memory/streams/HAMT/regex/JSON verification
   a/                      Minimal runnable programs
   big/natUniqueIso.w      Complete Dedekind uniqueness proof for `NatSpec`
 ```
@@ -166,7 +139,7 @@ make bootstrap
 ./build/wombat_c literate      wlib runtime examples/clifford11_1_geometry.w /tmp/geom.pdf
 ./build/wombat_c build-c       wlib runtime examples/sciw_ga_tensor_units.w /tmp/sciw_demo
 
-# Run the full test suite (184 tests, including zero-Python bootstrap, native LSP & native literate PDFs)
+# Run the full zero-Python native test suite (bootstrap, runtime, check, lint, proofs, TLA+, LSP, sciw & all 6 literate PDFs)
 make test
 
 # Refresh bootstrap/wombat_c.c at milestones after verifying the fixed point

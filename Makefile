@@ -30,8 +30,8 @@ update-seed: bootstrap
 	cmp $(SEED) $(BUILD_DIR)/wombat_stage3.c
 	@echo "[bootstrap] Updated $(SEED) from verified fixed point"
 
-test:
-	python3 -m unittest discover -s tests -v
+test: bootstrap
+	./tests/run_tests.sh
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -52,16 +52,6 @@
           "default": "",
           "description": "Optional explicit path to the Wombat4 standard library (wlib) directory."
         },
-        "wombat.pythonPath": {
-          "type": "string",
-          "default": "python3",
-          "description": "Fallback Python 3 interpreter used only if build/wombat_c is not built and src/wlsp.py is present."
-        },
-        "wombat.serverPath": {
-          "type": "string",
-          "default": "",
-          "description": "Optional legacy fallback path to src/wlsp.py."
-        },
         "wombat.inlayHints.ghostParens": {
           "type": "boolean",
           "default": true,

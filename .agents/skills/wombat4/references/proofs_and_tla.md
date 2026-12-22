@@ -53,7 +53,9 @@ Include `wlib/spec/temporal.wh` (or `wombat.wh` + `builtin.wh`) for TLA+ operato
   2. State safety (`Spec Implies% □% Inv`) and liveness (`Spec Implies% (P ↝% Q)`).
   3. Run:
      ```bash
-     python3 src/wombat.py --lint --check-sizes --check-tla path/to/spec.w
+     ./build/wombat_c check wlib path/to/spec.w
+     ./build/wombat_c lint wlib path/to/spec.w
+     ./build/wombat_c check-tla wlib path/to/spec.w
      ```
      Mini-TLC explores the finite state graph and prints concrete stem + lasso
      counterexamples if any safety or liveness property fails.

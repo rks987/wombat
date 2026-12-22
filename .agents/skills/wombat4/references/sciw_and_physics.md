@@ -82,7 +82,8 @@ Prefix LaTeX prose/directives with `#%` (valid anywhere in a `.w` file, even bef
 - `#% @table Col1 | Col2 | ... : <list_var>` — render live Wombat `List` of tuples/records
 - Inline `@{var}` inside `#%` prose lines interpolates live LaTeX values.
 
-Compile to PDF (and optionally standalone `.tex`):
+Compile to PDF (or standalone `.tex`):
 ```bash
-python3 src/wombat.py path/to/paper.w --literate -o path/to/paper.pdf --tex path/to/paper.tex
+./build/wombat_c literate wlib runtime path/to/paper.w path/to/paper.pdf
+./build/wombat_c tex      wlib runtime path/to/paper.w path/to/paper.tex
 ```

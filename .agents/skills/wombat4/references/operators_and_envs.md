@@ -54,11 +54,11 @@ without colliding with core operator definitions:
 does), so standard Wombat function signatures like `Real * Real =>> Real` keep
 working verbatim.
 
-## 3. Precedence & Bracketing Linter (`--lint`)
+## 3. Precedence & Bracketing Linter (`lint`)
 
 Because custom mixfix operators can create subtle precedence surprises, always run:
 ```bash
-python3 src/wombat.py --lint path/to/file.w
+./build/wombat_c lint wlib path/to/file.w
 ```
 This checks rules `W001..W006` (ambiguous precedence, indentation/layout mismatch,
-missing brackets) and works live inside the Wombat4 LSP (`src/wlsp.py`).
+missing brackets) and works live inside the native Wombat4 LSP (`./build/wombat_c lsp wlib`).

@@ -121,42 +121,40 @@ lines, which may appear before `%/include`):
 | `a * b` in `wombat.wh` | `*` is tuple type product in `wombat.wh` | `a × b` in `wombat.wh`, or `a * b` in `sciw.wh` |
 | `Point([1,2]) + Point([3,4])` | Points are an affine `Torsor`, not vectors | `P2 - P1` (`Disp`), `P1 + d` (`Point`), `lerp` |
 | `a < b && b < c` | Comparisons are repeating chains natively | `a < b < c` (fail) or `a <? b <? c` (`Bool`) |
-| Writing code without running CLI | Parser precedence / narrowing bugs go unseen | Always run `python3 src/wombat.py ...` or native `wombat_c check`! |
+| Writing code without running CLI | Parser precedence / narrowing bugs go unseen | Always run `./build/wombat_c check wlib ...`! |
 | Putting `@⊥` in a non-final `~` branch | `@⊥` fails the branch and silently falls through to the next branch! | Put `@⊥` only in the **final** branch of `~`, or return a `Bool` and guard after `~` |
 | `local List(T) fn(x)` | Space/juxtaposition is left-associative (`(List(T) fn)(x)`) | Always write `local(List(T), fn(x))` when initializing with a call or `.field` |
 | Calling `emptyMap(unit)` / `m.keys()` | `emptyMap`, `emptyFinSet`, and `m.keys` are **values/properties**, not functions | Write `emptyMap`, `emptyFinSet`, and `m.keys` |
 
 ## 5. Mandatory Verification Workflow
 
-Always validate any Wombat4 file you create or edit before presenting it:
+Always validate any Wombat4 file you create or edit before presenting it (if `build/wombat_c` is not built yet, run `make bootstrap` — pure C99 seed, zero Python):
 
 ```bash
-# 1. Execute & check types/narrowing
-python3 src/wombat.py path/to/file.w
+# 0. Bootstrap the native self-hosted compiler (zero Python; C99 seed -> Stage 2)
+make bootstrap
 
-# 2. Run precedence/bracketing linter + Topos/Class size stratification check
-python3 src/wombat.py --lint --check-sizes path/to/file.w
+# 1. Static check (types, narrowing, Topos/Class sizes, local effect promotion)
+./build/wombat_c check wlib path/to/file.w
 
-# 3. Check Prop proofs (use --strict-proofs to forbid $TBS holes)
-python3 src/wombat.py --check-proofs path/to/file.w
+# 2. Run precedence/bracketing linter (W001..W006)
+./build/wombat_c lint wlib path/to/file.w
+
+# 3. Check Prop proofs (use strict-proofs to forbid $TBS holes)
+./build/wombat_c check-proofs wlib path/to/file.w
+./build/wombat_c strict-proofs wlib path/to/file.w
 
 # 4. Run Mini-TLC TLA+ temporal model checker (for TlaSpec files)
-python3 src/wombat.py --check-tla path/to/file.w
+./build/wombat_c check-tla wlib path/to/file.w
 
-# 5. Invoke a compiled procedure forwards or backwards (--rev)
-python3 src/wombat.py path/to/file.w --call fact 5
-python3 src/wombat.py path/to/file.w --call double 10 --rev
+# 5. Compile to a native C99 executable and run it
+./build/wombat_c build-c wlib runtime path/to/file.w /tmp/prog && /tmp/prog
 
 # 6. Build a live-verified Literate Wombat PDF (from #% LaTeX comments)
-python3 src/wombat.py path/to/file.w --literate -o path/to/file.pdf
+./build/wombat_c literate wlib runtime path/to/file.w path/to/file.pdf
 
-# 7. Compile to a native C99 executable (Stage 0 Python, or pure self-hosted `wombat_c`!)
-python3 src/wombat.py path/to/file.w --build-c -o /tmp/prog && /tmp/prog
-# Or bootstrap the native self-hosted compiler (Stage 1 -> Stage 2, zero Python!):
-python3 src/wombat.py compiler_w/wombat_c.w --build-c -o /tmp/wombat_s1
-/tmp/wombat_s1 build-c wlib runtime compiler_w/wombat_c.w /tmp/wombat_s2
-/tmp/wombat_s2 check   wlib path/to/file.w
-/tmp/wombat_s2 build-c wlib runtime path/to/file.w /tmp/prog
+# 7. Start the native stdio JSON-RPC 2.0 LSP server
+./build/wombat_c lsp wlib
 ```
 
 ## 6. Deeper References (Load Only When Needed)

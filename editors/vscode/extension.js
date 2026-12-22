@@ -1,5 +1,4 @@
-// extension.js -- Lightweight VS Code client for the native Wombat4 LSP (`build/wombat_c lsp`)
-// Falls back to `src/wlsp.py` if `build/wombat_c` has not yet been built.
+// extension.js -- Lightweight VS Code client for the pure-native Wombat4 LSP (`build/wombat_c lsp`)
 "use strict";
 
 const fs = require("fs");
@@ -41,52 +40,20 @@ function resolveNativeServer(context) {
   return null;
 }
 
-function resolveLegacyPythonServer(context) {
-  const cfg = vscode.workspace.getConfiguration("wombat");
-  const explicit = (cfg.get("serverPath") || "").trim();
-  if (explicit && fs.existsSync(explicit)) {
-    return explicit;
-  }
-  const folders = vscode.workspace.workspaceFolders || [];
-  for (const folder of folders) {
-    const candidate = path.join(folder.uri.fsPath, "src", "wlsp.py");
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  const bundled = path.resolve(context.extensionPath, "..", "..", "src", "wlsp.py");
-  if (fs.existsSync(bundled)) {
-    return bundled;
-  }
-  return null;
-}
-
 function activate(context) {
-  const cfg = vscode.workspace.getConfiguration("wombat");
-  let serverOptions = null;
-
   const nativeSrv = resolveNativeServer(context);
-  if (nativeSrv) {
-    serverOptions = {
-      command: nativeSrv.command,
-      args: nativeSrv.args,
-      transport: TransportKind.stdio,
-    };
-  } else {
-    const pythonPath = cfg.get("pythonPath") || "python3";
-    const serverPath = resolveLegacyPythonServer(context);
-    if (!serverPath) {
-      vscode.window.showWarningMessage(
-        "Wombat4 LSP: could not locate build/wombat_c (run 'make bootstrap') or src/wlsp.py. Set 'wombat.compilerPath' in VS Code settings."
-      );
-      return;
-    }
-    serverOptions = {
-      command: pythonPath,
-      args: [serverPath],
-      transport: TransportKind.stdio,
-    };
+  if (!nativeSrv) {
+    vscode.window.showWarningMessage(
+      "Wombat4 LSP: could not locate build/wombat_c. Run 'make bootstrap' or set 'wombat.compilerPath' in VS Code settings."
+    );
+    return;
   }
+
+  const serverOptions = {
+    command: nativeSrv.command,
+    args: nativeSrv.args,
+    transport: TransportKind.stdio,
+  };
 
   const clientOptions = {
     documentSelector: [{ scheme: "file", language: "wombat" }],
