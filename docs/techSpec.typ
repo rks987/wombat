@@ -427,7 +427,7 @@ A canonical TLA+ specification takes the form `Spec = Init And% □%[Next]_v And
 
 = Approximate Numbers, Floating Point, Intervals, and Probability
 
-Exact numeric types (`Nat isa Int isa Rational isa Real`) satisfy `CommutativeMonoid` and field axioms, justifying exact associative operators `+`, `×`, `-`, `/`. Approximate and uncertain quantities do *not* satisfy those algebraic laws, so Wombat4 refuses to let them hijack `+` or `×`, separating them into three honest layers:
+Exact numeric types (`Nat isa Int isa Rational isa Real`) satisfy `CommutativeMonoid` and field axioms, justifying exact associative operators `+`, `×`, `-`, `/`. In particular, `Nat` defines a *partial* subtraction `subNat : Nat * Nat => Nat` that succeeds iff $a >= b$ and fails when $a < b$ (so `3 - 5` fails on `Nat`). Because `Nat isa Int` and `-` combines `Nat`'s partial subtraction with `Int`'s total subtraction (`subInt : Int * Int =>> Int`), the expression `3 - 5` evaluates to `-2 : Int`: it succeeds in an `Int` (or `Rational`/`Real`) context, and fails cleanly in any `Nat` context (such as #raw("`n : Nat = 3 - 5") or passing `3 - 5` to a `Nat` parameter, where a surrounding `~` branch can handle the failure). Approximate and uncertain quantities do *not* satisfy those algebraic laws, so Wombat4 refuses to let them hijack `+` or `×`, separating them into three honest layers:
 
 == Machine Floating Point (`Float64`, `FiniteFloat64`) and Repeating Choice Chains (`+'`/`-'`, `×'`/`/'`)
 

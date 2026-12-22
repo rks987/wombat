@@ -7,7 +7,7 @@ RUNTIME      ?= runtime
 SEED         ?= bootstrap/wombat_c.c
 COMPILER_SRC ?= compiler_w/wombat_c.w
 
-.PHONY: all bootstrap update-seed test clean
+.PHONY: all bootstrap update-seed test test-quick clean
 
 all: bootstrap
 
@@ -32,6 +32,9 @@ update-seed: bootstrap
 
 test: bootstrap
 	./tests/run_tests.sh
+
+test-quick: bootstrap
+	WOMBAT_TEST_QUICK=1 ./tests/run_tests.sh
 
 clean:
 	rm -rf $(BUILD_DIR)

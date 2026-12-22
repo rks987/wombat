@@ -1230,6 +1230,23 @@ WRes w_sub(WVal a, WVal b) {
     return w_fail("unsupported operands for '-'");
 }
 
+WRes w_assert_nat(WVal v) {
+    WRes dv = w_deref(v);
+    if (!dv.ok) return dv;
+    if (dv.val.tag != W_INT) return w_fail("Nat constraint failed: expected integer");
+    if (dv.val.as.i < 0) return w_fail("Nat constraint failed: negative value");
+    return w_ok(dv.val);
+}
+
+WRes w_sub_nat(WVal a, WVal b) {
+    WRes da = w_assert_nat(a);
+    if (!da.ok) return da;
+    WRes db = w_assert_nat(b);
+    if (!db.ok) return db;
+    if (da.val.as.i < db.val.as.i) return w_fail("Nat subtraction underflow: a < b");
+    return w_ok(w_int(da.val.as.i - db.val.as.i));
+}
+
 WRes w_mul(WVal a, WVal b) {
     WRes da = w_deref(a);
     if (!da.ok) return da;

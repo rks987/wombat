@@ -149,6 +149,7 @@
   ("listContains", mkBi("w_list_contains", 2)),
   ("listSetAt", mkBi("w_list_set_at", 3)),
   ("sortIntPairs", mkBi("w_sort_int_pairs", 1)),
+  ("subNat", mkBi("w_sub_nat", 2)),
   ("parMap", mkBi("w_par_map", 2)),
   ("parFold", mkBi("w_par_fold", 3)),
   ("parBoth", mkBi("w_par_both", 2)),
@@ -458,6 +459,26 @@
     } ~
     { : Bool.false }
   )
+};
+
+`isNatTypeAst = { Any`node =>> Bool :
+  unwrapLevel(node) | (
+    { : $ = AstNode.ident `nm;
+      ({ : nm = "Nat"; Bool.true } ~ { : nm = "Nat64"; Bool.true } ~ { : Bool.false })(unit)
+    } ~ { : Bool.false }
+  )
+};
+
+`lhsHasNatAnnot = { Any`lhs =>> Bool :
+  `u = unwrapLevel(lhs);
+  ({ : isOp(u, OP_SPECIFY_TYPE) = Bool.true;
+     u | (
+       { : $ = AstNode.call `cp;
+         `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+         ({ : ms.length = 2; isNatTypeAst(ms.at(1)) } ~ { : Bool.false })(unit)
+       } ~ { : Bool.false }
+     )
+   } ~ { : Bool.false })(unit)
 };
 
 `isPointerTypeAst = { Any`node =>> Bool :
@@ -1341,7 +1362,12 @@
                   `lhsMs = unwrapLevel(ms.at(0)) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
                   ({ : lhsMs.length = 1;
                      `callPB = emitPatBindRef.get;
-                     callPB(Bool.true, lhsMs.at(0), valExpr, ctx0)
+                     ({ : isNatTypeAst(ms.at(1)) = Bool.true;
+                        (`nv, `c1) = ctxTmp(ctx0, "nat");
+                        `c2 = ctxEmitFailErr(c1, "WRes " + nv + " = w_assert_nat(" + valExpr + "); ", nv);
+                        callPB(Bool.true, lhsMs.at(0), nv + ".val", c2)
+                      } ~
+                      { : callPB(Bool.true, lhsMs.at(0), valExpr, ctx0) })(unit)
                    } ~ { : ctx0 })(unit)
                 } ~ { : ctx0 })(unit)
              } ~ { : ctx0 }
@@ -1380,7 +1406,12 @@
                           } ~ { : Bool.false }
                         );
                         `callPB = emitPatBindRef.get;
-                        ({ : isRefType = Bool.false;
+                        ({ : isNatTypeAst(cp.left) = Bool.true;
+                           (`dv, `c1) = ctxTmp(ctx0, "pnat");
+                           `c2 = ctxEmitFailErr(c1, "WRes " + dv + " = w_assert_nat(" + valExpr + "); ", dv);
+                           callPB(Bool.true, argU, dv + ".val", c2)
+                         } ~
+                         { : isRefType = Bool.false;
                            (`dv, `c1) = ctxTmp(ctx0, "pd");
                            `c2 = ctxEmitFailErr(c1, "WRes " + dv + " = w_deref(" + valExpr + "); ", dv);
                            callPB(Bool.true, argU, dv + ".val", c2)
@@ -1494,7 +1525,8 @@
     ({ : codIsNonRef = Bool.true;
        (`dv, `s4) = ctxTmp(subRef.get, "retd");
        `closePart = ({ : uLoc = Bool.true; "w_close_owner(_frame_owner); " } ~ { : "" })(unit);
-       subRef := ctxEmit(s4, "WRes " + dv + " = w_deref(" + resExprRef.get + "); if (!" + dv + ".ok) { " + closePart + "return " + dv + "; }");
+       `chkFn = ({ : cData.hasCodomain = Bool.true; isNatTypeAst(cData.codomain) = Bool.true; "w_assert_nat" } ~ { : "w_deref" })(unit);
+       subRef := ctxEmit(s4, "WRes " + dv + " = " + chkFn + "(" + resExprRef.get + "); if (!" + dv + ".ok) { " + closePart + "return " + dv + "; }");
        resExprRef := dv + ".val"
      } ~ { : unit })(unit);
 
@@ -1695,7 +1727,8 @@
                       })(unit);
       (`resExpr1, `bCtx3) = ({ : codIsNonRef = Bool.true;
                                (`dv, `bt) = ctxTmp(bCtx2, "retd");
-                               `be = ctxEmitFailErr(bt, "WRes " + dv + " = w_deref(" + resExpr0 + "); ", dv);
+                               `chkFn = ({ : br.hasCodomain = Bool.true; isNatTypeAst(br.codomain) = Bool.true; "w_assert_nat" } ~ { : "w_deref" })(unit);
+                               `be = ctxEmitFailErr(bt, "WRes " + dv + " = " + chkFn + "(" + resExpr0 + "); ", dv);
                                (dv + ".val", be)
                              } ~ { : (resExpr0, bCtx2) })(unit);
       `bCtx4 = ({ : bUsesLoc = Bool.true;
@@ -1818,14 +1851,19 @@
             })(unit)
          } ~
          { :
-           (`rhsV, `c1) = callEE(eqP.right, ctx0, bname, Bool.false, Bool.false);
-           ({ : globalsRef.get.has(bname) = Bool.true; c1.fnName = "w_main";
+           (`rhsV0, `c1) = callEE(eqP.right, ctx0, bname, Bool.false, Bool.false);
+           (`rhsV, `c1b) = ({ : lhsHasNatAnnot(eqP.left) = Bool.true;
+                              (`nv, `ct) = ctxTmp(c1, "bnat");
+                              `ce = ctxEmitFailErr(ct, "WRes " + nv + " = w_assert_nat(" + rhsV0 + "); ", nv);
+                              (nv + ".val", ce)
+                            } ~ { : (rhsV0, c1) })(unit);
+           ({ : globalsRef.get.has(bname) = Bool.true; c1b.fnName = "w_main";
               `gvar = globalsRef.get.get(bname);
-              `c2 = ctxEmit(c1, gvar + " = " + rhsV + ";");
+              `c2 = ctxEmit(c1b, gvar + " = " + rhsV + ";");
               (gvar, c2)
             } ~
             { :
-              (`cvar, `c2) = ctxTmp(c1, cIdent(bname));
+              (`cvar, `c2) = ctxTmp(c1b, cIdent(bname));
               `c3 = ctxEmit(c2, "WVal " + cvar + " = " + rhsV + "; (void)" + cvar + ";");
               `c4 = ctxBindLocal(c3, bname, cvar);
               (cvar, c4)

@@ -75,7 +75,7 @@ run_out="$("$TMPD/test_runtime" 2>&1)"
 assert_contains "compiled test_runtime.w executes cleanly" "$run_out" "[native-runtime] ALL CHECKS PASSED"
 
 echo "=== 3. Static Checker (Topos Sizes, Memory, Streams, Effect Promotion) ==="
-for ex in topos_and_classes complex_impls nat_impls list_impls vect_rigidity rational_and_set nat_monoid_clean tla_counter_and_mutex approx_numbers sciw_ga_tensor_units; do
+for ex in topos_and_classes complex_impls nat_impls list_impls vect_rigidity rational_and_set nat_monoid_clean tla_counter_and_mutex approx_numbers; do
   if out="$("$BIN" check "$WLIB" "examples/${ex}.w" 2>&1)"; then
     ok "check examples/${ex}.w"
   else
@@ -230,31 +230,25 @@ assert_contains "LSP inlayHint emits ghost parens" "$LSP_OUT" '"label":"("'
 assert_contains "LSP completion expands \\box to □%" "$LSP_OUT" '"newText":"□%"'
 assert_contains "LSP completion lists Bool.true" "$LSP_OUT" '"label":"true"'
 
-echo "=== 8. Native Scientific Engines & Literate Wombat PDFs ==="
-"$BIN" build-c "$WLIB" "$RT" examples/sciw_ga_tensor_units.w "$TMPD/sciw_demo" >/dev/null
-sciw_res="$("$TMPD/sciw_demo")"
-if [ "$sciw_res" = "6" ]; then
-  ok "sciw_ga_tensor_units.w native binary outputs 6"
+echo "=== 8. Native Literate Wombat PDFs & -I External Include Paths ==="
+if [ "${WOMBAT_TEST_QUICK:-0}" = "1" ]; then
+  ok "literate PDF skipped (WOMBAT_TEST_QUICK=1)"
 else
-  fail "sciw_ga_tensor_units.w output" "expected 6, got $sciw_res"
-fi
-
-for f in clifford11_1_witt_demo clifford11_1_geometry clifford11_1_strings lasenby_sta_octonions baez_e7_three_generations unified_sta_e7_clifford11_1; do
-  if "$BIN" literate "$WLIB" "$RT" "examples/${f}.w" "$TMPD/${f}.pdf" "$TMPD/${f}.tex" >/dev/null 2>&1; then
-    magic="$(head -c 5 "$TMPD/${f}.pdf")"
-    if [ "$magic" = "%PDF-" ] && grep -qF '\mathrm{verified}\;\checkmark' "$TMPD/${f}.tex"; then
-      ok "literate PDF + live @verify: examples/${f}.w"
+  if "$BIN" literate "$WLIB" "$RT" examples/literate_demo.w "$TMPD/literate_demo.pdf" "$TMPD/literate_demo.tex" >/dev/null 2>&1; then
+    magic="$(head -c 5 "$TMPD/literate_demo.pdf")"
+    if [ "$magic" = "%PDF-" ] && grep -qF '\mathrm{verified}\;\checkmark' "$TMPD/literate_demo.tex"; then
+      ok "literate PDF + live @verify: examples/literate_demo.w"
     else
-      fail "literate PDF output check: examples/${f}.w" "invalid PDF header or missing verified mark"
+      fail "literate PDF output check: examples/literate_demo.w" "invalid PDF header or missing verified mark"
     fi
   else
-    fail "literate build failed: examples/${f}.w"
+    fail "literate build failed: examples/literate_demo.w"
   fi
-done
+fi
 
-# Negative @verify check
+# Negative @verify check (core wombat.wh, no sciw needed)
 cat > "$TMPD/bad_lit.w" <<EOF
-%/include $(realpath "$WLIB/sciw.wh")
+%/include $WH
 \`badCheck = (2 + 2 == 5);
 #% @verify 2 + 2 = 5 : badCheck
 badCheck
@@ -263,6 +257,25 @@ if out="$("$BIN" tex "$WLIB" "$RT" "$TMPD/bad_lit.w" "$TMPD/bad_lit.tex" 2>&1)";
   fail "literate aborts on false @verify" "unexpectedly succeeded"
 else
   assert_contains "literate aborts on false @verify" "$out" "@verify 'badCheck'"
+fi
+
+# External library include path `-I <dir>` check (used by companion repos like wombat-sciw)
+mkdir -p "$TMPD/extlib"
+cat > "$TMPD/extlib/ext_math.wh" <<EOF
+%/include wombat.wh
+\`extTriple = { Nat\`n =>> Nat : n × 3 };
+EOF
+cat > "$TMPD/use_ext.w" <<EOF
+%/include ext_math.wh
+%/include $WLIB/std/io.wh
+print(toString(extTriple(14)));
+unit
+EOF
+if out="$("$BIN" -I "$TMPD/extlib" build-c "$WLIB" "$RT" "$TMPD/use_ext.w" "$TMPD/use_ext_bin" 2>&1)"; then
+  ext_out="$("$TMPD/use_ext_bin" 2>&1)"
+  assert_contains "-I external library include path compiles and runs (42)" "$ext_out" "42"
+else
+  fail "-I external library include path" "$out"
 fi
 
 echo "=== 9. Law-Guarded Contract Verification (LAWS.wh / PROOF.w) ==="

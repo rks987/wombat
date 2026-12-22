@@ -190,5 +190,20 @@ sumSq100 = 328350;
 pbL = 2001000;
 pbR = 25;
 
+# 10. Partial Nat subtraction combining with Int subtraction (`3 - 5` = `-2 : Int`, fails in Nat context!)
+subNat(5, 3) = 2;
+({ : subNat(3, 5); Bool.false } ~ { : Bool.true })(unit) = Bool.true;
+`iSub : Int = 3 - 5;
+iSub = 0 - 2;
+`nSubOk : Nat = 5 - 3;
+nSubOk = 2;
+({ : `nSubBad : Nat = 3 - 5; Bool.false } ~ { : Bool.true })(unit) = Bool.true;
+`incNat = { Nat`n =>> Nat : n + 1 };
+incNat(5 - 3) = 3;
+({ : incNat(3 - 5); Bool.false } ~ { : Bool.true })(unit) = Bool.true;
+`retNatFail = { Int`a * Int`b => Nat : a - b };
+retNatFail(5, 3) = 2;
+({ : retNatFail(3, 5); Bool.false } ~ { : Bool.true })(unit) = Bool.true;
+
 print("[native-runtime] ALL CHECKS PASSED");
 unit

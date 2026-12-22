@@ -54,6 +54,16 @@
     )
   };
 
+  # Partial subtraction on Nat: succeeds iff a >= b (fails when a < b).
+  # Combines via `+` with total `Int` subtraction so `3 - 5` yields `-2 : Int`
+  # (succeeding in an `Int` context and failing cleanly in a `Nat` context).
+  `subNat : Nat * Nat => Nat = { Nat`a * Nat`b => Nat :
+    (a, b) | (
+      { : $ = (`x, zero) ; x }
+    + { : $ = (succ `x, succ `y) ; subNat(x, y) }
+    )
+  };
+
   `leNat% : Nat * Nat =>> Prop = { Nat`m * Nat`n =>> Prop :
     ∃%{ Nat`k =>> Prop : addNat(m, k) =% n }
   };

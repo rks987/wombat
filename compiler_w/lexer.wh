@@ -20,6 +20,7 @@
 `SyntaxErrInfo = < : `file : String; `line : Nat; `col : Nat; `msg : String; >;
 `LAST_SYNTAX_ERR = static(SyntaxErrInfo, @<SyntaxErrInfo : file = ""; line = 1; col = 0; msg = "";>);
 `LEX_AUTO_SCIW = static(Bool, Bool.false);
+`LEX_INCLUDE_PATHS = static(List(String), []);
 
 `clearSyntaxErr = { Unit _ ~>> Unit :
   LAST_SYNTAX_ERR := @<SyntaxErrInfo : file = ""; line = 1; col = 0; msg = "";>;
@@ -310,20 +311,53 @@
   hit
 };
 
-# Resolve `%^import dotted.pkg` against `wlibDir` or current file directory
+# Resolve `%^import dotted.pkg` against `wlibDir`, `-I` include paths, or current file directory
 `resolveImportPkg = { String`pkg * String`wlibDir * String`fromFile ~>> String :
   `parts = strSplit(pkg, ".");
   `baseDir = pathDirname(fromFile);
-  `cand1 = ({ : parts.length >= 2; parts.at(0) = "wombat";
-              `sub = strJoin("/", listSlice(parts, 1, parts.length));
-              pathJoin(wlibDir, sub + ".wh")
-            } ~ { : "" })(unit);
-  `cand2 = ({ : pkg = "wombat.core"; pathJoin(wlibDir, "wombat.wh") } ~ { : "" })(unit);
-  `cand3 = pathJoin(baseDir, strJoin("/", parts) + ".wh");
-  ({ : cand1.length > 0; fileExists(cand1) = Bool.true; pathAbs(cand1) } ~
-   { : cand2.length > 0; fileExists(cand2) = Bool.true; pathAbs(cand2) } ~
-   { : fileExists(cand3) = Bool.true; pathAbs(cand3) } ~
-   { : "" })(unit)
+  `searchDirs = listConcat([wlibDir], LEX_INCLUDE_PATHS.get);
+  `found = local String "";
+  for `sd in searchDirs do
+    ({ : found.get.length = 0;
+       `c1 = ({ : parts.length >= 2; parts.at(0) = "wombat";
+                 `sub = strJoin("/", listSlice(parts, 1, parts.length));
+                 pathJoin(sd, sub + ".wh")
+               } ~ { : "" })(unit);
+       `c2 = ({ : pkg = "wombat.core"; pathJoin(sd, "wombat.wh") } ~ { : "" })(unit);
+       `c3 = pathJoin(sd, strJoin("/", parts) + ".wh");
+       ({ : c1.length > 0; fileExists(c1) = Bool.true; found := pathAbs(c1) } ~
+        { : c2.length > 0; fileExists(c2) = Bool.true; found := pathAbs(c2) } ~
+        { : fileExists(c3) = Bool.true; found := pathAbs(c3) } ~
+        { : unit })(unit)
+     } ~ { : unit })(unit)
+  od;
+  ({ : found.get.length > 0; found.get } ~
+   { :
+     `candLocal = pathJoin(baseDir, strJoin("/", parts) + ".wh");
+     ({ : fileExists(candLocal) = Bool.true; pathAbs(candLocal) } ~ { : "" })(unit)
+   })(unit)
+};
+
+# Resolve `%/include <rel>` relative to current file, `wlibDir`, or `-I` include paths
+`resolveIncludeFile = { String`incRel * String`wlibDir * String`fromFile ~>> String :
+  `c0 = ({ : startsWith(incRel, "/") = Bool.true; incRel } ~
+         { : pathJoin(pathDirname(fromFile), incRel) })(unit);
+  ({ : fileExists(c0) = Bool.true; pathAbs(c0) } ~
+   { :
+     `searchDirs = listConcat([wlibDir], LEX_INCLUDE_PATHS.get);
+     `found = local String "";
+     for `sd in searchDirs do
+       ({ : found.get.length = 0;
+          `c1 = pathJoin(sd, incRel);
+          ({ : fileExists(c1) = Bool.true; found := pathAbs(c1) } ~
+           { : startsWith(incRel, "../wlib/") = Bool.true;
+             `c2 = pathJoin(sd, strSlice(incRel, 8, incRel.length));
+             ({ : fileExists(c2) = Bool.true; found := pathAbs(c2) } ~ { : unit })(unit)
+           } ~ { : unit })(unit)
+        } ~ { : unit })(unit)
+     od;
+     ({ : found.get.length > 0; found.get } ~ { : pathAbs(c0) })(unit)
+   })(unit)
 };
 
 # Core recursive file/source lexer (returns List(Token) matching `src/lexer.py`!)
@@ -375,9 +409,7 @@
      # `%/include <path>` and `%/token ...`
      { : startsWith(rest0, "%/include ") = Bool.true;
        `incRel = strTrim(strSlice(rest0, 10, rest0.length));
-       `incPath = ({ : startsWith(incRel, "/") = Bool.true; incRel } ~
-                   { : pathJoin(pathDirname(absPath), incRel) })(unit);
-       `incAbs = pathAbs(incPath);
+       `incAbs = resolveIncludeFile(incRel, wlibDir, absPath);
        ({ : seenRef.get.has(incAbs) = Bool.false;
           lexSourceWithState(wlibDir, incAbs, readFile(incAbs), Bool.false, seenRef, opsRef, outRef)
         } ~ { : unit })(unit)

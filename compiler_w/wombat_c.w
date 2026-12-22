@@ -17,18 +17,18 @@
 
 # compiler_w/wombat_c.w -- Self-Hosted Wombat4 Native Compiler, Prover, Model Checker, LSP & Literate PDF
 #
-# Usage:
-#   wombat_c check         <wlib_dir> <input.w>
-#   wombat_c lint          <wlib_dir> <input.w>
-#   wombat_c check-proofs  <wlib_dir> <input.w>
-#   wombat_c strict-proofs <wlib_dir> <input.w>
-#   wombat_c check-tla     <wlib_dir> <input.w>
-#   wombat_c verify-laws   <wlib_dir> <laws_dir | laws.wh proof.w>
-#   wombat_c lsp           [wlib_dir]
-#   wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>
-#   wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]
-#   wombat_c emit-c        <wlib_dir> <input.w> <output.c>
-#   wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>
+# Usage (optional repeatable `-I <dir>` include/import search paths anywhere):
+#   wombat_c [-I <dir>]... check         <wlib_dir> <input.w>
+#   wombat_c [-I <dir>]... lint          <wlib_dir> <input.w>
+#   wombat_c [-I <dir>]... check-proofs  <wlib_dir> <input.w>
+#   wombat_c [-I <dir>]... strict-proofs <wlib_dir> <input.w>
+#   wombat_c [-I <dir>]... check-tla     <wlib_dir> <input.w>
+#   wombat_c [-I <dir>]... verify-laws   <wlib_dir> <laws_dir | laws.wh proof.w>
+#   wombat_c [-I <dir>]... lsp           [wlib_dir]
+#   wombat_c [-I <dir>]... tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>
+#   wombat_c [-I <dir>]... literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]
+#   wombat_c [-I <dir>]... emit-c        <wlib_dir> <input.w> <output.c>
+#   wombat_c [-I <dir>]... build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>
 #
 # Bootstrap fixed-point sequence:
 #   Stage 0 (Python): python3 src/wombat.py compiler_w/wombat_c.w --build-c -o stage1
@@ -36,7 +36,28 @@
 #   Stage 2 (Native): ./stage2 emit-c  wlib compiler_w/wombat_c.w stage3.c
 #   Verify fixed point: diff -u stage2.c stage3.c  (0 bytes diff!)
 
-`args = cliArgs();
+`rawArgs = cliArgs();
+`argsRef = local List(String) [];
+`ai = local Nat 0;
+`parseCliFlags = { :
+  ({ : ai.get < rawArgs.length;
+     `a = rawArgs.at(ai.get);
+     ({ : a = "-I"; ai.get + 1 < rawArgs.length;
+        LEX_INCLUDE_PATHS := listAppend(LEX_INCLUDE_PATHS.get, pathAbs(rawArgs.at(ai.get + 1)));
+        ai +:= 2; parseCliFlags()
+      } ~
+      { : startsWith(a, "-I") = Bool.true; a.length > 2;
+        LEX_INCLUDE_PATHS := listAppend(LEX_INCLUDE_PATHS.get, pathAbs(strSlice(a, 2, a.length)));
+        ai +:= 1; parseCliFlags()
+      } ~
+      { :
+        argsRef := listAppend(argsRef.get, a);
+        ai +:= 1; parseCliFlags()
+      })(unit)
+   } ~ { : unit })(unit)
+};
+parseCliFlags();
+`args = argsRef.get;
 `mode = ({ : args.length > 0; args.at(0) } ~ { : "" })(unit);
 
 `runStaticCheck = { Any`ast ~>> CheckReport :
@@ -251,7 +272,7 @@
     } ~ { : Bool.false })(unit)
  } ~
  { :
-   eprint("Usage:\n  wombat_c check         <wlib_dir> <input.w>\n  wombat_c lint          <wlib_dir> <input.w>\n  wombat_c check-proofs  <wlib_dir> <input.w>\n  wombat_c strict-proofs <wlib_dir> <input.w>\n  wombat_c check-tla     <wlib_dir> <input.w>\n  wombat_c verify-laws   <wlib_dir> <laws_dir | laws.wh proof.w>\n  wombat_c lsp           [wlib_dir]\n  wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>\n  wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]\n  wombat_c emit-c        <wlib_dir> <input.w> <output.c>\n  wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>");
+   eprint("Usage (optional repeatable -I <dir> include paths):\n  wombat_c check         <wlib_dir> <input.w>\n  wombat_c lint          <wlib_dir> <input.w>\n  wombat_c check-proofs  <wlib_dir> <input.w>\n  wombat_c strict-proofs <wlib_dir> <input.w>\n  wombat_c check-tla     <wlib_dir> <input.w>\n  wombat_c verify-laws   <wlib_dir> <laws_dir | laws.wh proof.w>\n  wombat_c lsp           [wlib_dir]\n  wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>\n  wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]\n  wombat_c emit-c        <wlib_dir> <input.w> <output.c>\n  wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>");
    Bool.false
  })(unit);
 

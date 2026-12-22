@@ -449,13 +449,23 @@
      `tmpBin = tmpBase + ".bin";
      `tmpJson = tmpBase + ".json";
 
-     # Build instrumented source: prepend std/json + sciw/latex (before sciw overrides!), append capture epilogue
+     # Build instrumented source: prepend std/json + optional sciw/latex (via wlibDir or -I paths!)
      `absWlib = pathAbs(wlibDir);
-     `prefix = strJoin("\n", [
-       "%/include " + pathJoin(absWlib, "wombat.wh"),
-       "%/include " + pathJoin(absWlib, "std/json.wh"),
-       "%/include " + pathJoin(absWlib, "sciw/latex.wh")
-     ]) + "\n";
+     `sciwLatexPath = resolveIncludeFile("sciw/latex.wh", absWlib, absSrc);
+     `hasSciwLatex = fileExists(sciwLatexPath);
+     `prefix = ({ : hasSciwLatex = Bool.true;
+                  strJoin("\n", [
+                    "%/include " + pathJoin(absWlib, "wombat.wh"),
+                    "%/include " + pathJoin(absWlib, "std/json.wh"),
+                    "%/include " + sciwLatexPath
+                  ]) + "\n"
+                } ~
+                { :
+                  strJoin("\n", [
+                    "%/include " + pathJoin(absWlib, "wombat.wh"),
+                    "%/include " + pathJoin(absWlib, "std/json.wh")
+                  ]) + "\n"
+                })(unit);
 
      `epLines = local(List(String), [
        "`wlitVals__ = local List(Any) [];",
@@ -464,8 +474,10 @@
        "`wlitTabs__ = local List(Any) [];"
      ]);
      for `v in evalVars.get do
+       `fmtCall = ({ : hasSciwLatex = Bool.true; "valToLatex(" + v + ", Bool.false)" } ~
+                   { : "toString(" + v + ")" })(unit);
        epLines := listAppend(epLines.get,
-         "wlitVals__ := listAppend(wlitVals__.get, (" + litQuoteWombatStr(v) + ", JsonVal.jStr(valToLatex(" + v + ", Bool.false))));");
+         "wlitVals__ := listAppend(wlitVals__.get, (" + litQuoteWombatStr(v) + ", JsonVal.jStr(" + fmtCall + ")));");
        epLines := listAppend(epLines.get,
          "wlitIsTrue__ := listAppend(wlitIsTrue__.get, (" + litQuoteWombatStr(v) + ", JsonVal.jBool(({ : valTag(" + v + ") = \"bool\"; " + v + " = Bool.true; Bool.true } ~ { : Bool.false })(unit))));")
      od;
@@ -477,8 +489,10 @@
        (`tk, `tv, `thdrs) = ts;
        `hq = local List(String) [];
        for `h in thdrs do hq := listAppend(hq.get, litQuoteWombatStr(h)) od;
+       `tabCall = ({ : hasSciwLatex = Bool.true; "renderTableLatex(" + tv + ", [" + strJoin(", ", hq.get) + "])" } ~
+                   { : "toString(" + tv + ")" })(unit);
        epLines := listAppend(epLines.get,
-         "wlitTabs__ := listAppend(wlitTabs__.get, (" + litQuoteWombatStr(tk) + ", JsonVal.jStr(renderTableLatex(" + tv + ", [" + strJoin(", ", hq.get) + "]))));")
+         "wlitTabs__ := listAppend(wlitTabs__.get, (" + litQuoteWombatStr(tk) + ", JsonVal.jStr(" + tabCall + ")));")
      od;
      epLines := listAppend(epLines.get,
        "writeFile(" + litQuoteWombatStr(tmpJson) + ", jsonEncode(jObjPairs([(\"vals\", jObjPairs(wlitVals__.get)), (\"isTrue\", jObjPairs(wlitIsTrue__.get)), (\"bools\", jObjPairs(wlitBools__.get)), (\"tables\", jObjPairs(wlitTabs__.get))])));");

@@ -4,9 +4,10 @@
 
 > **Read the PDFs directly on GitHub:**
 > [Technical Specification (`techSpec.pdf`)](docs/techSpec.pdf) ·
-> [Scientific Wombat (`sciw.pdf`)](docs/sciw.pdf) ·
 > [Principled Optimizations (`optimizations.pdf`)](docs/optimizations.pdf) ·
 > [Future Plans (`futurePlans.pdf`)](docs/futurePlans.pdf)
+>
+> *Scientific Wombat (`sciw`, Geometric Algebra, Tensors, Torsors/SI Units, and the 6 live-verified physics papers) lives in the companion repository `wombat-sciw` (linked via `-I ../wombat-sciw/wlib`).*
 
 ## Key Ideas
 
@@ -23,95 +24,53 @@
 - **Executable TLA+ temporal logic (`□%`, `◇%`, `◇□%`, `□◇%`, `↝%`):** Temporal properties over `TimeOrder` histories are first-class `Prop`s checked both symbolically (`--check-proofs`) and against concrete state spaces via a built-in Mini-TLC finite-state model checker (`--check-tla`).
 - **Honest approximate numbers (`Float64`, `Interval`, `Dist`/`RV`):** Machine floats (`Float64`), outward-rounded `Interval`s, and marginal probability distributions (`Dist`) do *not* falsely claim exact associative `+`/`×`. Instead, `FiniteFloat64 isa Rational` (pullback of `Float64` and `Real`), repeating non-associative `+'` and `×'` pass all flat operands at once (enabling single-rounding Shewchuk summation while preserving explicit nested rounding `(a +' b) +' c`), and correlated uncertainty is modeled via Markov-category random variables `RV(Ω, T) = Ω =>> T` with `Dist.pushforward` vs explicit independent `Dist.convolveAdd`.
 - **Scientific Wombat (`sciw.wh`) & Literate Wombat PDFs (`--literate`):** Including `wlib/sciw.wh` installs a Julia/Fortran-friendly operator environment with Matrices (`A \ b`), variance-tracked rank-$(p,q)$ Tensors, Geometric Algebra `Cl(p,q,r)`, Torsors & SI Units, plus exact algebraic physics libraries (`ClC`/`Cl(11,1)` spinors, 26D BosonicString/Virasoro oscillators, Lasenby STA-Octonions, and Baez $E_7$ three-generation structure). Literate `#%` LaTeX comments with live `@eval`/`@verify`/`@table` tags compile directly into publication-ready, execution-verified PDFs.
-- **Self-hosted native C99 toolchain (`compiler_w/` + `wlib/sciw/` + `runtime/`):** Wombat4 compiles itself — including the lexer, dynamic mixfix parser, static checker (mugen universes, memory safety, streams, local effect encapsulation), precedence/bracketing linter (`lint`), Mitchell–Bénabou & TLA+ formal proof checker (`check-proofs`/`strict-proofs`), Mini-TLC finite-state TLA+ model checker (`check-tla`), JSON-RPC 2.0 Language Server (`lsp`), Literate Wombat PDF generator (`tex`/`literate`), full pure-Wombat4 scientific engines (`wlib/sciw/`: exact $\mathbb{Q}[i]$ Clifford algebras `ClC`, real `Cl(p,q,r)`, linear algebra/tensors, torsors/SI units, 26D BosonicString/Virasoro, Lasenby STA-Octonions, Baez $E_7$), and C99 codegen (`emit-c`/`build-c`) — into a single portable `-Wall -Wextra -Werror`-clean C99 binary (`build/wombat_c`) bootstrapped directly from `bootstrap/wombat_c.c` with **zero Python required**, achieving a verified **Stage 2 == Stage 3 bit-for-bit fixed point** backed by principled Class 1–4 optimizations (persistent 32-way HAMT `Map`/`FinSet`, bump-arena allocator, inline `~` fallback beta-reduction, inline statement `for` loops, direct method calls, dead-code elimination, and self tail-call elimination — yielding a 3.3×–3.5× native speedup).
+- **Self-hosted native C99 toolchain (`compiler_w/` + `runtime/`):** Wombat4 compiles itself — including the lexer (with `-I <dir>` external library search paths), dynamic mixfix parser, static checker (mugen universes, memory safety, streams, local effect encapsulation, mechanical structural-descent `=>>` totality, and parallel purity), precedence/bracketing linter (`lint`), Mitchell–Bénabou & TLA+ formal proof checker (`check-proofs`/`strict-proofs`), Mini-TLC finite-state TLA+ model checker (`check-tla`), law-guarded contract verifier (`verify-laws` for `LAWS.wh`/`PROOF.w`), JSON-RPC 2.0 Language Server (`lsp`), Literate Wombat PDF generator (`tex`/`literate`), and C99 codegen (`emit-c`/`build-c`) — into a single portable `-Wall -Wextra -Werror`-clean C99 binary (`build/wombat_c`) bootstrapped directly from `bootstrap/wombat_c.c` with **zero Python required**, achieving a verified **Stage 2 == Stage 3 bit-for-bit fixed point** backed by thread-local 9-class slabs with 24-bit RC headers, Perceus in-place reuse, and structured binary fork-join parallelism (`parMap`, `parFold`, `parBoth`, `parRangeMap`).
 
 ## Repository Layout
 
 ```text
 docs/
   techSpec.typ / .pdf     Unified Wombat4 Technical Specification (Topos core, TLA+,
-                          Streams, Four-Tier Memory Safety, Appendices A–C)
-  sciw.typ / .pdf         Scientific Wombat (`sciw`): Matrices, Tensors, GA Cl(p,q,r), Torsors, SI Units
-  optimizations.typ/.pdf  Principled, sound compiler & runtime optimization architecture (Class 1–4)
-  futurePlans.typ / .pdf  Long-term architecture, formal specification & self-hosting roadmap
+                          Streams, Four-Tier Memory Safety, Nat partial subtraction)
+  optimizations.typ/.pdf  Principled, sound compiler & runtime optimization architecture
+  futurePlans.typ / .pdf  Long-term architecture, verification & post-self-hosting roadmap
 compiler_w/               Self-hosted Wombat4 native toolchain (Stage 2 == Stage 3 fixed point, zero Python)
   ast.wh                  Algebraic AST (`DisjointUnion` + `Structure`), source spans & universe-aware printer
-  lexer.wh                Self-hosted Wombat4 lexer (`%/include`, `%^import`, dynamic operators, in-memory buffers)
+  lexer.wh                Self-hosted Wombat4 lexer (`%/include`, `%^import`, `-I` search paths, dynamic operators)
   operator.wh             Dynamic mixfix/repeating/choice operator table (`%^operator`, `%^overrideOperator`)
   parser.wh               Self-hosted dynamic mixfix operator-precedence parser (100% AST parity + span tracking)
-  typecheck.wh            Self-hosted static checker (mugen universes, memory safety, streams, effect promotion)
+  totality.wh             Mechanical structural-descent totality checker for `=>>` (single/lex/mutual/Euclidean)
+  typecheck.wh            Self-hosted static checker (mugen universes, memory, streams, effect promotion, parallel purity)
   lint.wh                 Self-hosted precedence, bracketing & layout linter (W001..W006 + Quick Fixes)
   proof_core.wh           Self-hosted Mitchell–Bénabou term/formula normalization, substitution & alpha/eta equality
   proof.wh                Self-hosted formal `Prop` & TLA+ proof checker (`$TBS` hole tracking, strict mode)
   tla.wh                  Self-hosted Mini-TLC finite-state TLA+ model checker (BFS, Tarjan SCC, WF%/SF% fairness)
+  laws.wh                 Law-guarded contract verifier (`verify-laws` for `LAWS.wh` / `PROOF.w`)
   lsp.wh                  Self-hosted JSON-RPC 2.0 Language Server Protocol (stdio: diagnostics, hover, goto-def, inlay hints)
   lit.wh                  Self-hosted Literate Wombat (`#%` LaTeX + live `@eval`/`@verify`/`@table` -> `.tex` & `.pdf`)
-  codegen_c.wh            Self-hosted Wombat4 -> C99 codegen (inline `~`/`for`, direct methods, TCO, sciw DCE)
-  wombat_c.w              All-in-one native CLI (`check`, `lint`, `check-proofs`, `strict-proofs`, `check-tla`, `lsp`, `tex`, `literate`, `emit-c`, `build-c`)
+  codegen_c.wh            Self-hosted Wombat4 -> C99 codegen (Perceus `*_uniq` reuse, inline `~`/`for`, direct methods, TCO)
+  wombat_c.w              All-in-one native CLI (`check`, `lint`, `check-proofs`, `strict-proofs`, `check-tla`, `verify-laws`, `lsp`, `tex`, `literate`, `emit-c`, `build-c`)
   lex_cli.w / parse_cli.w Standalone native lexer & parser CLIs
 bootstrap/
   wombat_c.c              Checked-in portable C99 bootstrap seed (compile with `cc`, zero Python!)
-Makefile                  `make bootstrap` (zero-Python C99 seed build), `make update-seed`, `make test`
+Makefile                  `make bootstrap`, `make update-seed`, `make test`, `make test-quick`
 runtime/
-  wombat_rt.h / .c        Zero-UB C99 runtime (32-way HAMT `Map`/`FinSet`, persistent `WListBuf`,
-                          4 MB bump arena, generational refs, `TimeOrder` undo log, lazy streams, thin OS I/O)
+  wombat_rt.h / .c        Zero-UB C99 runtime (9-class TLS slabs + 24-bit RC, Perceus in-place reuse,
+                          32-way HAMT `Map`/`FinSet`, binary fork-join `parMap`/`parFold`/`parBoth`,
+                          TLS generational refs & `TimeOrder` undo log, lazy streams, thin OS I/O)
 .agents/skills/wombat4/   Cross-agent AI programming skill (`SKILL.md` + `references/`)
 editors/
   vscode/                 VS Code extension (TextMate grammar, auto-closing brackets, native `wombat_c lsp` client)
 wlib/
   wombat.wh               Core lexical rules & AST operators (`wombat.core`)
-  builtin.wh              Topos builtins (`Type`, `Prop`, `⊤`, `⊥`, `Class`, `Assignable`, `Pointer`, streams, TLA+)
-  sciw.wh                 Scientific Wombat (`sciw`): Julia/Fortran operators, linalg, tensors, GA, torsors, SI units
-  std/                    Self-hosting standard library
-    string.wh             Strings & POSIX regex utilities (`wombat.std.string`)
-    list.wh               Higher-order & persistent list operations (`wombat.std.list`)
-    map.wh                Persistent `Map` & `FinSet` backed by 32-way HAMT (`wombat.std.map`)
-    io.wh                 Thin OS/file/path/process/stdio `Action` boundary (`wombat.std.io`)
-    math.wh               Pure `<math.h>`, bitwise, and runtime introspection primitives (`wombat.std.math`)
-    json.wh               Pure Wombat4 RFC 8259 JSON parser & encoder (`wombat.std.json`)
-  sciw/                   Pure-Wombat4 scientific engines (compiled natively to C99!)
-    rat.wh                Exact Gaussian rationals Q[i] (`CFrac`)
-    linalg.wh             Vectors, Matrices, variance-tracked Tensors, `A \ b`, `det`, `inv`
-    ga.wh                 Real `Cl(p,q,r)` & exact Q[i] `ClC(p,q,r)` (`Cl11_1`, `STAC`, Witt spinors)
-    torsor.wh             Affine `Point`/`Disp`, `TempC`/`Epoch`, multiplicative SI `Quantity`
-    sym.wh                Exact 26D `BosonicString` oscillators, `Virasoro(c)` PBW/Verma, `A_n` roots
-    oct_e7.wh             Lasenby STA-Octonions (`G2`/`SU(3)` RREF) & Baez `E7` 3-generations
-    dispatch.wh / latex.wh / all.wh  Polymorphic sciw operators & live value -> LaTeX renderer
-  spec/                   Formal mathematical & physics specifications (14 libraries)
-    rigidity.wh           `SmallCategory`, locally small `Category`, `initialUniqueIso`
-    nat.wh                Dedekind's 4-axiom `NatSpec`, arithmetic via `isEqual`, `Nat64`/`Fin`
-    list.wh               Rigid `List(X)` spec, derived ops, covariant `isa` lift
-    temporal.wh           TLA+ temporal specification structures & proof combinators
-    approx.wh             Approximate number specs (`ApproxListOp`, `ApproxArith`, `ProbSpace`)
-    linalg.wh             Vectors, Matrices, and variance-tracked rank-(p,q) Tensors
-    ga.wh                 Geometric Algebra `Cl(p,q,r)` and Matrix/Tensor <-> GA bridge
-    torsor.wh             Formal `Torsor(G)`, affine `Point`/`Disp`, `TempC`, `Epoch`
-    units.wh              Multiplicative R_{>0}-torsor SI dimensional analysis
-    lie.wh                Complexified Clifford algebras `ClC`, Lie algebras & Spin(11,1) / `Cl(11,1)`
-    sm.wh                 Standard Model / Hamilton `Cl(11,1)` particle charges & Witt spinors
-    symbolic.wh           26D BosonicString oscillator algebra & Virasoro L_m commutators
-    octonion.wh           Lasenby STA-Octonions & `Cl(1,3)` embeddings
-    e7.wh                 Baez E7 three-generation algebraic structure
-examples/                 Runnable programs & live-verified Literate Wombat PDFs
-  topos_and_classes.w     Small Topos (`Complex`, `⊤`/`⊥`, `Nat//[42]`) vs `Class`, `TypeCat`, `CAT`
-  complex_impls.w         `Complex` as small rigid `Structure` and Cartesian/Polar `NewType`
-  nat_impls.w             `NatUnary` & canonical `NatBinary`, O(log n) `🕱` add, fast converter
-  list_impls.w            `ConsList`, `ArrayList`, and quotient `RopeList` with pragmas
-  vect_rigidity.w         Baez Stuff/Structure/Property: coordinate-free `Vect` vs rigid `CoordVect`
-  rational_and_set.w      Quotient vs reduced `Rational`; `FinSet(X)` order-independence
-  nat_monoid_clean.w      Monoid proof for `(Nat, addNat, zero)` against `wlib/spec/nat.wh`
-  tla_counter_and_mutex.w Executable TLA+ Bounded Counter & Peterson's 2-process Mutex (`--check-tla`)
-  approx_numbers.w        `Float64` repeating `+'`/`×'`, outward-rounded `Interval`, `Dist` & `RV`
-  sciw_ga_tensor_units.w  Scientific Wombat showcase: `A \ b`, `Tensor`, `VGA3`/`PGA3`, `Torsor`, SI units
-  clifford11_1_witt_demo.w / .pdf   Literate demo: Witt basis & Cl(11,1) spinor charges
-  clifford11_1_geometry.w / .pdf    Literate verification: Hamilton Cl(11,1) geometry & Standard Model
-  clifford11_1_strings.w / .pdf     Literate verification: Hamilton 26D BosonicString & Virasoro algebra
-  lasenby_sta_octonions.w / .pdf    Literate verification: Lasenby STA-Octonions in Cl(1,3)
-  baez_e7_three_generations.w/.pdf  Literate verification: Baez E7 three-generation structure
-  unified_sta_e7_clifford11_1.w/.pdf Literate synthesis bridging Lasenby, Baez & Hamilton
-tests/                    Pure zero-Python native test suite (`make test`)
-  run_tests.sh            End-to-end native runner (bootstrap fixed point, runtime, check, lint, proofs, TLA+, LSP, sciw, literate PDFs)
-  native/test_runtime.w   Native Wombat4 runtime/TCO/memory/streams/HAMT/regex/JSON verification
+  builtin.wh              Topos builtins (`Type`, `Prop`, `⊤`, `⊥`, `Class`, `subNat`, `Assignable`, `Pointer`, streams, TLA+)
+  std/                    Self-hosting standard library (`string`, `list` + `par*`, `map`, `io`, `math`, `json`)
+  spec/                   Core formal specifications (`rigidity`, `nat`, `list`, `temporal`, `approx`)
+examples/                 Runnable core programs, `laws_demo/` contract example & `literate_demo.w`
+tests/                    Pure zero-Python native test suite (`make test` / `make test-quick`)
+  run_tests.sh            End-to-end native runner (11 sections)
+  native/test_slab_rc.c   C99 runtime verification (TLS slabs, 24-bit RC, Perceus reuse, 4-thread isolation)
+  native/test_runtime.w   Native Wombat4 runtime/TCO/memory/streams/HAMT/Perceus/fork-join/Nat-sub checks
   a/                      Minimal runnable programs
   big/natUniqueIso.w      Complete Dedekind uniqueness proof for `NatSpec`
 ```

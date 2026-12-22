@@ -108,6 +108,7 @@
 `{(75)["+"](75)} = $builtin.addOrCombine;
 `{(74)["~" ](74)} = $builtin.fallbackCombine;
 `{(75)["-"](76)} = $builtin.subtract;
+`subNat = $builtin.subNat;
 `{(80)["×"](80)} = $builtin.multiply;
 `{(80)["/"](81)} = $builtin.divide;
 `{(85)["^"](84)} = $builtin.exponent;

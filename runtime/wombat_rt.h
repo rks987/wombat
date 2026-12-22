@@ -372,6 +372,8 @@ WRes w_eq_or_fail(WVal a, WVal b);
 WRes w_cmp_op(const char *op, WVal a, WVal b, bool as_bool);
 WRes w_add(WVal a, WVal b);
 WRes w_sub(WVal a, WVal b);
+WRes w_sub_nat(WVal a, WVal b);
+WRes w_assert_nat(WVal v);
 WRes w_mul(WVal a, WVal b);
 WRes w_div(WVal a, WVal b);
 WRes w_pow(WVal a, WVal b);
