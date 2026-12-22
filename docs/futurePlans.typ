@@ -287,12 +287,41 @@ Verify genuine self-hosting via the classic 3-stage bootstrap test — *now impl
 3. *Stage 2 $arrow$ Stage 3:* `stage2 emit-c` (pure native Wombat4, zero Python) statically checks and compiles `compiler_w/wombat_c.w` $arrow$ `stage3.c`.
 4. *Fixed-Point Gate (Verified):* `stage2.c == stage3.c` *bit-for-bit* (0 bytes difference), 18/18 repository `.w` files match Python ASTs character-for-character (995,075 AST chars), 19/19 repository programs pass the self-hosted static checker (`compiler_w/typecheck.wh` — mugen universes, `Assignable(Assignable)` ban, stream purity/totality, local effect encapsulation promoting 51 compiler functions from `~>>` to `=>>`, and `DisjointUnion` tag checking), and the full 176-test suite passes.
 
-== Phase 4 (Stage 3): Port Tooling & Physics Libraries, Then Retire Python
+== Phase 4 (Stage 3): Port Tooling & Physics Libraries, Then Retire Python _(Completed)_
 
-Once `wombat2` is self-hosted and fast:
-1. Port `wproof.py` (with opaque `.wi` caching & built-in `omega`), `wtla.py`, `wlint.py`, `wlsp.py`, and `wlit.py` into Wombat4 (now running at native speed — sub-100ms LSP diagnostics and instant `--check-tla`!).
-2. Port `sciw` libraries (`wga`, `wsym`, `woct_e7`, tensors, units) directly into `wlib/sciw/` — making them first-class inspectable Wombat4 libraries rather than opaque Python internals.
-3. Keep `src/` only as a tagged historical/bootstrap archive (or remove it from the default build once release binaries bootstrap from `wombat2`).
+All verification tools (`compiler_w/{lint,proof_core,proof,tla,laws,lsp,lit}.wh`), pure-Wombat4 scientific engines (`wlib/sciw/*.wh`), and the zero-Python C99 bootstrap seed (`bootstrap/wombat_c.c`) are now self-hosted and verified at fixed point (`bootstrap/wombat_c.c == Stage 2 == Stage 3`), and all legacy Python `src/` and `tests/*.py` files have been retired (archived separately in `~/sw/pywombat`).
+
+= Five-Stage Post-Self-Hosting Roadmap (Lessons from Bend 2 / BendRT / BendTT)
+
+Bend 2's architectural shift — away from interaction nets toward a single-C-file runtime (`BendRT`), sub-second explicit proof checking (`BendTT`), and human-specified `LAWS` / AI-proved `PROOF` contracts — converges closely with Wombat4 while highlighting five concrete upgrades ordered by clean architectural dependency:
+
+#table(
+  columns: (auto, 1fr, 1fr, auto),
+  inset: 5pt,
+  [*Stage*], [*Feature*], [*Wombat4 Architecture*], [*Status*],
+  [*B1*],
+  [*`LAWS.wh` / `PROOF.w` Contract Gate (`verify-laws`)*],
+  [Parses `LAWS.wh` independently, runs `typeCheckAst` + zero-`$TBS` `checkAstProofs` + Mini-TLC `checkTlaAst`, and checks alpha-equivalent coverage to block omitted or weakened laws],
+  [Implemented],
+  [*B2*],
+  [*Mechanical Structural-Descent Totality for `=>>`*],
+  [Static pass in `compiler_w/typecheck.wh` + `proof.wh` verifying structural descent on `Nat`, `List`, `DisjointUnion`, and `bitShr` for `=>>` functions and inductive `Prop` proofs (nudging general recursion to `=>`)],
+  [Planned],
+  [*B3*],
+  [*Thread-Local Slab + Freelist Arena with RC Headers*],
+  [Extends `runtime/wombat_rt.c`'s bump arena into per-thread size-class slabs with a compact 24-bit reference-count + hotness header word for pure `WVal` cells],
+  [Planned],
+  [*B4*],
+  [*Selective Per-Type Reference Counting & In-Place Reuse*],
+  [Compiler hotness/uniqueness analysis in `compiler_w/codegen_c.wh` emitting `w_dup`/`w_drop` only for shared types and Perceus-style in-place reuse (`rc == 1`) for `List`, `Map`, `Structure`, and `GA` — without forcing manual `+` clone syntax on users],
+  [Planned],
+  [*B5*],
+  [*Structured, Contention-Free Fork-Join Parallelism*],
+  [Pure `parMap`, `parFold`, `parBoth` over proven-total `=>>` (and auto-promoted `~>>` $arrow$ `=>>`) functions, lowering from the single C99 file to lock-free CPU pthread fork-join (and optional CUDA/Metal kernels for `sciw` workloads)],
+  [Planned],
+)
+
+*Deliberate non-goals (where Wombat4 keeps its own design):* Wombat4 retains its stratified Topos/Class hierarchy (`Type : Class`, rejecting `Type : Type` statically) rather than relying on affine `Type : Type`, infers sharing/RC in the backend instead of requiring explicit `+` duplication annotations in source code, and preserves TLA+ temporal logic (`□%`, `◇%`, `WF%`, `SF%`), rigidity (`∃!%`), reversible arrows (`<=>>`), and custom mixfix environments (`sciw.wh`).
 
 = Future Chapters _(Placeholder)_
 

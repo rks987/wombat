@@ -1,0 +1,47 @@
+# examples/laws_demo/LAWS.wh -- Human-Authored Mathematical & Temporal Contract
+#
+# In Wombat4's law-guarded workflow (inspired by Bend 2's LAWS.bend / PROOF.bend),
+# humans (or spec authors) declare non-negotiable algebraic and temporal laws here.
+# Any implementation + PROOF.w must pass:
+#   ./build/wombat_c verify-laws wlib examples/laws_demo
+# which parses LAWS.wh independently so PROOF.w cannot weaken, shadow, or omit
+# a law, forbids all `$TBS` proof holes, and runs Mini-TLC on every TLA+ law.
+
+%^import wombat.spec.nat
+%^import wombat.spec.temporal
+
+`zero = Nat.zero;
+`succ = Nat.succ;
+`add  = Nat.addNat;
+
+# --- 1. Algebraic Laws (Mitchell-Bénabou Prop) ---
+
+`AddZeroRight% : Prop =
+  ∀%{ Nat`n =>> Prop : add(n, zero) =% n };
+
+`AddAssoc% : Prop =
+  ∀%{ Nat`x * Nat`y * Nat`z =>> Prop :
+    add(x, add(y, z)) =% add(add(x, y), z)
+  };
+
+# --- 2. Behavioral & Temporal Laws (TLA+ Safety + Liveness) ---
+
+`CounterState = < : `n : Nat; `done : Bool; >;
+
+`CounterVars = { CounterState`s =>> Nat * Bool : (s.n, s.done) };
+
+`CounterInit : StateProp(CounterState) =
+  { CounterState`s =>> Prop : (s.n =% 0) And% (s.done =% Bool.false) };
+
+`CounterStep : StepProp(CounterState) =
+  { CounterState`s * CounterState`s' =>> Prop :
+    ((s.n <% 5) And% (s'.n =% s.n + 1) And% (s'.done =% Bool.false))
+    Or%
+    ((s.n =% 5) And% (s'.n =% s.n) And% (s'.done =% Bool.true))
+  };
+
+`CounterSpec : TempProp(CounterState) =
+  CounterInit And% □%[CounterStep]_CounterVars And% WF%(CounterVars, CounterStep);
+
+`CounterSafe% = CounterSpec Implies% □%{ CounterState`s =>> Prop : s.n <=% 5 };
+`CounterLive% = CounterSpec Implies% ◇□%{ CounterState`s =>> Prop : s.done =% Bool.true };

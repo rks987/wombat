@@ -20,7 +20,17 @@
 `VerifiedTheorem = < :
   `name : String;
   `proposition : String;
+  `formula : Any;
   `complete : Bool;
+>;
+
+`DeclaredLaw = < :
+  `name : String;
+  `kind : String;
+  `proposition : String;
+  `formula : Any;
+  `file : String;
+  `line : Nat;
 >;
 
 `ProofReport = < :
@@ -29,6 +39,8 @@
   `theorems : List(VerifiedTheorem);
   `holes : List(ProofHole);
   `errors : List(String);
+  `declaredLaws : List(DeclaredLaw);
+  `finalCtx : Any;
 >;
 
 # --- Symbolic Term Language (`PTerm`) ---

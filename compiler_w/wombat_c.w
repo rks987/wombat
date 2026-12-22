@@ -10,6 +10,7 @@
 %/include proof_core.wh
 %/include proof.wh
 %/include tla.wh
+%/include laws.wh
 %/include lsp.wh
 %/include lit.wh
 
@@ -21,6 +22,7 @@
 #   wombat_c check-proofs  <wlib_dir> <input.w>
 #   wombat_c strict-proofs <wlib_dir> <input.w>
 #   wombat_c check-tla     <wlib_dir> <input.w>
+#   wombat_c verify-laws   <wlib_dir> <laws_dir | laws.wh proof.w>
 #   wombat_c lsp           [wlib_dir]
 #   wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>
 #   wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]
@@ -160,6 +162,35 @@
       rep.ok
     } ~ { : Bool.false })(unit)
  } ~
+ { : mode = "verify-laws"; args.length >= 3;
+   `wlibDir = args.at(1);
+   (`rOk, `lf, `pf, `rErr) = ({ : args.length >= 4;
+     (Bool.true, args.at(2), args.at(3), "")
+    } ~
+    { : resolveLawsDir(args.at(2)) })(unit);
+   ({ : rOk = Bool.false;
+      eprint("[laws] ERROR: " + rErr);
+      Bool.false
+    } ~
+    { :
+      `rep = verifyLawsFiles(wlibDir, lf, pf);
+      for `it in rep.items do
+        ({ : it.status = "PASS";
+           print("[laws] PASS [" + it.kind + "] " + it.name + " — " + it.detail)
+         } ~
+         { :
+           eprint("[laws] " + it.status + " [" + it.kind + "] " + it.name + " — " + it.detail)
+         })(unit)
+      od;
+      for `e in rep.errors do
+        eprint("[laws] ERROR: " + e)
+      od;
+      ({ : rep.ok = Bool.true;
+         print("[laws] OK (" + toString(rep.items.length) + "/" + toString(rep.items.length) + " laws verified, 0 $TBS holes)");
+         Bool.true
+       } ~ { : Bool.false })(unit)
+    })(unit)
+ } ~
  { : mode = "lsp";
    `wlibDir = ({ : args.length >= 2; args.at(1) } ~ { : "wlib" })(unit);
    runLspServer(wlibDir);
@@ -218,7 +249,7 @@
     } ~ { : Bool.false })(unit)
  } ~
  { :
-   eprint("Usage:\n  wombat_c check         <wlib_dir> <input.w>\n  wombat_c lint          <wlib_dir> <input.w>\n  wombat_c check-proofs  <wlib_dir> <input.w>\n  wombat_c strict-proofs <wlib_dir> <input.w>\n  wombat_c check-tla     <wlib_dir> <input.w>\n  wombat_c lsp           [wlib_dir]\n  wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>\n  wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]\n  wombat_c emit-c        <wlib_dir> <input.w> <output.c>\n  wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>");
+   eprint("Usage:\n  wombat_c check         <wlib_dir> <input.w>\n  wombat_c lint          <wlib_dir> <input.w>\n  wombat_c check-proofs  <wlib_dir> <input.w>\n  wombat_c strict-proofs <wlib_dir> <input.w>\n  wombat_c check-tla     <wlib_dir> <input.w>\n  wombat_c verify-laws   <wlib_dir> <laws_dir | laws.wh proof.w>\n  wombat_c lsp           [wlib_dir]\n  wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>\n  wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]\n  wombat_c emit-c        <wlib_dir> <input.w> <output.c>\n  wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>");
    Bool.false
  })(unit);
 

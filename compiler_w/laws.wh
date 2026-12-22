@@ -1,0 +1,259 @@
+# compiler_w/laws.wh -- Law-Guarded Contract Verification (`LAWS.wh` / `PROOF.w`)
+# Inspired by Bend 2's `LAWS.bend` / `PROOF.bend` workflow, unified with
+# Wombat4's Mitchell-Bénabou `Prop` prover (`proof.wh`), Mini-TLC finite-state
+# TLA+ model checker (`tla.wh`), and Topos/memory/stream static checker
+# (`typecheck.wh`).
+#
+# Guarantees:
+#   1. `LAWS.wh` is parsed independently so `PROOF.w` cannot silently weaken,
+#      shadow, or omit a declared law.
+#   2. `PROOF.w` must pass static type/Topos/memory/stream checks (`typeCheckAst`).
+#   3. `PROOF.w` must pass strict proof checking with ZERO `$TBS` holes
+#      (`checkAstProofs`) and Mini-TLC with ZERO failing TLA+ properties
+#      (`checkTlaAst`).
+#   4. Every law declared in `LAWS.wh` (named `: Prop`, TLA+ `Implies%`, or
+#      `$TBS` obligation) must be discharged in `PROOF.w` by an alpha-equivalent
+#      complete formal proof or passing unmodified TLA+ model-check result.
+
+%^package wombat.compiler.laws
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.compiler.ast
+%^import wombat.compiler.parser
+%^import wombat.compiler.typecheck
+%^import wombat.compiler.proof_core
+%^import wombat.compiler.proof
+%^import wombat.compiler.tla
+
+`LawCheckItem = < :
+  `name : String;
+  `kind : String;
+  `status : String;
+  `detail : String;
+>;
+
+`LawsReport = < :
+  `ok : Bool;
+  `lawsFile : String;
+  `proofFile : String;
+  `items : List(LawCheckItem);
+  `errors : List(String);
+>;
+
+`lawsHasHeaderInclude = { String`src =>> Bool :
+  ({ : strContains(src, "wombat.wh") = Bool.true; Bool.true } ~
+   { : strContains(src, "sciw.wh") = Bool.true; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`lawsParseFile = { String`wlibDir * String`filePath ~>> (Bool * Any * String) :
+  `abs = pathAbs(filePath);
+  ({ : fileExists(abs) = Bool.false;
+     (Bool.false, unit, "file not found: " + filePath)
+   } ~
+   { :
+     `raw = readFile(abs);
+     `src = ({ : lawsHasHeaderInclude(raw) = Bool.true; raw } ~
+             { : "%/include " + pathJoin(pathAbs(wlibDir), "wombat.wh") + "\n" + raw })(unit);
+     (`ok, `ast, `err) = parseSourceResult(wlibDir, abs, src);
+     ({ : ok = Bool.true; (Bool.true, ast, "") } ~
+      { :
+        `loc = ({ : err.file.length > 0; err.file + ":" + toString(err.line) + ":" + toString(err.col) } ~
+                { : abs + ":" + toString(err.line) + ":" + toString(err.col) })(unit);
+        (Bool.false, unit, "syntax error at " + loc + ": " + err.msg)
+      })(unit)
+   })(unit)
+};
+
+`lawsSamePath = { String`a * String`b =>> Bool :
+  ({ : a = b; Bool.true } ~
+   { : a.length > 0; b.length > 0; pathAbs(a) = pathAbs(b); Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`verifyLawsFiles = { String`wlibDir * String`lawsPath * String`proofPath ~>> LawsReport :
+  `absLaws = pathAbs(lawsPath);
+  `absProof = pathAbs(proofPath);
+  `errorsRef = local List(String) [];
+  `itemsRef = local List(LawCheckItem) [];
+
+  # Gate 1: Parse LAWS.wh independently and extract all laws declared directly in it
+  (`lOk, `lawsAst, `lErr) = lawsParseFile(wlibDir, absLaws);
+  ({ : lOk = Bool.false;
+     errorsRef := listAppend(errorsRef.get, "LAWS parse failed: " + lErr)
+   } ~
+   { :
+     # Gate 2: Parse PROOF.w
+     (`pOk, `proofAst, `pErr) = lawsParseFile(wlibDir, absProof);
+     ({ : pOk = Bool.false;
+        errorsRef := listAppend(errorsRef.get, "PROOF parse failed: " + pErr)
+      } ~
+      { :
+        `lawsProofRep = checkAstProofs(lawsAst);
+        `lawsOnly = local List(DeclaredLaw) [];
+        for `dl in lawsProofRep.declaredLaws do
+          ({ : lawsSamePath(dl.file, absLaws) = Bool.true;
+             lawsOnly := listAppend(lawsOnly.get, dl)
+           } ~ { : unit })(unit)
+        od;
+
+        ({ : lawsOnly.get.length = 0;
+           errorsRef := listAppend(errorsRef.get, "No laws declared in " + lawsPath + " (expected `: Prop = ...`, TLA+ `Implies%`, or `: <Prop> = $TBS`)")
+         } ~
+         { :
+           # Gate 2b: Static check (Topos sizes, memory safety, pure streams, local effects)
+           `tcRep = typeCheckAst(proofAst);
+           ({ : tcRep.ok = Bool.false;
+              for `e in tcRep.errors do
+                errorsRef := listAppend(errorsRef.get, "typecheck: " + e)
+              od
+            } ~ { : unit })(unit);
+
+           # Gate 3a: Strict Mitchell-Benabou proof check on PROOF.w (ZERO user $TBS holes!)
+           `absWlib = pathAbs(wlibDir);
+           `proofRep = checkAstProofs(proofAst);
+           ({ : proofRep.ok = Bool.false;
+              for `e in proofRep.errors do
+                errorsRef := listAppend(errorsRef.get, "proof: " + e)
+              od
+            } ~ { : unit })(unit);
+           for `h in proofRep.holes do
+             `isStdlibStub = ({ : startsWith(h.location, absWlib) = Bool.true;
+                                  startsWith(h.location, absProof) = Bool.false;
+                                  Bool.true } ~ { : Bool.false })(unit);
+             ({ : isStdlibStub = Bool.false;
+                errorsRef := listAppend(errorsRef.get, "unfilled $TBS hole in " + h.theorem + " (" + h.location + "): " + h.expected)
+              } ~ { : unit })(unit)
+           od;
+
+           # Gate 3b: Mini-TLC finite-state model check on PROOF.w
+           `tlaRep = checkTlaAst(proofAst, 20000);
+           for `e in tlaRep.errors do
+             errorsRef := listAppend(errorsRef.get, "tla: " + e)
+           od;
+           `tlaPassedByName = local Map(String, ModelCheckResult) emptyMap;
+           `tlaFailedByName = local Map(String, ModelCheckResult) emptyMap;
+           for `tr in tlaRep.results do
+             ({ : tr.ok = Bool.true;
+                tlaPassedByName := tlaPassedByName.get.put(tr.propertyName, tr)
+              } ~
+              { :
+                tlaFailedByName := tlaFailedByName.get.put(tr.propertyName, tr);
+                errorsRef := listAppend(errorsRef.get, "tla FAIL " + tr.propertyName + ": " + tr.message)
+              })(unit)
+           od;
+
+           # Track latest declared formula by name in PROOF.w to detect weakening/shadowing
+           `proofDeclByName = local Map(String, DeclaredLaw) emptyMap;
+           for `pd in proofRep.declaredLaws do
+             proofDeclByName := proofDeclByName.get.put(pd.name, pd)
+           od;
+
+           `lawsCtx = lawsProofRep.finalCtx;
+           `proofCtx = proofRep.finalCtx;
+
+           # Gate 4: Anti-weakening coverage check for every law in LAWS.wh
+           for `law in lawsOnly.get do
+             `lawNorm = normalizeFormula(law.formula, lawsCtx, 0);
+             # Check if any complete formal theorem in PROOF.w proves an alpha-equivalent formula
+             `matchedThm = local String "";
+             for `thm in proofRep.theorems do
+               ({ : matchedThm.get.length = 0; thm.complete = Bool.true;
+                  `thmNorm = normalizeFormula(thm.formula, proofCtx, 0);
+                  ({ : formulasAlphaEquiv(lawNorm, thmNorm, proofCtx, emptyMap) = Bool.true;
+                     matchedThm := thm.name
+                   } ~ { : unit })(unit)
+                } ~ { : unit })(unit)
+             od;
+
+             ({ : matchedThm.get.length > 0;
+                itemsRef := listAppend(itemsRef.get, @<LawCheckItem :
+                  name = law.name; kind = law.kind; status = "PASS";
+                  detail = "proved by " + matchedThm.get;
+                >)
+              } ~
+              { : law.kind = "tla"; tlaPassedByName.get.has(law.name) = Bool.true;
+                # Verify PROOF.w did NOT weaken or redefine this TLA+ law!
+                `tlaMatchOk = ({ : proofDeclByName.get.has(law.name) = Bool.true;
+                                 `pd = proofDeclByName.get.get(law.name);
+                                 `pdNorm = normalizeFormula(pd.formula, proofCtx, 0);
+                                 formulasAlphaEquiv(lawNorm, pdNorm, proofCtx, emptyMap)
+                               } ~ { : Bool.false })(unit);
+                ({ : tlaMatchOk = Bool.true;
+                   `tr = tlaPassedByName.get.get(law.name);
+                   itemsRef := listAppend(itemsRef.get, @<LawCheckItem :
+                     name = law.name; kind = "tla"; status = "PASS";
+                     detail = "Mini-TLC OK (" + tr.message + ")";
+                   >)
+                 } ~
+                 { :
+                   `msg = "TLA+ law '" + law.name + "' in PROOF.w does not match LAWS.wh (possible weakening)";
+                   itemsRef := listAppend(itemsRef.get, @<LawCheckItem :
+                     name = law.name; kind = "tla"; status = "WEAKENED";
+                     detail = msg;
+                   >);
+                   errorsRef := listAppend(errorsRef.get, msg)
+                 })(unit)
+              } ~
+              { : law.kind = "tla"; tlaFailedByName.get.has(law.name) = Bool.true;
+                `tr = tlaFailedByName.get.get(law.name);
+                itemsRef := listAppend(itemsRef.get, @<LawCheckItem :
+                  name = law.name; kind = "tla"; status = "FAIL";
+                  detail = "Mini-TLC FAIL: " + tr.message;
+                >)
+              } ~
+              { :
+                # Detect whether the law name was weakened in PROOF.w vs simply missing a proof
+                `wasWeakened = ({ : proofDeclByName.get.has(law.name) = Bool.true;
+                                  `pd = proofDeclByName.get.get(law.name);
+                                  `pdNorm = normalizeFormula(pd.formula, proofCtx, 0);
+                                  ({ : formulasAlphaEquiv(lawNorm, pdNorm, proofCtx, emptyMap) = Bool.false; Bool.true } ~ { : Bool.false })(unit)
+                                } ~ { : Bool.false })(unit);
+                ({ : wasWeakened = Bool.true;
+                   `msg = "Law '" + law.name + "' was weakened or altered in PROOF.w";
+                   itemsRef := listAppend(itemsRef.get, @<LawCheckItem :
+                     name = law.name; kind = law.kind; status = "WEAKENED";
+                     detail = msg;
+                   >);
+                   errorsRef := listAppend(errorsRef.get, msg)
+                 } ~
+                 { :
+                   `msg = "Missing complete proof for law '" + law.name + "' : " + law.proposition;
+                   itemsRef := listAppend(itemsRef.get, @<LawCheckItem :
+                     name = law.name; kind = law.kind; status = "MISSING";
+                     detail = msg;
+                   >);
+                   errorsRef := listAppend(errorsRef.get, msg)
+                 })(unit)
+              })(unit)
+           od
+         })(unit)
+      })(unit)
+   })(unit);
+
+  `allOk = ({ : errorsRef.get.length = 0; itemsRef.get.length > 0; Bool.true } ~ { : Bool.false })(unit);
+  @<LawsReport :
+    ok = allOk;
+    lawsFile = absLaws;
+    proofFile = absProof;
+    items = itemsRef.get;
+    errors = errorsRef.get;
+  >
+};
+
+`resolveLawsDir = { String`dirPath ~>> (Bool * String * String * String) :
+  `absDir = pathAbs(dirPath);
+  `lf = ({ : fileExists(pathJoin(absDir, "LAWS.wh")) = Bool.true; pathJoin(absDir, "LAWS.wh") } ~
+         { : fileExists(pathJoin(absDir, "LAWS.w")) = Bool.true; pathJoin(absDir, "LAWS.w") } ~
+         { : "" })(unit);
+  `pf = ({ : fileExists(pathJoin(absDir, "PROOF.w")) = Bool.true; pathJoin(absDir, "PROOF.w") } ~
+         { : fileExists(pathJoin(absDir, "PROOF.wh")) = Bool.true; pathJoin(absDir, "PROOF.wh") } ~
+         { : "" })(unit);
+  ({ : lf.length = 0; (Bool.false, "", "", "No LAWS.wh (or LAWS.w) found in " + dirPath) } ~
+   { : pf.length = 0; (Bool.false, "", "", "No PROOF.w (or PROOF.wh) found in " + dirPath) } ~
+   { : (Bool.true, lf, pf, "") })(unit)
+};
+
+%^export all

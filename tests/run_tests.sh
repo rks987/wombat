@@ -256,6 +256,72 @@ else
   assert_contains "literate aborts on false @verify" "$out" "@verify 'badCheck'"
 fi
 
+echo "=== 9. Law-Guarded Contract Verification (LAWS.wh / PROOF.w) ==="
+if out="$("$BIN" verify-laws "$WLIB" examples/laws_demo 2>&1)"; then
+  assert_contains "verify-laws examples/laws_demo passes 4/4 laws" "$out" "OK (4/4 laws verified, 0 \$TBS holes)"
+else
+  fail "verify-laws examples/laws_demo" "$out"
+fi
+
+if out="$("$BIN" verify-laws "$WLIB" examples/laws_demo/LAWS.wh examples/laws_demo/PROOF.w 2>&1)"; then
+  assert_contains "verify-laws explicit LAWS.wh + PROOF.w passes" "$out" "PASS [tla] CounterLive%"
+else
+  fail "verify-laws explicit files" "$out"
+fi
+
+# Negative 1: missing proof for a declared law
+cat > "$TMPD/proof_missing.w" <<EOF
+%/include $WLIB/wombat.wh
+%/include $ROOT/examples/laws_demo/LAWS.wh
+unit
+EOF
+if out="$("$BIN" verify-laws "$WLIB" examples/laws_demo/LAWS.wh "$TMPD/proof_missing.w" 2>&1)"; then
+  fail "verify-laws rejects missing law proof" "unexpectedly succeeded"
+else
+  assert_contains "verify-laws rejects missing law proof" "$out" "MISSING [prop] AddZeroRight%"
+fi
+
+# Negative 2: $TBS hole in PROOF.w
+cat > "$TMPD/proof_hole.w" <<EOF
+%/include $WLIB/wombat.wh
+%/include $ROOT/examples/laws_demo/LAWS.wh
+\`proofAddZeroRight : AddZeroRight% = \$TBS;
+\`proofAddAssoc : AddAssoc% = \$TBS;
+unit
+EOF
+if out="$("$BIN" verify-laws "$WLIB" examples/laws_demo/LAWS.wh "$TMPD/proof_hole.w" 2>&1)"; then
+  fail "verify-laws rejects \$TBS hole" "unexpectedly succeeded"
+else
+  assert_contains "verify-laws rejects \$TBS hole" "$out" "unfilled \$TBS hole"
+fi
+
+# Negative 3: sneaky weakened Prop law in PROOF.w (redefines AddZeroRight% to ⊤ and proves @⊤)
+cat > "$TMPD/proof_weakened.w" <<EOF
+%/include $WLIB/wombat.wh
+%/include $ROOT/examples/laws_demo/LAWS.wh
+\`AddZeroRight% : Prop = ⊤;
+\`proofAddZeroRight : AddZeroRight% = @⊤;
+unit
+EOF
+if out="$("$BIN" verify-laws "$WLIB" examples/laws_demo/LAWS.wh "$TMPD/proof_weakened.w" 2>&1)"; then
+  fail "verify-laws rejects weakened Prop law" "unexpectedly succeeded"
+else
+  assert_contains "verify-laws rejects weakened Prop law" "$out" "WEAKENED [prop] AddZeroRight%"
+fi
+
+# Negative 4: sneaky weakened TLA+ law in PROOF.w (changes CounterSafe% bound from 5 to 99)
+cat > "$TMPD/proof_tla_weak.w" <<EOF
+%/include $WLIB/wombat.wh
+%/include $ROOT/examples/laws_demo/LAWS.wh
+\`CounterSafe% = CounterSpec Implies% □%{ CounterState\`s =>> Prop : s.n <=% 99 };
+unit
+EOF
+if out="$("$BIN" verify-laws "$WLIB" examples/laws_demo/LAWS.wh "$TMPD/proof_tla_weak.w" 2>&1)"; then
+  fail "verify-laws rejects weakened TLA+ law" "unexpectedly succeeded"
+else
+  assert_contains "verify-laws rejects weakened TLA+ law" "$out" "WEAKENED [tla] CounterSafe%"
+fi
+
 echo ""
 echo "========================================"
 echo "Wombat4 Native Test Summary: $PASS passed, $FAIL failed (ZERO Python)"

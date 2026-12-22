@@ -265,8 +265,36 @@
 
 # --- Main Proof Checker Entry Point ---
 
+`pNodeFileLine = { Any`node =>> (String * Nat) :
+  ({ : hasSpan(node) = Bool.true;
+     `sp = getSpan(node);
+     (sp.file, sp.startLine)
+   } ~ { : ("", 0) })(unit)
+};
+
+`pIsTemporalFormula = { Any`f =>> Bool :
+  f | (
+    { : $ = PFormula.alwaysF _; Bool.true } ~
+    { : $ = PFormula.eventuallyF _; Bool.true } ~
+    { : $ = PFormula.eventuallyAlwaysF _; Bool.true } ~
+    { : $ = PFormula.alwaysEventuallyF _; Bool.true } ~
+    { : $ = PFormula.leadsToF _; Bool.true } ~
+    { : $ = PFormula.untilF _; Bool.true } ~
+    { : $ = PFormula.stepStutter _; Bool.true } ~
+    { : $ = PFormula.stepStrict _; Bool.true } ~
+    { : $ = PFormula.fairness _; Bool.true } ~
+    { : $ = PFormula.notF `i; pIsTemporalFormula(i) } ~
+    { : $ = PFormula.andF `p; ({ : pIsTemporalFormula(p.left) = Bool.true; Bool.true } ~ { : pIsTemporalFormula(p.right) })(unit) } ~
+    { : $ = PFormula.orF `p; ({ : pIsTemporalFormula(p.left) = Bool.true; Bool.true } ~ { : pIsTemporalFormula(p.right) })(unit) } ~
+    { : $ = PFormula.impliesF `p; ({ : pIsTemporalFormula(p.left) = Bool.true; Bool.true } ~ { : pIsTemporalFormula(p.right) })(unit) } ~
+    { : $ = PFormula.iffF `p; ({ : pIsTemporalFormula(p.left) = Bool.true; Bool.true } ~ { : pIsTemporalFormula(p.right) })(unit) } ~
+    { : Bool.false }
+  )
+};
+
 `checkAstProofs = { Any`rootAst ~>> ProofReport :
   `theoremsRef = local List(VerifiedTheorem) [];
+  `declaredLawsRef = local List(DeclaredLaw) [];
   `holesRef = local List(ProofHole) [];
   `errorsRef = local List(String) [];
   `curThmRef = local String "<top>";
@@ -1902,7 +1930,7 @@
              od;
              ({ : errRef.get.length = 0; isTop = Bool.true; anyProp.get = Bool.true;
                 `isComp = ({ : curThmHolesRef.get = 0; Bool.true } ~ { : Bool.false })(unit);
-                theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = "@<" + ptermDisplay(pt) + ">"; complete = isComp;>)
+                theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = "@<" + ptermDisplay(pt) + ">"; formula = PFormula.atomProp(pt); complete = isComp;>)
               } ~ { : unit })(unit);
              ({ : isTop = Bool.true; curThmRef := prevThm; curThmHolesRef := prevH } ~ { : unit })(unit);
              `cFin = bindStructVarFields(name, pt, ctxWithVarType(cRef.get, name, pt));
@@ -1992,7 +2020,7 @@
        `rc = checkProof(cd.body, goalF, subRef.get);
        ({ : rc.ok = Bool.true; isTop = Bool.true;
           `isComp = ({ : curThmHolesRef.get = 0; Bool.true } ~ { : Bool.false })(unit);
-          theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = pformulaDisplay(fullProp); complete = isComp;>)
+          theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = pformulaDisplay(fullProp); formula = normalizeFormula(fullProp, ctx, 0); complete = isComp;>)
         } ~ { : unit })(unit);
        ({ : isTop = Bool.true; curThmRef := prevThm; curThmHolesRef := prevH } ~ { : unit })(unit);
        ({ : rc.ok = Bool.false;
@@ -2043,7 +2071,7 @@
         } ~ { : unit })(unit);
        ({ : errRef.get.length = 0; isTop = Bool.true;
           `isComp = ({ : curThmHolesRef.get = 0; Bool.true } ~ { : Bool.false })(unit);
-          theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = name + " : ... =>> " + ptermDisplay(codT); complete = isComp;>)
+          theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = name + " : ... =>> " + ptermDisplay(codT); formula = PFormula.atomProp(codT); complete = isComp;>)
         } ~ { : unit })(unit);
        ({ : isTop = Bool.true; curThmRef := prevThm; curThmHolesRef := prevH } ~ { : unit })(unit);
        ({ : errRef.get.length > 0;
@@ -2129,9 +2157,19 @@
                         ({ : isTop = Bool.true; curThmRef := name; curThmHolesRef := 0 } ~ { : unit })(unit);
                         `rc = checkProof(rhs, expected, ctx);
                         `cNext = ctxWithHyp(ctx, name, expected);
+                        `expNorm = normalizeFormula(expected, ctx, 0);
+                        `isRhsTbs = rhsU | ({ : $ = AstNode.ident `rn; ({ : rn = "$TBS"; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false });
+                        ({ : isTop = Bool.true; isRhsTbs = Bool.true;
+                           (`df, `dl) = pNodeFileLine(stNode);
+                           `dkind = ({ : pIsTemporalFormula(expNorm) = Bool.true; "tla" } ~ { : "prop" })(unit);
+                           declaredLawsRef := listAppend(declaredLawsRef.get, @<DeclaredLaw :
+                             name = name; kind = dkind; proposition = pformulaDisplay(expNorm);
+                             formula = expNorm; file = df; line = dl;
+                           >)
+                         } ~ { : unit })(unit);
                         ({ : rc.ok = Bool.true; isTop = Bool.true;
                            `isComp = ({ : curThmHolesRef.get = 0; Bool.true } ~ { : Bool.false })(unit);
-                           theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = pformulaDisplay(expected); complete = isComp;>)
+                           theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = pformulaDisplay(expected); formula = expNorm; complete = isComp;>)
                          } ~ { : unit })(unit);
                         ({ : isTop = Bool.true; curThmRef := prevThm; curThmHolesRef := prevH } ~ { : unit })(unit);
                         ({ : rc.ok = Bool.false;
@@ -2142,8 +2180,23 @@
                       { :
                         `typeTerm = astToTerm(typeNode, ctx);
                         `c1 = ctxWithVarType(ctx, name, typeTerm);
+                        `isPropType = unwrapLevel(typeNode) | ({ : $ = AstNode.ident `tn; ({ : tn = "Prop"; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false });
                         ({ : pOpId(typeNode) = "TempProp";
                            `c2 = ctxWithFormulaDef(c1, name, astToFormula(rhs, c1));
+                           stOkNone(ctxWithTermDef(c2, name, astToTerm(rhs, c2)))
+                         } ~
+                         { : isPropType = Bool.true;
+                           `fLaw = astToFormula(rhs, c1);
+                           `fNorm = normalizeFormula(fLaw, c1, 0);
+                           ({ : isTop = Bool.true;
+                              (`df, `dl) = pNodeFileLine(stNode);
+                              `dkind = ({ : pIsTemporalFormula(fNorm) = Bool.true; "tla" } ~ { : "prop" })(unit);
+                              declaredLawsRef := listAppend(declaredLawsRef.get, @<DeclaredLaw :
+                                name = name; kind = dkind; proposition = pformulaDisplay(fNorm);
+                                formula = fNorm; file = df; line = dl;
+                              >)
+                            } ~ { : unit })(unit);
+                           `c2 = ctxWithFormulaDef(c1, name, fLaw);
                            stOkNone(ctxWithTermDef(c2, name, astToTerm(rhs, c2)))
                          } ~
                          { :
@@ -2222,7 +2275,7 @@
                     `isUnk = ri.val | ({ : $ = PFormula.unknownProp _; Bool.true } ~ { : Bool.false });
                     ({ : isTop = Bool.true; isUnk = Bool.false;
                        `isComp = ({ : curThmHolesRef.get = 0; Bool.true } ~ { : Bool.false })(unit);
-                       theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = pformulaDisplay(ri.val); complete = isComp;>)
+                       theoremsRef := listAppend(theoremsRef.get, @<VerifiedTheorem : name = name; proposition = pformulaDisplay(ri.val); formula = normalizeFormula(ri.val, ctx, 0); complete = isComp;>)
                      } ~ { : unit })(unit);
                     ({ : isTop = Bool.true; curThmRef := prevThm; curThmHolesRef := prevH } ~ { : unit })(unit);
                     stOkVal(cNext, ri.val)
@@ -2251,7 +2304,20 @@
                                   { : pOpId(rhs) = P_OP_NEWTYPE; Bool.true } ~
                                   { : pOpId(rhs) = "$builtin"; Bool.true } ~
                                   { : Bool.false })(unit);
+                 `isTopImpliesLaw = ({ : isTop = Bool.true; pOpId(rhs) = P_OP_IMPLIES; Bool.true } ~ { : Bool.false })(unit);
                  ({ : isOpaquePrim = Bool.true; stOkNone(ctx) } ~
+                  { : isTopImpliesLaw = Bool.true;
+                    `fLaw = astToFormula(rhs, ctx);
+                    `fNorm = normalizeFormula(fLaw, ctx, 0);
+                    (`df, `dl) = pNodeFileLine(stNode);
+                    `dkind = ({ : pIsTemporalFormula(fNorm) = Bool.true; "tla" } ~ { : "prop" })(unit);
+                    declaredLawsRef := listAppend(declaredLawsRef.get, @<DeclaredLaw :
+                      name = name; kind = dkind; proposition = pformulaDisplay(fNorm);
+                      formula = fNorm; file = df; line = dl;
+                    >);
+                    `c1 = ctxWithFormulaDef(ctx, name, fLaw);
+                    stOkNone(ctxWithTermDef(c1, name, astToTerm(rhs, c1)))
+                  } ~
                   { :
                     `c1 = ctxWithTermDef(ctx, name, astToTerm(rhs, ctx));
                     # Propagate return type if calling a registered structure-returning closure
@@ -2339,6 +2405,8 @@
     theorems = theoremsRef.get;
     holes = holesRef.get;
     errors = errorsRef.get;
+    declaredLaws = declaredLawsRef.get;
+    finalCtx = topCtxRef.get;
   >
 };
 
