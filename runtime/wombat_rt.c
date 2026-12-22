@@ -1,6 +1,10 @@
 /* runtime/wombat_rt.c -- Minimal Zero-UB C99 Runtime for Self-Hosted Wombat4 */
 
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#else
 #define _XOPEN_SOURCE 700
+#endif
 
 #include "wombat_rt.h"
 
@@ -3790,7 +3794,11 @@ static int w_par_max_depth(void) {
     if (env_t && env_t[0]) {
         ncpu = strtol(env_t, NULL, 10);
     } else {
+#if defined(_SC_NPROCESSORS_ONLN)
         ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+#else
+        ncpu = 4;
+#endif
     }
     if (ncpu < 1) ncpu = 1;
     if (ncpu > 16) ncpu = 16;

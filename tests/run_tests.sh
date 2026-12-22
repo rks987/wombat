@@ -20,7 +20,7 @@ cd "$ROOT"
 BIN="$ROOT/build/wombat_c"
 WLIB="$ROOT/wlib"
 RT="$ROOT/runtime"
-WH="$(realpath "$WLIB/wombat.wh")"
+WH="$ROOT/wlib/wombat.wh"
 TMPD="$(mktemp -d /tmp/wombat_test_XXXXXX)"
 trap 'rm -rf "$TMPD"' EXIT
 

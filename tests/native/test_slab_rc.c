@@ -10,7 +10,11 @@
  *   6. Multi-threaded lock-free thread-local slab isolation (4 pthreads x 25k cycles)
  */
 
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#else
 #define _XOPEN_SOURCE 700
+#endif
 
 #include "wombat_rt.h"
 

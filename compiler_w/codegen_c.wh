@@ -1839,7 +1839,7 @@
            ({ : globalsRef.get.has(bname) = Bool.true; ctx0.fnName = "w_main";
               (`cv, `c1) = emitClosure(cd, ctx0, bname, Bool.false, "");
               `gvar = globalsRef.get.get(bname);
-              `c2 = ctxEmit(c1, gvar + " = " + cv + ";");
+              `c2 = ctxEmit(c1, gvar + " = " + cv + "; (void)" + gvar + ";");
               (gvar, c2)
             } ~
             { :
@@ -1859,7 +1859,7 @@
                             } ~ { : (rhsV0, c1) })(unit);
            ({ : globalsRef.get.has(bname) = Bool.true; c1b.fnName = "w_main";
               `gvar = globalsRef.get.get(bname);
-              `c2 = ctxEmit(c1b, gvar + " = " + rhsV + ";");
+              `c2 = ctxEmit(c1b, gvar + " = " + rhsV + "; (void)" + gvar + ";");
               (gvar, c2)
             } ~
             { :

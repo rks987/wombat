@@ -33734,15 +33734,17 @@ static WRes w_emitEqual_270(WVal *env, WVal arg) {
     WRes _fld57 = w_field_get(env[1], ".get"); if (!_fld57.ok) { _fbe40 = _fld57; goto _fbfail42; }
     WRes _mgt58 = w_map_get(_fld57.val, _bname17); if (!_mgt58.ok) { _fbe40 = _mgt58; goto _fbfail42; }
     WVal _gvar59 = _mgt58.val; (void)_gvar59;
-    WRes _add60 = w_add(_cv54, w_str_new(";", 1)); if (!_add60.ok) { _fbe40 = _add60; goto _fbfail42; }
-    WRes _add61 = w_add(w_str_new(" = ", 3), _add60.val); if (!_add61.ok) { _fbe40 = _add61; goto _fbfail42; }
-    WRes _add62 = w_add(_gvar59, _add61.val); if (!_add62.ok) { _fbe40 = _add62; goto _fbfail42; }
-    WVal _ta63[2] = {_c156, _add62.val};
-    WRes _call64 = w_call(env[3], w_tuple_new(2, _ta63)); if (!_call64.ok) { _fbe40 = _call64; goto _fbfail42; }
-    WVal _c265 = _call64.val; (void)_c265;
-    WVal _ta66[2] = {_gvar59, _c265};
+    WRes _add60 = w_add(_gvar59, w_str_new(";", 1)); if (!_add60.ok) { _fbe40 = _add60; goto _fbfail42; }
+    WRes _add61 = w_add(w_str_new("; (void)", 8), _add60.val); if (!_add61.ok) { _fbe40 = _add61; goto _fbfail42; }
+    WRes _add62 = w_add(_cv54, _add61.val); if (!_add62.ok) { _fbe40 = _add62; goto _fbfail42; }
+    WRes _add63 = w_add(w_str_new(" = ", 3), _add62.val); if (!_add63.ok) { _fbe40 = _add63; goto _fbfail42; }
+    WRes _add64 = w_add(_gvar59, _add63.val); if (!_add64.ok) { _fbe40 = _add64; goto _fbfail42; }
+    WVal _ta65[2] = {_c156, _add64.val};
+    WRes _call66 = w_call(env[3], w_tuple_new(2, _ta65)); if (!_call66.ok) { _fbe40 = _call66; goto _fbfail42; }
+    WVal _c267 = _call66.val; (void)_c267;
+    WVal _ta68[2] = {_gvar59, _c267};
     w_tx_commit(_fbtx44);
-    _fbr39 = w_tuple_new(2, _ta66);
+    _fbr39 = w_tuple_new(2, _ta68);
     _fbo41 = true;
     goto _fbdone43;
     _fbfail42: ;
@@ -33750,37 +33752,37 @@ static WRes w_emitEqual_270(WVal *env, WVal arg) {
     _fbdone43: ;
     }
     if (!_fbo41) {
-    WRes _call70 = w_call(g_cIdent, _bname17); if (!_call70.ok) { _fbe40 = _call70; goto _fbfail67; }
-    WVal _ta71[2] = {_ctx09, _call70.val};
-    WRes _call72 = w_call(env[4], w_tuple_new(2, _ta71)); if (!_call72.ok) { _fbe40 = _call72; goto _fbfail67; }
-    WVal _eqr73 = _call72.val;
-    WRes _pt74 = w_tuple_get(_eqr73, 0); if (!_pt74.ok) { _fbe40 = _pt74; goto _fbfail67; }
-    WVal _cvar75 = _pt74.val; (void)_cvar75;
-    WRes _pt76 = w_tuple_get(_eqr73, 1); if (!_pt76.ok) { _fbe40 = _pt76; goto _fbfail67; }
-    WVal _c177 = _pt76.val; (void)_c177;
-    WVal _ta78[3] = {_c177, _bname17, _cvar75};
-    WRes _call79 = w_call(env[5], w_tuple_new(3, _ta78)); if (!_call79.ok) { _fbe40 = _call79; goto _fbfail67; }
-    WVal _c280 = _call79.val; (void)_c280;
-    WVal _ta81[5] = {_cd37, _c280, _bname17, w_bool(true), _bname17};
-    WRes _call82 = w_call(env[2], w_tuple_new(5, _ta81)); if (!_call82.ok) { _fbe40 = _call82; goto _fbfail67; }
-    WVal _eqr83 = _call82.val;
-    WRes _pt84 = w_tuple_get(_eqr83, 0); if (!_pt84.ok) { _fbe40 = _pt84; goto _fbfail67; }
-    WVal _cv85 = _pt84.val; (void)_cv85;
-    WRes _pt86 = w_tuple_get(_eqr83, 1); if (!_pt86.ok) { _fbe40 = _pt86; goto _fbfail67; }
-    WVal _c387 = _pt86.val; (void)_c387;
-    WRes _add88 = w_add(_cv85, w_str_new(";", 1)); if (!_add88.ok) { _fbe40 = _add88; goto _fbfail67; }
-    WRes _add89 = w_add(w_str_new(" = ", 3), _add88.val); if (!_add89.ok) { _fbe40 = _add89; goto _fbfail67; }
-    WRes _add90 = w_add(_cvar75, _add89.val); if (!_add90.ok) { _fbe40 = _add90; goto _fbfail67; }
-    WRes _add91 = w_add(w_str_new("WVal ", 5), _add90.val); if (!_add91.ok) { _fbe40 = _add91; goto _fbfail67; }
-    WVal _ta92[2] = {_c387, _add91.val};
-    WRes _call93 = w_call(env[3], w_tuple_new(2, _ta92)); if (!_call93.ok) { _fbe40 = _call93; goto _fbfail67; }
-    WVal _c494 = _call93.val; (void)_c494;
-    WVal _ta95[2] = {_cvar75, _c494};
-    _fbr39 = w_tuple_new(2, _ta95);
+    WRes _call72 = w_call(g_cIdent, _bname17); if (!_call72.ok) { _fbe40 = _call72; goto _fbfail69; }
+    WVal _ta73[2] = {_ctx09, _call72.val};
+    WRes _call74 = w_call(env[4], w_tuple_new(2, _ta73)); if (!_call74.ok) { _fbe40 = _call74; goto _fbfail69; }
+    WVal _eqr75 = _call74.val;
+    WRes _pt76 = w_tuple_get(_eqr75, 0); if (!_pt76.ok) { _fbe40 = _pt76; goto _fbfail69; }
+    WVal _cvar77 = _pt76.val; (void)_cvar77;
+    WRes _pt78 = w_tuple_get(_eqr75, 1); if (!_pt78.ok) { _fbe40 = _pt78; goto _fbfail69; }
+    WVal _c179 = _pt78.val; (void)_c179;
+    WVal _ta80[3] = {_c179, _bname17, _cvar77};
+    WRes _call81 = w_call(env[5], w_tuple_new(3, _ta80)); if (!_call81.ok) { _fbe40 = _call81; goto _fbfail69; }
+    WVal _c282 = _call81.val; (void)_c282;
+    WVal _ta83[5] = {_cd37, _c282, _bname17, w_bool(true), _bname17};
+    WRes _call84 = w_call(env[2], w_tuple_new(5, _ta83)); if (!_call84.ok) { _fbe40 = _call84; goto _fbfail69; }
+    WVal _eqr85 = _call84.val;
+    WRes _pt86 = w_tuple_get(_eqr85, 0); if (!_pt86.ok) { _fbe40 = _pt86; goto _fbfail69; }
+    WVal _cv87 = _pt86.val; (void)_cv87;
+    WRes _pt88 = w_tuple_get(_eqr85, 1); if (!_pt88.ok) { _fbe40 = _pt88; goto _fbfail69; }
+    WVal _c389 = _pt88.val; (void)_c389;
+    WRes _add90 = w_add(_cv87, w_str_new(";", 1)); if (!_add90.ok) { _fbe40 = _add90; goto _fbfail69; }
+    WRes _add91 = w_add(w_str_new(" = ", 3), _add90.val); if (!_add91.ok) { _fbe40 = _add91; goto _fbfail69; }
+    WRes _add92 = w_add(_cvar77, _add91.val); if (!_add92.ok) { _fbe40 = _add92; goto _fbfail69; }
+    WRes _add93 = w_add(w_str_new("WVal ", 5), _add92.val); if (!_add93.ok) { _fbe40 = _add93; goto _fbfail69; }
+    WVal _ta94[2] = {_c389, _add93.val};
+    WRes _call95 = w_call(env[3], w_tuple_new(2, _ta94)); if (!_call95.ok) { _fbe40 = _call95; goto _fbfail69; }
+    WVal _c496 = _call95.val; (void)_c496;
+    WVal _ta97[2] = {_cvar77, _c496};
+    _fbr39 = w_tuple_new(2, _ta97);
     _fbo41 = true;
-    goto _fbdone68;
-    _fbfail67: ;
-    _fbdone68: ;
+    goto _fbdone70;
+    _fbfail69: ;
+    _fbdone70: ;
     }
     if (!_fbo41) { _fbe31 = _fbe40; goto _fbfail33; }
     (void)_fbr39;
@@ -33793,123 +33795,125 @@ static WRes w_emitEqual_270(WVal *env, WVal arg) {
     _fbdone34: ;
     }
     if (!_fbo32) {
-    WRes _fld99 = w_field_get(_eqP3, ".right"); if (!_fld99.ok) { _fbe31 = _fld99; goto _fbfail96; }
-    WVal _ta100[5] = {_fld99.val, _ctx09, _bname17, w_bool(false), w_bool(false)};
-    WRes _call101 = w_call(_callEE11, w_tuple_new(5, _ta100)); if (!_call101.ok) { _fbe31 = _call101; goto _fbfail96; }
-    WVal _eqr102 = _call101.val;
-    WRes _pt103 = w_tuple_get(_eqr102, 0); if (!_pt103.ok) { _fbe31 = _pt103; goto _fbfail96; }
-    WVal _rhsV0104 = _pt103.val; (void)_rhsV0104;
-    WRes _pt105 = w_tuple_get(_eqr102, 1); if (!_pt105.ok) { _fbe31 = _pt105; goto _fbfail96; }
-    WVal _c1106 = _pt105.val; (void)_c1106;
-    WVal _fba107 = w_unit(); (void)_fba107;
-    WVal _fbr108 = w_unit();
-    WRes _fbe109 = w_fail("fallback exhausted");
-    bool _fbo110 = false;
-    if (!_fbo110) {
-    size_t _fbtx113 = w_tx_begin();
-    WRes _fld114 = w_field_get(_eqP3, ".left"); if (!_fld114.ok) { _fbe109 = _fld114; goto _fbfail111; }
-    WRes _call115 = w_call(g_lhsHasNatAnnot, _fld114.val); if (!_call115.ok) { _fbe109 = _call115; goto _fbfail111; }
-    WRes _eq116 = w_eq_or_fail(_call115.val, w_bool(true)); if (!_eq116.ok) { _fbe109 = _eq116; goto _fbfail111; }
-    WVal _ta117[2] = {_c1106, w_str_new("bnat", 4)};
-    WRes _call118 = w_call(env[4], w_tuple_new(2, _ta117)); if (!_call118.ok) { _fbe109 = _call118; goto _fbfail111; }
-    WVal _eqr119 = _call118.val;
-    WRes _pt120 = w_tuple_get(_eqr119, 0); if (!_pt120.ok) { _fbe109 = _pt120; goto _fbfail111; }
-    WVal _nv121 = _pt120.val; (void)_nv121;
-    WRes _pt122 = w_tuple_get(_eqr119, 1); if (!_pt122.ok) { _fbe109 = _pt122; goto _fbfail111; }
-    WVal _ct123 = _pt122.val; (void)_ct123;
-    WRes _add124 = w_add(_rhsV0104, w_str_new("); ", 3)); if (!_add124.ok) { _fbe109 = _add124; goto _fbfail111; }
-    WRes _add125 = w_add(w_str_new(" = w_assert_nat(", 16), _add124.val); if (!_add125.ok) { _fbe109 = _add125; goto _fbfail111; }
-    WRes _add126 = w_add(_nv121, _add125.val); if (!_add126.ok) { _fbe109 = _add126; goto _fbfail111; }
-    WRes _add127 = w_add(w_str_new("WRes ", 5), _add126.val); if (!_add127.ok) { _fbe109 = _add127; goto _fbfail111; }
-    WVal _ta128[3] = {_ct123, _add127.val, _nv121};
-    WRes _call129 = w_call(env[6], w_tuple_new(3, _ta128)); if (!_call129.ok) { _fbe109 = _call129; goto _fbfail111; }
-    WVal _ce130 = _call129.val; (void)_ce130;
-    WRes _add131 = w_add(_nv121, w_str_new(".val", 4)); if (!_add131.ok) { _fbe109 = _add131; goto _fbfail111; }
-    WVal _ta132[2] = {_add131.val, _ce130};
-    w_tx_commit(_fbtx113);
-    _fbr108 = w_tuple_new(2, _ta132);
-    _fbo110 = true;
-    goto _fbdone112;
-    _fbfail111: ;
-    w_tx_rollback(_fbtx113);
-    _fbdone112: ;
+    WRes _fld101 = w_field_get(_eqP3, ".right"); if (!_fld101.ok) { _fbe31 = _fld101; goto _fbfail98; }
+    WVal _ta102[5] = {_fld101.val, _ctx09, _bname17, w_bool(false), w_bool(false)};
+    WRes _call103 = w_call(_callEE11, w_tuple_new(5, _ta102)); if (!_call103.ok) { _fbe31 = _call103; goto _fbfail98; }
+    WVal _eqr104 = _call103.val;
+    WRes _pt105 = w_tuple_get(_eqr104, 0); if (!_pt105.ok) { _fbe31 = _pt105; goto _fbfail98; }
+    WVal _rhsV0106 = _pt105.val; (void)_rhsV0106;
+    WRes _pt107 = w_tuple_get(_eqr104, 1); if (!_pt107.ok) { _fbe31 = _pt107; goto _fbfail98; }
+    WVal _c1108 = _pt107.val; (void)_c1108;
+    WVal _fba109 = w_unit(); (void)_fba109;
+    WVal _fbr110 = w_unit();
+    WRes _fbe111 = w_fail("fallback exhausted");
+    bool _fbo112 = false;
+    if (!_fbo112) {
+    size_t _fbtx115 = w_tx_begin();
+    WRes _fld116 = w_field_get(_eqP3, ".left"); if (!_fld116.ok) { _fbe111 = _fld116; goto _fbfail113; }
+    WRes _call117 = w_call(g_lhsHasNatAnnot, _fld116.val); if (!_call117.ok) { _fbe111 = _call117; goto _fbfail113; }
+    WRes _eq118 = w_eq_or_fail(_call117.val, w_bool(true)); if (!_eq118.ok) { _fbe111 = _eq118; goto _fbfail113; }
+    WVal _ta119[2] = {_c1108, w_str_new("bnat", 4)};
+    WRes _call120 = w_call(env[4], w_tuple_new(2, _ta119)); if (!_call120.ok) { _fbe111 = _call120; goto _fbfail113; }
+    WVal _eqr121 = _call120.val;
+    WRes _pt122 = w_tuple_get(_eqr121, 0); if (!_pt122.ok) { _fbe111 = _pt122; goto _fbfail113; }
+    WVal _nv123 = _pt122.val; (void)_nv123;
+    WRes _pt124 = w_tuple_get(_eqr121, 1); if (!_pt124.ok) { _fbe111 = _pt124; goto _fbfail113; }
+    WVal _ct125 = _pt124.val; (void)_ct125;
+    WRes _add126 = w_add(_rhsV0106, w_str_new("); ", 3)); if (!_add126.ok) { _fbe111 = _add126; goto _fbfail113; }
+    WRes _add127 = w_add(w_str_new(" = w_assert_nat(", 16), _add126.val); if (!_add127.ok) { _fbe111 = _add127; goto _fbfail113; }
+    WRes _add128 = w_add(_nv123, _add127.val); if (!_add128.ok) { _fbe111 = _add128; goto _fbfail113; }
+    WRes _add129 = w_add(w_str_new("WRes ", 5), _add128.val); if (!_add129.ok) { _fbe111 = _add129; goto _fbfail113; }
+    WVal _ta130[3] = {_ct125, _add129.val, _nv123};
+    WRes _call131 = w_call(env[6], w_tuple_new(3, _ta130)); if (!_call131.ok) { _fbe111 = _call131; goto _fbfail113; }
+    WVal _ce132 = _call131.val; (void)_ce132;
+    WRes _add133 = w_add(_nv123, w_str_new(".val", 4)); if (!_add133.ok) { _fbe111 = _add133; goto _fbfail113; }
+    WVal _ta134[2] = {_add133.val, _ce132};
+    w_tx_commit(_fbtx115);
+    _fbr110 = w_tuple_new(2, _ta134);
+    _fbo112 = true;
+    goto _fbdone114;
+    _fbfail113: ;
+    w_tx_rollback(_fbtx115);
+    _fbdone114: ;
     }
-    if (!_fbo110) {
-    WVal _ta136[2] = {_rhsV0104, _c1106};
-    _fbr108 = w_tuple_new(2, _ta136);
-    _fbo110 = true;
+    if (!_fbo112) {
+    WVal _ta138[2] = {_rhsV0106, _c1108};
+    _fbr110 = w_tuple_new(2, _ta138);
+    _fbo112 = true;
     }
-    if (!_fbo110) { _fbe31 = _fbe109; goto _fbfail96; }
-    (void)_fbr108;
-    WVal _eqr137 = _fbr108;
-    WRes _pt138 = w_tuple_get(_eqr137, 0); if (!_pt138.ok) { _fbe31 = _pt138; goto _fbfail96; }
-    WVal _rhsV139 = _pt138.val; (void)_rhsV139;
-    WRes _pt140 = w_tuple_get(_eqr137, 1); if (!_pt140.ok) { _fbe31 = _pt140; goto _fbfail96; }
-    WVal _c1b141 = _pt140.val; (void)_c1b141;
-    WVal _fba142 = w_unit(); (void)_fba142;
-    WVal _fbr143 = w_unit();
-    WRes _fbe144 = w_fail("fallback exhausted");
-    bool _fbo145 = false;
-    if (!_fbo145) {
-    size_t _fbtx148 = w_tx_begin();
-    WRes _fld149 = w_field_get(env[1], ".get"); if (!_fld149.ok) { _fbe144 = _fld149; goto _fbfail146; }
-    WRes _mhs150 = w_method_has(_fld149.val, _bname17); if (!_mhs150.ok) { _fbe144 = _mhs150; goto _fbfail146; }
-    WRes _eq151 = w_eq_or_fail(_mhs150.val, w_bool(true)); if (!_eq151.ok) { _fbe144 = _eq151; goto _fbfail146; }
-    WRes _fld152 = w_field_get(_c1b141, ".fnName"); if (!_fld152.ok) { _fbe144 = _fld152; goto _fbfail146; }
-    WRes _eq153 = w_eq_or_fail(_fld152.val, w_str_new("w_main", 6)); if (!_eq153.ok) { _fbe144 = _eq153; goto _fbfail146; }
-    WRes _fld154 = w_field_get(env[1], ".get"); if (!_fld154.ok) { _fbe144 = _fld154; goto _fbfail146; }
-    WRes _mgt155 = w_map_get(_fld154.val, _bname17); if (!_mgt155.ok) { _fbe144 = _mgt155; goto _fbfail146; }
-    WVal _gvar156 = _mgt155.val; (void)_gvar156;
-    WRes _add157 = w_add(_rhsV139, w_str_new(";", 1)); if (!_add157.ok) { _fbe144 = _add157; goto _fbfail146; }
-    WRes _add158 = w_add(w_str_new(" = ", 3), _add157.val); if (!_add158.ok) { _fbe144 = _add158; goto _fbfail146; }
-    WRes _add159 = w_add(_gvar156, _add158.val); if (!_add159.ok) { _fbe144 = _add159; goto _fbfail146; }
-    WVal _ta160[2] = {_c1b141, _add159.val};
-    WRes _call161 = w_call(env[3], w_tuple_new(2, _ta160)); if (!_call161.ok) { _fbe144 = _call161; goto _fbfail146; }
-    WVal _c2162 = _call161.val; (void)_c2162;
-    WVal _ta163[2] = {_gvar156, _c2162};
-    w_tx_commit(_fbtx148);
-    _fbr143 = w_tuple_new(2, _ta163);
-    _fbo145 = true;
-    goto _fbdone147;
-    _fbfail146: ;
-    w_tx_rollback(_fbtx148);
-    _fbdone147: ;
+    if (!_fbo112) { _fbe31 = _fbe111; goto _fbfail98; }
+    (void)_fbr110;
+    WVal _eqr139 = _fbr110;
+    WRes _pt140 = w_tuple_get(_eqr139, 0); if (!_pt140.ok) { _fbe31 = _pt140; goto _fbfail98; }
+    WVal _rhsV141 = _pt140.val; (void)_rhsV141;
+    WRes _pt142 = w_tuple_get(_eqr139, 1); if (!_pt142.ok) { _fbe31 = _pt142; goto _fbfail98; }
+    WVal _c1b143 = _pt142.val; (void)_c1b143;
+    WVal _fba144 = w_unit(); (void)_fba144;
+    WVal _fbr145 = w_unit();
+    WRes _fbe146 = w_fail("fallback exhausted");
+    bool _fbo147 = false;
+    if (!_fbo147) {
+    size_t _fbtx150 = w_tx_begin();
+    WRes _fld151 = w_field_get(env[1], ".get"); if (!_fld151.ok) { _fbe146 = _fld151; goto _fbfail148; }
+    WRes _mhs152 = w_method_has(_fld151.val, _bname17); if (!_mhs152.ok) { _fbe146 = _mhs152; goto _fbfail148; }
+    WRes _eq153 = w_eq_or_fail(_mhs152.val, w_bool(true)); if (!_eq153.ok) { _fbe146 = _eq153; goto _fbfail148; }
+    WRes _fld154 = w_field_get(_c1b143, ".fnName"); if (!_fld154.ok) { _fbe146 = _fld154; goto _fbfail148; }
+    WRes _eq155 = w_eq_or_fail(_fld154.val, w_str_new("w_main", 6)); if (!_eq155.ok) { _fbe146 = _eq155; goto _fbfail148; }
+    WRes _fld156 = w_field_get(env[1], ".get"); if (!_fld156.ok) { _fbe146 = _fld156; goto _fbfail148; }
+    WRes _mgt157 = w_map_get(_fld156.val, _bname17); if (!_mgt157.ok) { _fbe146 = _mgt157; goto _fbfail148; }
+    WVal _gvar158 = _mgt157.val; (void)_gvar158;
+    WRes _add159 = w_add(_gvar158, w_str_new(";", 1)); if (!_add159.ok) { _fbe146 = _add159; goto _fbfail148; }
+    WRes _add160 = w_add(w_str_new("; (void)", 8), _add159.val); if (!_add160.ok) { _fbe146 = _add160; goto _fbfail148; }
+    WRes _add161 = w_add(_rhsV141, _add160.val); if (!_add161.ok) { _fbe146 = _add161; goto _fbfail148; }
+    WRes _add162 = w_add(w_str_new(" = ", 3), _add161.val); if (!_add162.ok) { _fbe146 = _add162; goto _fbfail148; }
+    WRes _add163 = w_add(_gvar158, _add162.val); if (!_add163.ok) { _fbe146 = _add163; goto _fbfail148; }
+    WVal _ta164[2] = {_c1b143, _add163.val};
+    WRes _call165 = w_call(env[3], w_tuple_new(2, _ta164)); if (!_call165.ok) { _fbe146 = _call165; goto _fbfail148; }
+    WVal _c2166 = _call165.val; (void)_c2166;
+    WVal _ta167[2] = {_gvar158, _c2166};
+    w_tx_commit(_fbtx150);
+    _fbr145 = w_tuple_new(2, _ta167);
+    _fbo147 = true;
+    goto _fbdone149;
+    _fbfail148: ;
+    w_tx_rollback(_fbtx150);
+    _fbdone149: ;
     }
-    if (!_fbo145) {
-    WRes _call167 = w_call(g_cIdent, _bname17); if (!_call167.ok) { _fbe144 = _call167; goto _fbfail164; }
-    WVal _ta168[2] = {_c1b141, _call167.val};
-    WRes _call169 = w_call(env[4], w_tuple_new(2, _ta168)); if (!_call169.ok) { _fbe144 = _call169; goto _fbfail164; }
-    WVal _eqr170 = _call169.val;
-    WRes _pt171 = w_tuple_get(_eqr170, 0); if (!_pt171.ok) { _fbe144 = _pt171; goto _fbfail164; }
-    WVal _cvar172 = _pt171.val; (void)_cvar172;
-    WRes _pt173 = w_tuple_get(_eqr170, 1); if (!_pt173.ok) { _fbe144 = _pt173; goto _fbfail164; }
-    WVal _c2174 = _pt173.val; (void)_c2174;
-    WRes _add175 = w_add(_cvar172, w_str_new(";", 1)); if (!_add175.ok) { _fbe144 = _add175; goto _fbfail164; }
-    WRes _add176 = w_add(w_str_new("; (void)", 8), _add175.val); if (!_add176.ok) { _fbe144 = _add176; goto _fbfail164; }
-    WRes _add177 = w_add(_rhsV139, _add176.val); if (!_add177.ok) { _fbe144 = _add177; goto _fbfail164; }
-    WRes _add178 = w_add(w_str_new(" = ", 3), _add177.val); if (!_add178.ok) { _fbe144 = _add178; goto _fbfail164; }
-    WRes _add179 = w_add(_cvar172, _add178.val); if (!_add179.ok) { _fbe144 = _add179; goto _fbfail164; }
-    WRes _add180 = w_add(w_str_new("WVal ", 5), _add179.val); if (!_add180.ok) { _fbe144 = _add180; goto _fbfail164; }
-    WVal _ta181[2] = {_c2174, _add180.val};
-    WRes _call182 = w_call(env[3], w_tuple_new(2, _ta181)); if (!_call182.ok) { _fbe144 = _call182; goto _fbfail164; }
-    WVal _c3183 = _call182.val; (void)_c3183;
-    WVal _ta184[3] = {_c3183, _bname17, _cvar172};
-    WRes _call185 = w_call(env[5], w_tuple_new(3, _ta184)); if (!_call185.ok) { _fbe144 = _call185; goto _fbfail164; }
-    WVal _c4186 = _call185.val; (void)_c4186;
-    WVal _ta187[2] = {_cvar172, _c4186};
-    _fbr143 = w_tuple_new(2, _ta187);
-    _fbo145 = true;
-    goto _fbdone165;
-    _fbfail164: ;
-    _fbdone165: ;
+    if (!_fbo147) {
+    WRes _call171 = w_call(g_cIdent, _bname17); if (!_call171.ok) { _fbe146 = _call171; goto _fbfail168; }
+    WVal _ta172[2] = {_c1b143, _call171.val};
+    WRes _call173 = w_call(env[4], w_tuple_new(2, _ta172)); if (!_call173.ok) { _fbe146 = _call173; goto _fbfail168; }
+    WVal _eqr174 = _call173.val;
+    WRes _pt175 = w_tuple_get(_eqr174, 0); if (!_pt175.ok) { _fbe146 = _pt175; goto _fbfail168; }
+    WVal _cvar176 = _pt175.val; (void)_cvar176;
+    WRes _pt177 = w_tuple_get(_eqr174, 1); if (!_pt177.ok) { _fbe146 = _pt177; goto _fbfail168; }
+    WVal _c2178 = _pt177.val; (void)_c2178;
+    WRes _add179 = w_add(_cvar176, w_str_new(";", 1)); if (!_add179.ok) { _fbe146 = _add179; goto _fbfail168; }
+    WRes _add180 = w_add(w_str_new("; (void)", 8), _add179.val); if (!_add180.ok) { _fbe146 = _add180; goto _fbfail168; }
+    WRes _add181 = w_add(_rhsV141, _add180.val); if (!_add181.ok) { _fbe146 = _add181; goto _fbfail168; }
+    WRes _add182 = w_add(w_str_new(" = ", 3), _add181.val); if (!_add182.ok) { _fbe146 = _add182; goto _fbfail168; }
+    WRes _add183 = w_add(_cvar176, _add182.val); if (!_add183.ok) { _fbe146 = _add183; goto _fbfail168; }
+    WRes _add184 = w_add(w_str_new("WVal ", 5), _add183.val); if (!_add184.ok) { _fbe146 = _add184; goto _fbfail168; }
+    WVal _ta185[2] = {_c2178, _add184.val};
+    WRes _call186 = w_call(env[3], w_tuple_new(2, _ta185)); if (!_call186.ok) { _fbe146 = _call186; goto _fbfail168; }
+    WVal _c3187 = _call186.val; (void)_c3187;
+    WVal _ta188[3] = {_c3187, _bname17, _cvar176};
+    WRes _call189 = w_call(env[5], w_tuple_new(3, _ta188)); if (!_call189.ok) { _fbe146 = _call189; goto _fbfail168; }
+    WVal _c4190 = _call189.val; (void)_c4190;
+    WVal _ta191[2] = {_cvar176, _c4190};
+    _fbr145 = w_tuple_new(2, _ta191);
+    _fbo147 = true;
+    goto _fbdone169;
+    _fbfail168: ;
+    _fbdone169: ;
     }
-    if (!_fbo145) { _fbe31 = _fbe144; goto _fbfail96; }
-    (void)_fbr143;
-    _fbr30 = _fbr143;
+    if (!_fbo147) { _fbe31 = _fbe146; goto _fbfail98; }
+    (void)_fbr145;
+    _fbr30 = _fbr145;
     _fbo32 = true;
-    goto _fbdone97;
-    _fbfail96: ;
-    _fbdone97: ;
+    goto _fbdone99;
+    _fbfail98: ;
+    _fbdone99: ;
     }
     if (!_fbo32) { _fbe20 = _fbe31; goto _fbfail22; }
     (void)_fbr30;
@@ -33922,210 +33926,210 @@ static WRes w_emitEqual_270(WVal *env, WVal arg) {
     _fbdone23: ;
     }
     if (!_fbo21) {
-    WRes _fld191 = w_field_get(_eqP3, ".left"); if (!_fld191.ok) { _fbe20 = _fld191; goto _fbfail188; }
-    WRes _call192 = w_call(g_unwrapLevel, _fld191.val); if (!_call192.ok) { _fbe20 = _call192; goto _fbfail188; }
-    WVal _lhsU193 = _call192.val; (void)_lhsU193;
-    WVal _fba194 = w_unit(); (void)_fba194;
-    WVal _fbr195 = w_unit();
-    WRes _fbe196 = w_fail("fallback exhausted");
-    bool _fbo197 = false;
-    if (!_fbo197) {
-    size_t _fbtx200 = w_tx_begin();
-    WVal _ta201[2] = {_lhsU193, g_OP_COMMA};
-    WRes _call202 = w_call(g_isOp, w_tuple_new(2, _ta201)); if (!_call202.ok) { _fbe196 = _call202; goto _fbfail198; }
-    WRes _eq203 = w_eq_or_fail(_call202.val, w_bool(true)); if (!_eq203.ok) { _fbe196 = _eq203; goto _fbfail198; }
-    w_tx_commit(_fbtx200);
-    _fbr195 = w_bool(true);
-    _fbo197 = true;
-    goto _fbdone199;
-    _fbfail198: ;
-    w_tx_rollback(_fbtx200);
-    _fbdone199: ;
+    WRes _fld195 = w_field_get(_eqP3, ".left"); if (!_fld195.ok) { _fbe20 = _fld195; goto _fbfail192; }
+    WRes _call196 = w_call(g_unwrapLevel, _fld195.val); if (!_call196.ok) { _fbe20 = _call196; goto _fbfail192; }
+    WVal _lhsU197 = _call196.val; (void)_lhsU197;
+    WVal _fba198 = w_unit(); (void)_fba198;
+    WVal _fbr199 = w_unit();
+    WRes _fbe200 = w_fail("fallback exhausted");
+    bool _fbo201 = false;
+    if (!_fbo201) {
+    size_t _fbtx204 = w_tx_begin();
+    WVal _ta205[2] = {_lhsU197, g_OP_COMMA};
+    WRes _call206 = w_call(g_isOp, w_tuple_new(2, _ta205)); if (!_call206.ok) { _fbe200 = _call206; goto _fbfail202; }
+    WRes _eq207 = w_eq_or_fail(_call206.val, w_bool(true)); if (!_eq207.ok) { _fbe200 = _eq207; goto _fbfail202; }
+    w_tx_commit(_fbtx204);
+    _fbr199 = w_bool(true);
+    _fbo201 = true;
+    goto _fbdone203;
+    _fbfail202: ;
+    w_tx_rollback(_fbtx204);
+    _fbdone203: ;
     }
-    if (!_fbo197) {
-    size_t _fbtx206 = w_tx_begin();
-    WVal _ta207[2] = {_lhsU193, g_OP_LIST_CONS};
-    WRes _call208 = w_call(g_isOp, w_tuple_new(2, _ta207)); if (!_call208.ok) { _fbe196 = _call208; goto _fbfail204; }
-    WRes _eq209 = w_eq_or_fail(_call208.val, w_bool(true)); if (!_eq209.ok) { _fbe196 = _eq209; goto _fbfail204; }
-    w_tx_commit(_fbtx206);
-    _fbr195 = w_bool(true);
-    _fbo197 = true;
-    goto _fbdone205;
-    _fbfail204: ;
-    w_tx_rollback(_fbtx206);
-    _fbdone205: ;
+    if (!_fbo201) {
+    size_t _fbtx210 = w_tx_begin();
+    WVal _ta211[2] = {_lhsU197, g_OP_LIST_CONS};
+    WRes _call212 = w_call(g_isOp, w_tuple_new(2, _ta211)); if (!_call212.ok) { _fbe200 = _call212; goto _fbfail208; }
+    WRes _eq213 = w_eq_or_fail(_call212.val, w_bool(true)); if (!_eq213.ok) { _fbe200 = _eq213; goto _fbfail208; }
+    w_tx_commit(_fbtx210);
+    _fbr199 = w_bool(true);
+    _fbo201 = true;
+    goto _fbdone209;
+    _fbfail208: ;
+    w_tx_rollback(_fbtx210);
+    _fbdone209: ;
     }
-    if (!_fbo197) {
-    WVal _fba213 = _lhsU193; (void)_fba213;
-    WVal _fbr214 = w_unit();
-    WRes _fbe215 = w_fail("fallback exhausted");
-    bool _fbo216 = false;
-    if (!_fbo216) {
-    size_t _fbtx219 = w_tx_begin();
-    WRes _vd220 = w_deref(_fba213); if (!_vd220.ok) { _fbe215 = _vd220; goto _fbfail217; }
-    if (_vd220.val.tag != W_VARIANT || strcmp(_vd220.val.as.var->tag, ".tuple") != 0) { _fbe215 = w_fail("variant mismatch"); goto _fbfail217; }
-    w_tx_commit(_fbtx219);
-    _fbr214 = w_bool(true);
-    _fbo216 = true;
-    goto _fbdone218;
-    _fbfail217: ;
-    w_tx_rollback(_fbtx219);
-    _fbdone218: ;
+    if (!_fbo201) {
+    WVal _fba217 = _lhsU197; (void)_fba217;
+    WVal _fbr218 = w_unit();
+    WRes _fbe219 = w_fail("fallback exhausted");
+    bool _fbo220 = false;
+    if (!_fbo220) {
+    size_t _fbtx223 = w_tx_begin();
+    WRes _vd224 = w_deref(_fba217); if (!_vd224.ok) { _fbe219 = _vd224; goto _fbfail221; }
+    if (_vd224.val.tag != W_VARIANT || strcmp(_vd224.val.as.var->tag, ".tuple") != 0) { _fbe219 = w_fail("variant mismatch"); goto _fbfail221; }
+    w_tx_commit(_fbtx223);
+    _fbr218 = w_bool(true);
+    _fbo220 = true;
+    goto _fbdone222;
+    _fbfail221: ;
+    w_tx_rollback(_fbtx223);
+    _fbdone222: ;
     }
-    if (!_fbo216) {
-    _fbr214 = w_bool(false);
-    _fbo216 = true;
+    if (!_fbo220) {
+    _fbr218 = w_bool(false);
+    _fbo220 = true;
     }
-    if (!_fbo216) { _fbe196 = _fbe215; goto _fbfail210; }
-    (void)_fbr214;
-    _fbr195 = _fbr214;
-    _fbo197 = true;
-    goto _fbdone211;
-    _fbfail210: ;
-    _fbdone211: ;
+    if (!_fbo220) { _fbe200 = _fbe219; goto _fbfail214; }
+    (void)_fbr218;
+    _fbr199 = _fbr218;
+    _fbo201 = true;
+    goto _fbdone215;
+    _fbfail214: ;
+    _fbdone215: ;
     }
-    if (!_fbo197) { _fbe20 = _fbe196; goto _fbfail188; }
-    (void)_fbr195;
-    WVal _isDestruct224 = _fbr195; (void)_isDestruct224;
-    WVal _fba225 = w_unit(); (void)_fba225;
-    WVal _fbr226 = w_unit();
-    WRes _fbe227 = w_fail("fallback exhausted");
-    bool _fbo228 = false;
-    if (!_fbo228) {
-    size_t _fbtx231 = w_tx_begin();
-    WRes _eq232 = w_eq_or_fail(_isDestruct224, w_bool(true)); if (!_eq232.ok) { _fbe227 = _eq232; goto _fbfail229; }
-    WRes _fld233 = w_field_get(_eqP3, ".right"); if (!_fld233.ok) { _fbe227 = _fld233; goto _fbfail229; }
-    WVal _ta234[5] = {_fld233.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call235 = w_call(_callEE11, w_tuple_new(5, _ta234)); if (!_call235.ok) { _fbe227 = _call235; goto _fbfail229; }
-    WVal _eqr236 = _call235.val;
-    WRes _pt237 = w_tuple_get(_eqr236, 0); if (!_pt237.ok) { _fbe227 = _pt237; goto _fbfail229; }
-    WVal _rhsV238 = _pt237.val; (void)_rhsV238;
-    WRes _pt239 = w_tuple_get(_eqr236, 1); if (!_pt239.ok) { _fbe227 = _pt239; goto _fbfail229; }
-    WVal _c1240 = _pt239.val; (void)_c1240;
-    WVal _ta241[2] = {_c1240, w_str_new("eqr", 3)};
-    WRes _call242 = w_call(env[4], w_tuple_new(2, _ta241)); if (!_call242.ok) { _fbe227 = _call242; goto _fbfail229; }
-    WVal _eqr243 = _call242.val;
-    WRes _pt244 = w_tuple_get(_eqr243, 0); if (!_pt244.ok) { _fbe227 = _pt244; goto _fbfail229; }
-    WVal _rv245 = _pt244.val; (void)_rv245;
-    WRes _pt246 = w_tuple_get(_eqr243, 1); if (!_pt246.ok) { _fbe227 = _pt246; goto _fbfail229; }
-    WVal _c2247 = _pt246.val; (void)_c2247;
-    WRes _add248 = w_add(_rhsV238, w_str_new(";", 1)); if (!_add248.ok) { _fbe227 = _add248; goto _fbfail229; }
-    WRes _add249 = w_add(w_str_new(" = ", 3), _add248.val); if (!_add249.ok) { _fbe227 = _add249; goto _fbfail229; }
-    WRes _add250 = w_add(_rv245, _add249.val); if (!_add250.ok) { _fbe227 = _add250; goto _fbfail229; }
-    WRes _add251 = w_add(w_str_new("WVal ", 5), _add250.val); if (!_add251.ok) { _fbe227 = _add251; goto _fbfail229; }
-    WVal _ta252[2] = {_c2247, _add251.val};
-    WRes _call253 = w_call(env[3], w_tuple_new(2, _ta252)); if (!_call253.ok) { _fbe227 = _call253; goto _fbfail229; }
-    WVal _c3254 = _call253.val; (void)_c3254;
-    WVal _ta255[4] = {w_bool(true), _lhsU193, _rv245, _c3254};
-    WRes _call256 = w_call(env[7], w_tuple_new(4, _ta255)); if (!_call256.ok) { _fbe227 = _call256; goto _fbfail229; }
-    WVal _c4257 = _call256.val; (void)_c4257;
-    WVal _ta258[2] = {_rv245, _c4257};
-    w_tx_commit(_fbtx231);
-    _fbr226 = w_tuple_new(2, _ta258);
-    _fbo228 = true;
-    goto _fbdone230;
-    _fbfail229: ;
-    w_tx_rollback(_fbtx231);
-    _fbdone230: ;
+    if (!_fbo201) { _fbe20 = _fbe200; goto _fbfail192; }
+    (void)_fbr199;
+    WVal _isDestruct228 = _fbr199; (void)_isDestruct228;
+    WVal _fba229 = w_unit(); (void)_fba229;
+    WVal _fbr230 = w_unit();
+    WRes _fbe231 = w_fail("fallback exhausted");
+    bool _fbo232 = false;
+    if (!_fbo232) {
+    size_t _fbtx235 = w_tx_begin();
+    WRes _eq236 = w_eq_or_fail(_isDestruct228, w_bool(true)); if (!_eq236.ok) { _fbe231 = _eq236; goto _fbfail233; }
+    WRes _fld237 = w_field_get(_eqP3, ".right"); if (!_fld237.ok) { _fbe231 = _fld237; goto _fbfail233; }
+    WVal _ta238[5] = {_fld237.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call239 = w_call(_callEE11, w_tuple_new(5, _ta238)); if (!_call239.ok) { _fbe231 = _call239; goto _fbfail233; }
+    WVal _eqr240 = _call239.val;
+    WRes _pt241 = w_tuple_get(_eqr240, 0); if (!_pt241.ok) { _fbe231 = _pt241; goto _fbfail233; }
+    WVal _rhsV242 = _pt241.val; (void)_rhsV242;
+    WRes _pt243 = w_tuple_get(_eqr240, 1); if (!_pt243.ok) { _fbe231 = _pt243; goto _fbfail233; }
+    WVal _c1244 = _pt243.val; (void)_c1244;
+    WVal _ta245[2] = {_c1244, w_str_new("eqr", 3)};
+    WRes _call246 = w_call(env[4], w_tuple_new(2, _ta245)); if (!_call246.ok) { _fbe231 = _call246; goto _fbfail233; }
+    WVal _eqr247 = _call246.val;
+    WRes _pt248 = w_tuple_get(_eqr247, 0); if (!_pt248.ok) { _fbe231 = _pt248; goto _fbfail233; }
+    WVal _rv249 = _pt248.val; (void)_rv249;
+    WRes _pt250 = w_tuple_get(_eqr247, 1); if (!_pt250.ok) { _fbe231 = _pt250; goto _fbfail233; }
+    WVal _c2251 = _pt250.val; (void)_c2251;
+    WRes _add252 = w_add(_rhsV242, w_str_new(";", 1)); if (!_add252.ok) { _fbe231 = _add252; goto _fbfail233; }
+    WRes _add253 = w_add(w_str_new(" = ", 3), _add252.val); if (!_add253.ok) { _fbe231 = _add253; goto _fbfail233; }
+    WRes _add254 = w_add(_rv249, _add253.val); if (!_add254.ok) { _fbe231 = _add254; goto _fbfail233; }
+    WRes _add255 = w_add(w_str_new("WVal ", 5), _add254.val); if (!_add255.ok) { _fbe231 = _add255; goto _fbfail233; }
+    WVal _ta256[2] = {_c2251, _add255.val};
+    WRes _call257 = w_call(env[3], w_tuple_new(2, _ta256)); if (!_call257.ok) { _fbe231 = _call257; goto _fbfail233; }
+    WVal _c3258 = _call257.val; (void)_c3258;
+    WVal _ta259[4] = {w_bool(true), _lhsU197, _rv249, _c3258};
+    WRes _call260 = w_call(env[7], w_tuple_new(4, _ta259)); if (!_call260.ok) { _fbe231 = _call260; goto _fbfail233; }
+    WVal _c4261 = _call260.val; (void)_c4261;
+    WVal _ta262[2] = {_rv249, _c4261};
+    w_tx_commit(_fbtx235);
+    _fbr230 = w_tuple_new(2, _ta262);
+    _fbo232 = true;
+    goto _fbdone234;
+    _fbfail233: ;
+    w_tx_rollback(_fbtx235);
+    _fbdone234: ;
     }
-    if (!_fbo228) {
-    WRes _fld262 = w_field_get(_eqP3, ".right"); if (!_fld262.ok) { _fbe227 = _fld262; goto _fbfail259; }
-    WRes _call263 = w_call(env[8], _fld262.val); if (!_call263.ok) { _fbe227 = _call263; goto _fbfail259; }
-    WVal _eqr264 = _call263.val;
-    WRes _pt265 = w_tuple_get(_eqr264, 0); if (!_pt265.ok) { _fbe227 = _pt265; goto _fbfail259; }
-    WVal _isURhs266 = _pt265.val; (void)_isURhs266;
-    WRes _pt267 = w_tuple_get(_eqr264, 1); if (!_pt267.ok) { _fbe227 = _pt267; goto _fbfail259; }
-    WRes _pt268 = w_tuple_get(_eqr264, 2); if (!_pt268.ok) { _fbe227 = _pt268; goto _fbfail259; }
-    WRes _pt269 = w_tuple_get(_eqr264, 3); if (!_pt269.ok) { _fbe227 = _pt269; goto _fbfail259; }
-    WVal _fba270 = w_unit(); (void)_fba270;
-    WVal _fbr271 = w_unit();
-    WRes _fbe272 = w_fail("fallback exhausted");
-    bool _fbo273 = false;
-    if (!_fbo273) {
-    size_t _fbtx276 = w_tx_begin();
-    WRes _eq277 = w_eq_or_fail(_isURhs266, w_bool(true)); if (!_eq277.ok) { _fbe272 = _eq277; goto _fbfail274; }
-    WRes _fld278 = w_field_get(_eqP3, ".left"); if (!_fld278.ok) { _fbe272 = _fld278; goto _fbfail274; }
-    WVal _ta279[5] = {_fld278.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call280 = w_call(_callEE11, w_tuple_new(5, _ta279)); if (!_call280.ok) { _fbe272 = _call280; goto _fbfail274; }
-    WVal _eqr281 = _call280.val;
-    WRes _pt282 = w_tuple_get(_eqr281, 0); if (!_pt282.ok) { _fbe272 = _pt282; goto _fbfail274; }
-    WVal _lv283 = _pt282.val; (void)_lv283;
-    WRes _pt284 = w_tuple_get(_eqr281, 1); if (!_pt284.ok) { _fbe272 = _pt284; goto _fbfail274; }
-    WVal _c1285 = _pt284.val; (void)_c1285;
-    WRes _fld286 = w_field_get(_eqP3, ".right"); if (!_fld286.ok) { _fbe272 = _fld286; goto _fbfail274; }
-    WVal _ta287[4] = {w_bool(true), _fld286.val, _lv283, _c1285};
-    WRes _call288 = w_call(env[7], w_tuple_new(4, _ta287)); if (!_call288.ok) { _fbe272 = _call288; goto _fbfail274; }
-    WVal _c2289 = _call288.val; (void)_c2289;
-    WVal _ta290[2] = {_lv283, _c2289};
-    w_tx_commit(_fbtx276);
-    _fbr271 = w_tuple_new(2, _ta290);
-    _fbo273 = true;
-    goto _fbdone275;
-    _fbfail274: ;
-    w_tx_rollback(_fbtx276);
-    _fbdone275: ;
+    if (!_fbo232) {
+    WRes _fld266 = w_field_get(_eqP3, ".right"); if (!_fld266.ok) { _fbe231 = _fld266; goto _fbfail263; }
+    WRes _call267 = w_call(env[8], _fld266.val); if (!_call267.ok) { _fbe231 = _call267; goto _fbfail263; }
+    WVal _eqr268 = _call267.val;
+    WRes _pt269 = w_tuple_get(_eqr268, 0); if (!_pt269.ok) { _fbe231 = _pt269; goto _fbfail263; }
+    WVal _isURhs270 = _pt269.val; (void)_isURhs270;
+    WRes _pt271 = w_tuple_get(_eqr268, 1); if (!_pt271.ok) { _fbe231 = _pt271; goto _fbfail263; }
+    WRes _pt272 = w_tuple_get(_eqr268, 2); if (!_pt272.ok) { _fbe231 = _pt272; goto _fbfail263; }
+    WRes _pt273 = w_tuple_get(_eqr268, 3); if (!_pt273.ok) { _fbe231 = _pt273; goto _fbfail263; }
+    WVal _fba274 = w_unit(); (void)_fba274;
+    WVal _fbr275 = w_unit();
+    WRes _fbe276 = w_fail("fallback exhausted");
+    bool _fbo277 = false;
+    if (!_fbo277) {
+    size_t _fbtx280 = w_tx_begin();
+    WRes _eq281 = w_eq_or_fail(_isURhs270, w_bool(true)); if (!_eq281.ok) { _fbe276 = _eq281; goto _fbfail278; }
+    WRes _fld282 = w_field_get(_eqP3, ".left"); if (!_fld282.ok) { _fbe276 = _fld282; goto _fbfail278; }
+    WVal _ta283[5] = {_fld282.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call284 = w_call(_callEE11, w_tuple_new(5, _ta283)); if (!_call284.ok) { _fbe276 = _call284; goto _fbfail278; }
+    WVal _eqr285 = _call284.val;
+    WRes _pt286 = w_tuple_get(_eqr285, 0); if (!_pt286.ok) { _fbe276 = _pt286; goto _fbfail278; }
+    WVal _lv287 = _pt286.val; (void)_lv287;
+    WRes _pt288 = w_tuple_get(_eqr285, 1); if (!_pt288.ok) { _fbe276 = _pt288; goto _fbfail278; }
+    WVal _c1289 = _pt288.val; (void)_c1289;
+    WRes _fld290 = w_field_get(_eqP3, ".right"); if (!_fld290.ok) { _fbe276 = _fld290; goto _fbfail278; }
+    WVal _ta291[4] = {w_bool(true), _fld290.val, _lv287, _c1289};
+    WRes _call292 = w_call(env[7], w_tuple_new(4, _ta291)); if (!_call292.ok) { _fbe276 = _call292; goto _fbfail278; }
+    WVal _c2293 = _call292.val; (void)_c2293;
+    WVal _ta294[2] = {_lv287, _c2293};
+    w_tx_commit(_fbtx280);
+    _fbr275 = w_tuple_new(2, _ta294);
+    _fbo277 = true;
+    goto _fbdone279;
+    _fbfail278: ;
+    w_tx_rollback(_fbtx280);
+    _fbdone279: ;
     }
-    if (!_fbo273) {
-    WRes _fld294 = w_field_get(_eqP3, ".left"); if (!_fld294.ok) { _fbe272 = _fld294; goto _fbfail291; }
-    WVal _ta295[5] = {_fld294.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call296 = w_call(_callEE11, w_tuple_new(5, _ta295)); if (!_call296.ok) { _fbe272 = _call296; goto _fbfail291; }
-    WVal _eqr297 = _call296.val;
-    WRes _pt298 = w_tuple_get(_eqr297, 0); if (!_pt298.ok) { _fbe272 = _pt298; goto _fbfail291; }
-    WVal _lv299 = _pt298.val; (void)_lv299;
-    WRes _pt300 = w_tuple_get(_eqr297, 1); if (!_pt300.ok) { _fbe272 = _pt300; goto _fbfail291; }
-    WVal _c1301 = _pt300.val; (void)_c1301;
-    WRes _fld302 = w_field_get(_eqP3, ".right"); if (!_fld302.ok) { _fbe272 = _fld302; goto _fbfail291; }
-    WVal _ta303[5] = {_fld302.val, _c1301, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call304 = w_call(_callEE11, w_tuple_new(5, _ta303)); if (!_call304.ok) { _fbe272 = _call304; goto _fbfail291; }
-    WVal _eqr305 = _call304.val;
-    WRes _pt306 = w_tuple_get(_eqr305, 0); if (!_pt306.ok) { _fbe272 = _pt306; goto _fbfail291; }
-    WVal _rv307 = _pt306.val; (void)_rv307;
-    WRes _pt308 = w_tuple_get(_eqr305, 1); if (!_pt308.ok) { _fbe272 = _pt308; goto _fbfail291; }
-    WVal _c2309 = _pt308.val; (void)_c2309;
-    WVal _ta310[2] = {_c2309, w_str_new("eq", 2)};
-    WRes _call311 = w_call(env[4], w_tuple_new(2, _ta310)); if (!_call311.ok) { _fbe272 = _call311; goto _fbfail291; }
-    WVal _eqr312 = _call311.val;
-    WRes _pt313 = w_tuple_get(_eqr312, 0); if (!_pt313.ok) { _fbe272 = _pt313; goto _fbfail291; }
-    WVal _er314 = _pt313.val; (void)_er314;
-    WRes _pt315 = w_tuple_get(_eqr312, 1); if (!_pt315.ok) { _fbe272 = _pt315; goto _fbfail291; }
-    WVal _c3316 = _pt315.val; (void)_c3316;
-    WRes _add317 = w_add(_rv307, w_str_new("); ", 3)); if (!_add317.ok) { _fbe272 = _add317; goto _fbfail291; }
-    WRes _add318 = w_add(w_str_new(", ", 2), _add317.val); if (!_add318.ok) { _fbe272 = _add318; goto _fbfail291; }
-    WRes _add319 = w_add(_lv299, _add318.val); if (!_add319.ok) { _fbe272 = _add319; goto _fbfail291; }
-    WRes _add320 = w_add(w_str_new(" = w_eq_or_fail(", 16), _add319.val); if (!_add320.ok) { _fbe272 = _add320; goto _fbfail291; }
-    WRes _add321 = w_add(_er314, _add320.val); if (!_add321.ok) { _fbe272 = _add321; goto _fbfail291; }
-    WRes _add322 = w_add(w_str_new("WRes ", 5), _add321.val); if (!_add322.ok) { _fbe272 = _add322; goto _fbfail291; }
-    WVal _ta323[3] = {_c3316, _add322.val, _er314};
-    WRes _call324 = w_call(env[6], w_tuple_new(3, _ta323)); if (!_call324.ok) { _fbe272 = _call324; goto _fbfail291; }
-    WVal _c4325 = _call324.val; (void)_c4325;
-    WRes _add326 = w_add(_er314, w_str_new(".val", 4)); if (!_add326.ok) { _fbe272 = _add326; goto _fbfail291; }
-    WVal _ta327[2] = {_add326.val, _c4325};
-    _fbr271 = w_tuple_new(2, _ta327);
-    _fbo273 = true;
-    goto _fbdone292;
-    _fbfail291: ;
-    _fbdone292: ;
+    if (!_fbo277) {
+    WRes _fld298 = w_field_get(_eqP3, ".left"); if (!_fld298.ok) { _fbe276 = _fld298; goto _fbfail295; }
+    WVal _ta299[5] = {_fld298.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call300 = w_call(_callEE11, w_tuple_new(5, _ta299)); if (!_call300.ok) { _fbe276 = _call300; goto _fbfail295; }
+    WVal _eqr301 = _call300.val;
+    WRes _pt302 = w_tuple_get(_eqr301, 0); if (!_pt302.ok) { _fbe276 = _pt302; goto _fbfail295; }
+    WVal _lv303 = _pt302.val; (void)_lv303;
+    WRes _pt304 = w_tuple_get(_eqr301, 1); if (!_pt304.ok) { _fbe276 = _pt304; goto _fbfail295; }
+    WVal _c1305 = _pt304.val; (void)_c1305;
+    WRes _fld306 = w_field_get(_eqP3, ".right"); if (!_fld306.ok) { _fbe276 = _fld306; goto _fbfail295; }
+    WVal _ta307[5] = {_fld306.val, _c1305, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call308 = w_call(_callEE11, w_tuple_new(5, _ta307)); if (!_call308.ok) { _fbe276 = _call308; goto _fbfail295; }
+    WVal _eqr309 = _call308.val;
+    WRes _pt310 = w_tuple_get(_eqr309, 0); if (!_pt310.ok) { _fbe276 = _pt310; goto _fbfail295; }
+    WVal _rv311 = _pt310.val; (void)_rv311;
+    WRes _pt312 = w_tuple_get(_eqr309, 1); if (!_pt312.ok) { _fbe276 = _pt312; goto _fbfail295; }
+    WVal _c2313 = _pt312.val; (void)_c2313;
+    WVal _ta314[2] = {_c2313, w_str_new("eq", 2)};
+    WRes _call315 = w_call(env[4], w_tuple_new(2, _ta314)); if (!_call315.ok) { _fbe276 = _call315; goto _fbfail295; }
+    WVal _eqr316 = _call315.val;
+    WRes _pt317 = w_tuple_get(_eqr316, 0); if (!_pt317.ok) { _fbe276 = _pt317; goto _fbfail295; }
+    WVal _er318 = _pt317.val; (void)_er318;
+    WRes _pt319 = w_tuple_get(_eqr316, 1); if (!_pt319.ok) { _fbe276 = _pt319; goto _fbfail295; }
+    WVal _c3320 = _pt319.val; (void)_c3320;
+    WRes _add321 = w_add(_rv311, w_str_new("); ", 3)); if (!_add321.ok) { _fbe276 = _add321; goto _fbfail295; }
+    WRes _add322 = w_add(w_str_new(", ", 2), _add321.val); if (!_add322.ok) { _fbe276 = _add322; goto _fbfail295; }
+    WRes _add323 = w_add(_lv303, _add322.val); if (!_add323.ok) { _fbe276 = _add323; goto _fbfail295; }
+    WRes _add324 = w_add(w_str_new(" = w_eq_or_fail(", 16), _add323.val); if (!_add324.ok) { _fbe276 = _add324; goto _fbfail295; }
+    WRes _add325 = w_add(_er318, _add324.val); if (!_add325.ok) { _fbe276 = _add325; goto _fbfail295; }
+    WRes _add326 = w_add(w_str_new("WRes ", 5), _add325.val); if (!_add326.ok) { _fbe276 = _add326; goto _fbfail295; }
+    WVal _ta327[3] = {_c3320, _add326.val, _er318};
+    WRes _call328 = w_call(env[6], w_tuple_new(3, _ta327)); if (!_call328.ok) { _fbe276 = _call328; goto _fbfail295; }
+    WVal _c4329 = _call328.val; (void)_c4329;
+    WRes _add330 = w_add(_er318, w_str_new(".val", 4)); if (!_add330.ok) { _fbe276 = _add330; goto _fbfail295; }
+    WVal _ta331[2] = {_add330.val, _c4329};
+    _fbr275 = w_tuple_new(2, _ta331);
+    _fbo277 = true;
+    goto _fbdone296;
+    _fbfail295: ;
+    _fbdone296: ;
     }
-    if (!_fbo273) { _fbe227 = _fbe272; goto _fbfail259; }
-    (void)_fbr271;
-    _fbr226 = _fbr271;
-    _fbo228 = true;
-    goto _fbdone260;
-    _fbfail259: ;
-    _fbdone260: ;
+    if (!_fbo277) { _fbe231 = _fbe276; goto _fbfail263; }
+    (void)_fbr275;
+    _fbr230 = _fbr275;
+    _fbo232 = true;
+    goto _fbdone264;
+    _fbfail263: ;
+    _fbdone264: ;
     }
-    if (!_fbo228) { _fbe20 = _fbe227; goto _fbfail188; }
-    (void)_fbr226;
-    _fbr19 = _fbr226;
+    if (!_fbo232) { _fbe20 = _fbe231; goto _fbfail192; }
+    (void)_fbr230;
+    _fbr19 = _fbr230;
     _fbo21 = true;
-    goto _fbdone189;
-    _fbfail188: ;
-    _fbdone189: ;
+    goto _fbdone193;
+    _fbfail192: ;
+    _fbdone193: ;
     }
     if (!_fbo21) return _fbe20;
     (void)_fbr19;
-    WRes _retd328 = w_deref(_fbr19); if (!_retd328.ok) { return _retd328; }
-    return w_ok(_retd328.val);
+    WRes _retd332 = w_deref(_fbr19); if (!_retd332.ok) { return _retd332; }
+    return w_ok(_retd332.val);
 }
 static WRes w_for_body_272(WVal *env, WVal arg) {
     (void)env; (void)arg;
@@ -132934,240 +132938,240 @@ static WRes w_for_body_941(WVal *env, WVal arg) {
 }
 
 static WRes w_main(void) {
-    g_jNullVal = w_variant_new("JsonVal", ".jNull", w_unit());
+    g_jNullVal = w_variant_new("JsonVal", ".jNull", w_unit()); (void)g_jNullVal;
     WVal _cl1 = w_closure_new(w_jObjPairs_1, 0, NULL, "jObjPairs");
-    g_jObjPairs = _cl1;
+    g_jObjPairs = _cl1; (void)g_jObjPairs;
     WVal _cl2 = w_closure_new(w_jHas_3, 0, NULL, "jHas");
-    g_jHas = _cl2;
+    g_jHas = _cl2; (void)g_jHas;
     WVal _cl3 = w_closure_new(w_jGet_4, 0, NULL, "jGet");
-    g_jGet = _cl3;
+    g_jGet = _cl3; (void)g_jGet;
     WVal _cl4 = w_closure_new(w_jAsStr_5, 0, NULL, "jAsStr");
-    g_jAsStr = _cl4;
+    g_jAsStr = _cl4; (void)g_jAsStr;
     WVal _cl5 = w_closure_new(w_jAsInt_6, 0, NULL, "jAsInt");
-    g_jAsInt = _cl5;
+    g_jAsInt = _cl5; (void)g_jAsInt;
     WVal _cl6 = w_closure_new(w_jAsBool_7, 0, NULL, "jAsBool");
-    g_jAsBool = _cl6;
+    g_jAsBool = _cl6; (void)g_jAsBool;
     WVal _cl7 = w_closure_new(w_jAsArr_8, 0, NULL, "jAsArr");
-    g_jAsArr = _cl7;
+    g_jAsArr = _cl7; (void)g_jAsArr;
     WVal _cl8 = w_closure_new(w_hexDigit_9, 0, NULL, "hexDigit");
-    g_hexDigit = _cl8;
+    g_hexDigit = _cl8; (void)g_hexDigit;
     WVal _cl9 = w_closure_new(w_jsonEscapeStr_10, 0, NULL, "jsonEscapeStr");
-    g_jsonEscapeStr = _cl9;
+    g_jsonEscapeStr = _cl9; (void)g_jsonEscapeStr;
     WVal _cl10 = w_closure_new(w_jsonEncode_12, 0, NULL, "jsonEncode");
-    g_jsonEncode = _cl10;
+    g_jsonEncode = _cl10; (void)g_jsonEncode;
     WVal _cl11 = w_closure_new(w_hexVal_15, 0, NULL, "hexVal");
-    g_hexVal = _cl11;
+    g_hexVal = _cl11; (void)g_hexVal;
     WVal _cl12 = w_closure_new(w_parseHex4_16, 0, NULL, "parseHex4");
-    g_parseHex4 = _cl12;
+    g_parseHex4 = _cl12; (void)g_parseHex4;
     WVal _cl13 = w_closure_new(w_jsonParse_17, 0, NULL, "jsonParse");
-    g_jsonParse = _cl13;
+    g_jsonParse = _cl13; (void)g_jsonParse;
     WVal _cl14 = w_closure_new(w_unwrapSpan_28, 0, NULL, "unwrapSpan");
-    g_unwrapSpan = _cl14;
+    g_unwrapSpan = _cl14; (void)g_unwrapSpan;
     WVal _cl15 = w_closure_new(w_unwrapLevel_29, 0, NULL, "unwrapLevel");
-    g_unwrapLevel = _cl15;
+    g_unwrapLevel = _cl15; (void)g_unwrapLevel;
     WVal _cl16 = w_closure_new(w_hasSpan_30, 0, NULL, "hasSpan");
-    g_hasSpan = _cl16;
+    g_hasSpan = _cl16; (void)g_hasSpan;
     const char *_sn17[11] = {"inner", "file", "startLine", "startCol", "endLine", "endCol", "explicitParens", "callKind", "opLine", "opCol", "opText"};
     WVal _sv18[11] = {w_unit(), w_str_new("", 0), w_int(0LL), w_int(0LL), w_int(0LL), w_int(0LL), w_bool(false), w_str_new("", 0), w_int(0LL), w_int(0LL), w_str_new("", 0)};
-    g_EMPTY_SPAN = w_struct_new("AstSpanData", 11, _sn17, _sv18);
+    g_EMPTY_SPAN = w_struct_new("AstSpanData", 11, _sn17, _sv18); (void)g_EMPTY_SPAN;
     WVal _cl19 = w_closure_new(w_getSpan_31, 0, NULL, "getSpan");
-    g_getSpan = _cl19;
+    g_getSpan = _cl19; (void)g_getSpan;
     WVal _cl20 = w_closure_new(w_wrapWithSpan_32, 0, NULL, "wrapWithSpan");
-    g_wrapWithSpan = _cl20;
+    g_wrapWithSpan = _cl20; (void)g_wrapWithSpan;
     WVal _cl21 = w_closure_new(w_markExplicitParens_33, 0, NULL, "markExplicitParens");
-    g_markExplicitParens = _cl21;
+    g_markExplicitParens = _cl21; (void)g_markExplicitParens;
     WVal _cl22 = w_closure_new(w_normalizeLevelAnnot_34, 0, NULL, "normalizeLevelAnnot");
-    g_normalizeLevelAnnot = _cl22;
+    g_normalizeLevelAnnot = _cl22; (void)g_normalizeLevelAnnot;
     WVal _cl23 = w_closure_new(w_attachLevel_35, 0, NULL, "attachLevel");
-    g_attachLevel = _cl23;
+    g_attachLevel = _cl23; (void)g_attachLevel;
     WVal _cl24 = w_closure_new(w_mkSemicolon_36, 0, NULL, "mkSemicolon");
-    g_mkSemicolon = _cl24;
+    g_mkSemicolon = _cl24; (void)g_mkSemicolon;
     WVal _cl25 = w_closure_new(w_astToStringWithLvl_40, 0, NULL, "astToStringWithLvl");
-    g_astToStringWithLvl = _cl25;
+    g_astToStringWithLvl = _cl25; (void)g_astToStringWithLvl;
     WVal _cl26 = w_closure_new(w_astToString_45, 0, NULL, "astToString");
-    g_astToString = _cl26;
+    g_astToString = _cl26; (void)g_astToString;
     WVal _cl27 = w_closure_new(w_astArrowToString_46, 0, NULL, "astArrowToString");
-    g_astArrowToString = _cl27;
+    g_astArrowToString = _cl27; (void)g_astArrowToString;
     const char *_sn28[4] = {"file", "line", "col", "msg"};
     WVal _sv29[4] = {w_str_new("", 0), w_int(1LL), w_int(0LL), w_str_new("", 0)};
     WRes _al30 = w_alloc(W_LT_STATIC, 0, true, w_struct_new("SyntaxErrInfo", 4, _sn28, _sv29), false); if (!_al30.ok) return _al30;
-    g_LAST_SYNTAX_ERR = _al30.val;
+    g_LAST_SYNTAX_ERR = _al30.val; (void)g_LAST_SYNTAX_ERR;
     WRes _al31 = w_alloc(W_LT_STATIC, 0, true, w_bool(false), false); if (!_al31.ok) return _al31;
-    g_LEX_AUTO_SCIW = _al31.val;
+    g_LEX_AUTO_SCIW = _al31.val; (void)g_LEX_AUTO_SCIW;
     WRes _al32 = w_alloc(W_LT_STATIC, 0, true, w_list_empty(), false); if (!_al32.ok) return _al32;
-    g_LEX_INCLUDE_PATHS = _al32.val;
+    g_LEX_INCLUDE_PATHS = _al32.val; (void)g_LEX_INCLUDE_PATHS;
     WVal _cl33 = w_closure_new(w_clearSyntaxErr_47, 0, NULL, "clearSyntaxErr");
-    g_clearSyntaxErr = _cl33;
+    g_clearSyntaxErr = _cl33; (void)g_clearSyntaxErr;
     WVal _cl34 = w_closure_new(w_recordSyntaxErr_48, 0, NULL, "recordSyntaxErr");
-    g_recordSyntaxErr = _cl34;
+    g_recordSyntaxErr = _cl34; (void)g_recordSyntaxErr;
     WVal _cl35 = w_closure_new(w_mkTok_49, 0, NULL, "mkTok");
-    g_mkTok = _cl35;
+    g_mkTok = _cl35; (void)g_mkTok;
     WVal _cl36 = w_closure_new(w_isSpaceByte_50, 0, NULL, "isSpaceByte");
-    g_isSpaceByte = _cl36;
+    g_isSpaceByte = _cl36; (void)g_isSpaceByte;
     WVal _cl37 = w_closure_new(w_isDigitByte_51, 0, NULL, "isDigitByte");
-    g_isDigitByte = _cl37;
+    g_isDigitByte = _cl37; (void)g_isDigitByte;
     WVal _cl38 = w_closure_new(w_isAsciiAlpha_52, 0, NULL, "isAsciiAlpha");
-    g_isAsciiAlpha = _cl38;
+    g_isAsciiAlpha = _cl38; (void)g_isAsciiAlpha;
     WVal _cl39 = w_closure_new(w_isIdentContAscii_53, 0, NULL, "isIdentContAscii");
-    g_isIdentContAscii = _cl39;
+    g_isIdentContAscii = _cl39; (void)g_isIdentContAscii;
     WVal _cl40 = w_closure_new(w_isGreekLead_54, 0, NULL, "isGreekLead");
-    g_isGreekLead = _cl40;
+    g_isGreekLead = _cl40; (void)g_isGreekLead;
     WVal _cl41 = w_closure_new(w_isSubopIdentWord_55, 0, NULL, "isSubopIdentWord");
-    g_isSubopIdentWord = _cl41;
+    g_isSubopIdentWord = _cl41; (void)g_isSubopIdentWord;
     WVal _cl42 = w_closure_new(w_insertOpSym_56, 0, NULL, "insertOpSym");
-    g_insertOpSym = _cl42;
+    g_insertOpSym = _cl42; (void)g_insertOpSym;
     WVal _cl43 = w_closure_new(w_extractQuotedSubops_58, 0, NULL, "extractQuotedSubops");
-    g_extractQuotedSubops = _cl43;
+    g_extractQuotedSubops = _cl43; (void)g_extractQuotedSubops;
     WVal _cl44 = w_closure_new(w_scanIdentEnd_62, 0, NULL, "scanIdentEnd");
-    g_scanIdentEnd = _cl44;
+    g_scanIdentEnd = _cl44; (void)g_scanIdentEnd;
     WVal _cl45 = w_closure_new(w_scanSpacesEnd_65, 0, NULL, "scanSpacesEnd");
-    g_scanSpacesEnd = _cl45;
+    g_scanSpacesEnd = _cl45; (void)g_scanSpacesEnd;
     WVal _cl46 = w_closure_new(w_scanStringEnd_67, 0, NULL, "scanStringEnd");
-    g_scanStringEnd = _cl46;
+    g_scanStringEnd = _cl46; (void)g_scanStringEnd;
     WVal _cl47 = w_closure_new(w_scanNumberEnd_69, 0, NULL, "scanNumberEnd");
-    g_scanNumberEnd = _cl47;
+    g_scanNumberEnd = _cl47; (void)g_scanNumberEnd;
     WVal _cl48 = w_closure_new(w_matchSupDigitLen_71, 0, NULL, "matchSupDigitLen");
-    g_matchSupDigitLen = _cl48;
+    g_matchSupDigitLen = _cl48; (void)g_matchSupDigitLen;
     WVal _cl49 = w_closure_new(w_scanUnivSuffix_72, 0, NULL, "scanUnivSuffix");
-    g_scanUnivSuffix = _cl49;
+    g_scanUnivSuffix = _cl49; (void)g_scanUnivSuffix;
     WVal _cl50 = w_closure_new(w_matchOpSymbol_75, 0, NULL, "matchOpSymbol");
-    g_matchOpSymbol = _cl50;
+    g_matchOpSymbol = _cl50; (void)g_matchOpSymbol;
     WVal _cl51 = w_closure_new(w_resolveImportPkg_80, 0, NULL, "resolveImportPkg");
-    g_resolveImportPkg = _cl51;
+    g_resolveImportPkg = _cl51; (void)g_resolveImportPkg;
     WVal _cl52 = w_closure_new(w_resolveIncludeFile_82, 0, NULL, "resolveIncludeFile");
-    g_resolveIncludeFile = _cl52;
+    g_resolveIncludeFile = _cl52; (void)g_resolveIncludeFile;
     WVal _cl53 = w_closure_new(w_lexSourceWithState_84, 0, NULL, "lexSourceWithState");
-    g_lexSourceWithState = _cl53;
+    g_lexSourceWithState = _cl53; (void)g_lexSourceWithState;
     WVal _cl54 = w_closure_new(w_lexFileWithState_88, 0, NULL, "lexFileWithState");
-    g_lexFileWithState = _cl54;
+    g_lexFileWithState = _cl54; (void)g_lexFileWithState;
     WVal _cl55 = w_closure_new(w_lexSource_89, 0, NULL, "lexSource");
-    g_lexSource = _cl55;
+    g_lexSource = _cl55; (void)g_lexSource;
     WVal _cl56 = w_closure_new(w_lexFile_90, 0, NULL, "lexFile");
-    g_lexFile = _cl56;
+    g_lexFile = _cl56; (void)g_lexFile;
     WVal _cl57 = w_closure_new(w_newOpTable_91, 0, NULL, "newOpTable");
-    g_newOpTable = _cl57;
+    g_newOpTable = _cl57; (void)g_newOpTable;
     WVal _cl58 = w_closure_new(w_parsePrec_92, 0, NULL, "parsePrec");
-    g_parsePrec = _cl58;
+    g_parsePrec = _cl58; (void)g_parsePrec;
     WVal _cl59 = w_closure_new(w_unquoteOpStr_94, 0, NULL, "unquoteOpStr");
-    g_unquoteOpStr = _cl59;
+    g_unquoteOpStr = _cl59; (void)g_unquoteOpStr;
     WVal _cl60 = w_closure_new(w_isBuiltinAstOp_96, 0, NULL, "isBuiltinAstOp");
-    g_isBuiltinAstOp = _cl60;
+    g_isBuiltinAstOp = _cl60; (void)g_isBuiltinAstOp;
     WVal _cl61 = w_closure_new(w_skipSpecWs_97, 0, NULL, "skipSpecWs");
-    g_skipSpecWs = _cl61;
+    g_skipSpecWs = _cl61; (void)g_skipSpecWs;
     WVal _cl62 = w_closure_new(w_scanQuotedSpec_99, 0, NULL, "scanQuotedSpec");
-    g_scanQuotedSpec = _cl62;
+    g_scanQuotedSpec = _cl62; (void)g_scanQuotedSpec;
     WVal _cl63 = w_closure_new(w_scanWordSpec_101, 0, NULL, "scanWordSpec");
-    g_scanWordSpec = _cl63;
+    g_scanWordSpec = _cl63; (void)g_scanWordSpec;
     WVal _cl64 = w_closure_new(w_scanNumberSpec_103, 0, NULL, "scanNumberSpec");
-    g_scanNumberSpec = _cl64;
+    g_scanNumberSpec = _cl64; (void)g_scanNumberSpec;
     WVal _cl65 = w_closure_new(w_scanSopItems_105, 0, NULL, "scanSopItems");
-    g_scanSopItems = _cl65;
+    g_scanSopItems = _cl65; (void)g_scanSopItems;
     WVal _cl66 = w_closure_new(w_pairSopItems_109, 0, NULL, "pairSopItems");
-    g_pairSopItems = _cl66;
+    g_pairSopItems = _cl66; (void)g_pairSopItems;
     WVal _cl67 = w_closure_new(w_fillMandPoss_111, 0, NULL, "fillMandPoss");
-    g_fillMandPoss = _cl67;
+    g_fillMandPoss = _cl67; (void)g_fillMandPoss;
     WVal _cl68 = w_closure_new(w_computeEntryTokens_113, 0, NULL, "computeEntryTokens");
-    g_computeEntryTokens = _cl68;
+    g_computeEntryTokens = _cl68; (void)g_computeEntryTokens;
     WVal _cl69 = w_closure_new(w_countOpKeywords_117, 0, NULL, "countOpKeywords");
-    g_countOpKeywords = _cl69;
+    g_countOpKeywords = _cl69; (void)g_countOpKeywords;
     WVal _cl70 = w_closure_new(w_isDuplicateOpInfo_119, 0, NULL, "isDuplicateOpInfo");
-    g_isDuplicateOpInfo = _cl70;
+    g_isDuplicateOpInfo = _cl70; (void)g_isDuplicateOpInfo;
     WVal _cl71 = w_closure_new(w_opListHasDup_121, 0, NULL, "opListHasDup");
-    g_opListHasDup = _cl71;
+    g_opListHasDup = _cl71; (void)g_opListHasDup;
     WVal _cl72 = w_closure_new(w_insertOpIntoMap_123, 0, NULL, "insertOpIntoMap");
-    g_insertOpIntoMap = _cl72;
+    g_insertOpIntoMap = _cl72; (void)g_insertOpIntoMap;
     WVal _cl73 = w_closure_new(w_doOperatorCmd_125, 0, NULL, "doOperatorCmd");
-    g_doOperatorCmd = _cl73;
+    g_doOperatorCmd = _cl73; (void)g_doOperatorCmd;
     WVal _cl74 = w_closure_new(w_listIntersects_126, 0, NULL, "listIntersects");
-    g_listIntersects = _cl74;
+    g_listIntersects = _cl74; (void)g_listIntersects;
     WVal _cl75 = w_closure_new(w_removeOperatorsByTokens_128, 0, NULL, "removeOperatorsByTokens");
-    g_removeOperatorsByTokens = _cl75;
+    g_removeOperatorsByTokens = _cl75; (void)g_removeOperatorsByTokens;
     WVal _cl76 = w_closure_new(w_registerNewOpToken_131, 0, NULL, "registerNewOpToken");
-    g_registerNewOpToken = _cl76;
+    g_registerNewOpToken = _cl76; (void)g_registerNewOpToken;
     WVal _cl77 = w_closure_new(w_getMatchingOpInfos_132, 0, NULL, "getMatchingOpInfos");
-    g_getMatchingOpInfos = _cl77;
+    g_getMatchingOpInfos = _cl77; (void)g_getMatchingOpInfos;
     WVal _cl78 = w_closure_new(w_isSyntheticTok_135, 0, NULL, "isSyntheticTok");
-    g_isSyntheticTok = _cl78;
+    g_isSyntheticTok = _cl78; (void)g_isSyntheticTok;
     WVal _cl79 = w_closure_new(w_posLt_136, 0, NULL, "posLt");
-    g_posLt = _cl79;
+    g_posLt = _cl79; (void)g_posLt;
     WVal _cl80 = w_closure_new(w_posGt_137, 0, NULL, "posGt");
-    g_posGt = _cl80;
+    g_posGt = _cl80; (void)g_posGt;
     WVal _cl81 = w_closure_new(w_computeOpSpan_138, 0, NULL, "computeOpSpan");
-    g_computeOpSpan = _cl81;
+    g_computeOpSpan = _cl81; (void)g_computeOpSpan;
     WVal _cl82 = w_closure_new(w_astMatchesKeyword_141, 0, NULL, "astMatchesKeyword");
-    g_astMatchesKeyword = _cl82;
+    g_astMatchesKeyword = _cl82; (void)g_astMatchesKeyword;
     WVal _cl83 = w_closure_new(w_makeNoneSlots_142, 0, NULL, "makeNoneSlots");
-    g_makeNoneSlots = _cl83;
+    g_makeNoneSlots = _cl83; (void)g_makeNoneSlots;
     WVal _cl84 = w_closure_new(w_setSlotAt_144, 0, NULL, "setSlotAt");
-    g_setSlotAt = _cl84;
+    g_setSlotAt = _cl84; (void)g_setSlotAt;
     WVal _cl85 = w_closure_new(w_unpackTupleOrSingle_146, 0, NULL, "unpackTupleOrSingle");
-    g_unpackTupleOrSingle = _cl85;
+    g_unpackTupleOrSingle = _cl85; (void)g_unpackTupleOrSingle;
     WVal _cl86 = w_closure_new(w_opFunL_147, 0, NULL, "opFunL");
-    g_opFunL = _cl86;
+    g_opFunL = _cl86; (void)g_opFunL;
     WVal _cl87 = w_closure_new(w_execMctCmd_149, 0, NULL, "execMctCmd");
-    g_execMctCmd = _cl87;
+    g_execMctCmd = _cl87; (void)g_execMctCmd;
     WVal _cl88 = w_closure_new(w_posSubop_152, 0, NULL, "posSubop");
-    g_posSubop = _cl88;
+    g_posSubop = _cl88; (void)g_posSubop;
     WVal _cl89 = w_closure_new(w_parseTokensResult_155, 0, NULL, "parseTokensResult");
-    g_parseTokensResult = _cl89;
+    g_parseTokensResult = _cl89; (void)g_parseTokensResult;
     WVal _cl90 = w_closure_new(w_parseTokens_184, 0, NULL, "parseTokens");
-    g_parseTokens = _cl90;
+    g_parseTokens = _cl90; (void)g_parseTokens;
     WVal _cl91 = w_closure_new(w_parseSourceResult_185, 0, NULL, "parseSourceResult");
-    g_parseSourceResult = _cl91;
+    g_parseSourceResult = _cl91; (void)g_parseSourceResult;
     WVal _cl92 = w_closure_new(w_parseSource_186, 0, NULL, "parseSource");
-    g_parseSource = _cl92;
+    g_parseSource = _cl92; (void)g_parseSource;
     WVal _cl93 = w_closure_new(w_parseFileResult_187, 0, NULL, "parseFileResult");
-    g_parseFileResult = _cl93;
+    g_parseFileResult = _cl93; (void)g_parseFileResult;
     WVal _cl94 = w_closure_new(w_parseFile_188, 0, NULL, "parseFile");
-    g_parseFile = _cl94;
-    g_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15);
-    g_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15);
-    g_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16);
-    g_OP_DIV = w_str_new("{(80)[\"/\"](81)}", 15);
-    g_OP_POW = w_str_new("{(85)[\"^\"](84)}", 15);
-    g_OP_PIPE = w_str_new("{(30)[\"|\"](29)}", 15);
-    g_OP_FALLBACK = w_str_new("{(74)[\"~\"](74)}", 15);
-    g_OP_FALLBACK_SP = w_str_new("{(74)[\"~\" ](74)}", 16);
-    g_OP_AT = w_str_new("{[\"@\"](95)}", 11);
-    g_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34);
-    g_OP_ONE_TUPLE = w_str_new("{[\",\"] (41)}", 12);
-    g_OP_LIST_LIT = w_str_new("{[\"[\"] () [\",\" repeating0 prepend] () [\"]\"]}", 44);
-    g_OP_LIST_CONS = w_str_new("{[\"[\"] () [\"|\"] () [\"]\"]}", 25);
-    g_OP_EMPTY_LIST = w_str_new("{[\"[\"] [\"]\"]}", 13);
-    g_OP_UNIT = w_str_new("{[\"(\"] [\")\"]}", 13);
-    g_OP_NAMED_VAL = w_str_new("{(72)[\"->\"](71)}", 16);
-    g_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44);
-    g_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34);
-    g_OP_NEW = w_str_new("{[\"new\"](95)}", 13);
-    g_OP_LOCAL = w_str_new("{[\"local\"](95)}", 15);
-    g_OP_STATIC = w_str_new("{[\"static\"](95)}", 16);
-    g_OP_ASSIGN = w_str_new("{(19)[\":=\"](18)}", 16);
-    g_OP_ADD_ASSIGN = w_str_new("{(19)[\"+:=\"](18)}", 17);
-    g_OP_SUB_ASSIGN = w_str_new("{(19)[\"-:=\"](18)}", 17);
-    g_OP_MUL_ASSIGN = w_str_new("{(19)[\"×:=\"](18)}", 18);
-    g_OP_CMP_FAIL = w_str_new("{(60)[\"<\"|\"<=\"|\">\"|\">=\"|\"≠\" repeating1 prepend](60)}", 54);
-    g_OP_CMP_BOOL = w_str_new("{(60)[\"<?\"|\"<=?\"|\">?\"|\">=?\"|\"=?\"|\"==\"|\"≠?\" repeating1 prepend](60)}", 69);
-    g_OP_IN_FAIL = w_str_new("{(60)[\"in\"](60)}", 16);
-    g_OP_IN_BOOL = w_str_new("{(60)[\"in?\"](60)}", 17);
-    g_OP_APPROX_ADDSUB = w_str_new("{(75)[\"+'\"|\"-'\" repeating1 prepend](75)}", 40);
-    g_OP_APPROX_MULDIV = w_str_new("{(80)[\"×'\"|\"/'\" repeating1 prepend](80)}", 41);
+    g_parseFile = _cl94; (void)g_parseFile;
+    g_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15); (void)g_OP_ADD;
+    g_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15); (void)g_OP_SUB;
+    g_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16); (void)g_OP_MUL;
+    g_OP_DIV = w_str_new("{(80)[\"/\"](81)}", 15); (void)g_OP_DIV;
+    g_OP_POW = w_str_new("{(85)[\"^\"](84)}", 15); (void)g_OP_POW;
+    g_OP_PIPE = w_str_new("{(30)[\"|\"](29)}", 15); (void)g_OP_PIPE;
+    g_OP_FALLBACK = w_str_new("{(74)[\"~\"](74)}", 15); (void)g_OP_FALLBACK;
+    g_OP_FALLBACK_SP = w_str_new("{(74)[\"~\" ](74)}", 16); (void)g_OP_FALLBACK_SP;
+    g_OP_AT = w_str_new("{[\"@\"](95)}", 11); (void)g_OP_AT;
+    g_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34); (void)g_OP_COMMA;
+    g_OP_ONE_TUPLE = w_str_new("{[\",\"] (41)}", 12); (void)g_OP_ONE_TUPLE;
+    g_OP_LIST_LIT = w_str_new("{[\"[\"] () [\",\" repeating0 prepend] () [\"]\"]}", 44); (void)g_OP_LIST_LIT;
+    g_OP_LIST_CONS = w_str_new("{[\"[\"] () [\"|\"] () [\"]\"]}", 25); (void)g_OP_LIST_CONS;
+    g_OP_EMPTY_LIST = w_str_new("{[\"[\"] [\"]\"]}", 13); (void)g_OP_EMPTY_LIST;
+    g_OP_UNIT = w_str_new("{[\"(\"] [\")\"]}", 13); (void)g_OP_UNIT;
+    g_OP_NAMED_VAL = w_str_new("{(72)[\"->\"](71)}", 16); (void)g_OP_NAMED_VAL;
+    g_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44); (void)g_OP_SPECIFY_TYPE;
+    g_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34); (void)g_OP_PRODUCT;
+    g_OP_NEW = w_str_new("{[\"new\"](95)}", 13); (void)g_OP_NEW;
+    g_OP_LOCAL = w_str_new("{[\"local\"](95)}", 15); (void)g_OP_LOCAL;
+    g_OP_STATIC = w_str_new("{[\"static\"](95)}", 16); (void)g_OP_STATIC;
+    g_OP_ASSIGN = w_str_new("{(19)[\":=\"](18)}", 16); (void)g_OP_ASSIGN;
+    g_OP_ADD_ASSIGN = w_str_new("{(19)[\"+:=\"](18)}", 17); (void)g_OP_ADD_ASSIGN;
+    g_OP_SUB_ASSIGN = w_str_new("{(19)[\"-:=\"](18)}", 17); (void)g_OP_SUB_ASSIGN;
+    g_OP_MUL_ASSIGN = w_str_new("{(19)[\"×:=\"](18)}", 18); (void)g_OP_MUL_ASSIGN;
+    g_OP_CMP_FAIL = w_str_new("{(60)[\"<\"|\"<=\"|\">\"|\">=\"|\"≠\" repeating1 prepend](60)}", 54); (void)g_OP_CMP_FAIL;
+    g_OP_CMP_BOOL = w_str_new("{(60)[\"<?\"|\"<=?\"|\">?\"|\">=?\"|\"=?\"|\"==\"|\"≠?\" repeating1 prepend](60)}", 69); (void)g_OP_CMP_BOOL;
+    g_OP_IN_FAIL = w_str_new("{(60)[\"in\"](60)}", 16); (void)g_OP_IN_FAIL;
+    g_OP_IN_BOOL = w_str_new("{(60)[\"in?\"](60)}", 17); (void)g_OP_IN_BOOL;
+    g_OP_APPROX_ADDSUB = w_str_new("{(75)[\"+'\"|\"-'\" repeating1 prepend](75)}", 40); (void)g_OP_APPROX_ADDSUB;
+    g_OP_APPROX_MULDIV = w_str_new("{(80)[\"×'\"|\"/'\" repeating1 prepend](80)}", 41); (void)g_OP_APPROX_MULDIV;
     WVal _la95[173] = {w_str_new("Class", 5), w_str_new("Type", 4), w_str_new("Any", 3), w_str_new("StructureType", 13), w_str_new("QuotientType", 12), w_str_new("Empty", 5), w_str_new("Prop", 4), w_str_new("Atom", 4), w_str_new("Bool", 4), w_str_new("String", 6), w_str_new("Nat", 3), w_str_new("Int", 3), w_str_new("Rational", 8), w_str_new("Real", 4), w_str_new("FiniteFloat64", 13), w_str_new("Float64", 7), w_str_new("Interval", 8), w_str_new("TimeOrder", 9), w_str_new("Region", 6), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("List", 4), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("MultiSet", 8), w_str_new("Set", 3), w_str_new("Tuple", 5), w_str_new("Vector", 6), w_str_new("Dist", 4), w_str_new("Map", 3), w_str_new("FinSet", 6), w_str_new("RV", 2), w_str_new("Isa%", 4), w_str_new("ConvertsTo%", 11), w_str_new("UnionType", 9), w_str_new("Union", 5), w_str_new("IntersectionType", 16), w_str_new("Intersection", 12), w_str_new("And%", 4), w_str_new("and%", 4), w_str_new("Or%", 3), w_str_new("toOr", 4), w_str_new("Not%", 4), w_str_new("contradict", 10), w_str_new("Implies%", 8), w_str_new("toImplies%", 10), w_str_new("Iff%", 4), w_str_new("toForAll%", 9), w_str_new("toExists%", 9), w_str_new("Behavior", 8), w_str_new("StateProp", 9), w_str_new("StepProp", 8), w_str_new("TempProp", 8), w_str_new("Always%", 7), w_str_new("Eventually%", 11), w_str_new("EventuallyAlways%", 17), w_str_new("AlwaysEventually%", 17), w_str_new("LeadsTo%", 8), w_str_new("StepStutter", 11), w_str_new("StepStrict", 10), w_str_new("Enabled%", 8), w_str_new("WF%", 3), w_str_new("SF%", 3), w_str_new("Unique%", 7), w_str_new("NamedValue", 10), w_str_new("DisjointUnion", 13), w_str_new("Total", 5), w_str_new("Totalise", 8), w_str_new("Relation", 8), w_str_new("Equivalence", 11), w_str_new("Equality", 8), w_str_new("Eq%", 3), w_str_new("Neq%", 4), w_str_new("Decidable", 9), w_str_new("Distinguishable", 15), w_str_new("StructureHom", 12), w_str_new("StructureIso", 12), w_str_new("NewTypeData", 11), w_str_new("Magma", 5), w_str_new("Semigroup", 9), w_str_new("Monoid", 6), w_str_new("CommutativeMonoid", 17), w_str_new("Group", 5), w_str_new("AbelianGroup", 12), w_str_new("TotalOrder", 10), w_str_new("Combinable", 10), w_str_new("yield", 5), w_str_new("yieldFrom", 9), w_str_new("take", 4), w_str_new("takeStream", 10), w_str_new("delete", 6), w_str_new("isAlive", 7), w_str_new("withRegion", 10), w_str_new("regionNew", 9), w_str_new("emptyMap", 8), w_str_new("mapFromList", 11), w_str_new("emptyFinSet", 11), w_str_new("finSetFromList", 14), w_str_new("strLen", 6), w_str_new("charAt", 6), w_str_new("strSlice", 8), w_str_new("startsWith", 10), w_str_new("endsWith", 8), w_str_new("strContains", 11), w_str_new("indexOf", 7), w_str_new("strSplit", 8), w_str_new("strJoin", 7), w_str_new("strReplace", 10), w_str_new("strTrim", 7), w_str_new("charCode", 8), w_str_new("fromCharCode", 12), w_str_new("toString", 8), w_str_new("parseNat", 8), w_str_new("parseInt", 8), w_str_new("parseRat", 8), w_str_new("regexMatchAt", 12), w_str_new("regexMatchFull", 14), w_str_new("listMap", 7), w_str_new("listFilter", 10), w_str_new("listSum", 7), w_str_new("listAllTrue", 11), w_str_new("listRange", 9), w_str_new("listConcat", 10), w_str_new("listAppend", 10), w_str_new("listReverse", 11), w_str_new("listSlice", 9), w_str_new("listZip", 7), w_str_new("listContains", 12), w_str_new("listSetAt", 9), w_str_new("sortIntPairs", 12), w_str_new("pathDirname", 11), w_str_new("pathJoin", 8), w_str_new("readFile", 8), w_str_new("writeFile", 9), w_str_new("fileExists", 10), w_str_new("pathAbs", 7), w_str_new("print", 5), w_str_new("eprint", 6), w_str_new("cliArgs", 7), w_str_new("runCmd", 6), w_str_new("readStdinLine", 13), w_str_new("readStdinBytes", 14), w_str_new("writeStdout", 11), w_str_new("makeDir", 7), w_str_new("removeFile", 10), w_str_new("getPid", 6), w_str_new("whichBin", 8), w_str_new("mathSqrt", 8), w_str_new("mathSin", 7), w_str_new("mathCos", 7), w_str_new("mathTan", 7), w_str_new("mathExp", 7), w_str_new("mathLog", 7), w_str_new("mathAbs", 7), w_str_new("mathAtan2", 9), w_str_new("mathPow", 7), w_str_new("mathFloor", 9), w_str_new("mathRound", 9), w_str_new("intToFloat", 10), w_str_new("floatToInt", 10), w_str_new("floatDiv", 8), w_str_new("floatFormat", 11), w_str_new("intMod", 6), w_str_new("bitAnd", 6), w_str_new("bitOr", 5), w_str_new("bitXor", 6), w_str_new("bitShl", 6), w_str_new("bitShr", 6), w_str_new("bitPopcount", 11), w_str_new("valTag", 6), w_str_new("tupleToList", 11), w_str_new("structFields", 12), w_str_new("combineClosures", 15)};
     WRes _bi96 = w_finset_from_list(w_list_new(173, _la95)); if (!_bi96.ok) return _bi96;
-    g_BUILTIN_SPEC_NAMES = _bi96.val;
+    g_BUILTIN_SPEC_NAMES = _bi96.val; (void)g_BUILTIN_SPEC_NAMES;
     WVal _la97[24] = {w_str_new("Nat", 3), w_str_new("Int", 3), w_str_new("Rational", 8), w_str_new("Real", 4), w_str_new("Float64", 7), w_str_new("FiniteFloat64", 13), w_str_new("String", 6), w_str_new("Bool", 4), w_str_new("Unit", 4), w_str_new("Atom", 4), w_str_new("Prop", 4), w_str_new("Any", 3), w_str_new("Empty", 5), w_str_new("Type", 4), w_str_new("Class", 5), w_str_new("Region", 6), w_str_new("List", 4), w_str_new("Map", 3), w_str_new("FinSet", 6), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("Tuple", 5)};
     WRes _bi98 = w_finset_from_list(w_list_new(24, _la97)); if (!_bi98.ok) return _bi98;
-    g_BASE_TYPE_NAMES = _bi98.val;
+    g_BASE_TYPE_NAMES = _bi98.val; (void)g_BASE_TYPE_NAMES;
     WVal _la99[13] = {w_str_new("List", 4), w_str_new("Map", 3), w_str_new("FinSet", 6), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("Tuple", 5), w_str_new("{(70)[\"=>\"](69)}", 16), w_str_new("{(70)[\"=>>\"](69)}", 17), w_str_new("{(70)[\"~>\"](69)}", 16), w_str_new("{(70)[\"~>>\"](69)}", 17), w_str_new("{(90)[\"//\"](91)}", 16)};
     WRes _bi100 = w_finset_from_list(w_list_new(13, _la99)); if (!_bi100.ok) return _bi100;
-    g_TYPE_CTOR_NAMES = _bi100.val;
+    g_TYPE_CTOR_NAMES = _bi100.val; (void)g_TYPE_CTOR_NAMES;
     WVal _la101[7] = {w_str_new("Pointer", 7), w_str_new("Assignable", 10), w_str_new("List", 4), w_str_new("Map", 3), w_str_new("FinSet", 6), w_str_new("Stream", 6), w_str_new("ActionStream", 12)};
     WRes _bi102 = w_finset_from_list(w_list_new(7, _la101)); if (!_bi102.ok) return _bi102;
-    g_VALUE_TYPE_CTORS = _bi102.val;
+    g_VALUE_TYPE_CTORS = _bi102.val; (void)g_VALUE_TYPE_CTORS;
     WVal _la103[6] = {w_str_new("{(15)[\"isa\"](15)[\"by\"](15)}", 27), w_str_new("{(15)[\"convertsTo\"](15)[\"by\"](15)}", 34), w_str_new("{(15)[\"isEqual\"](15)}", 21), w_str_new("{(15)[\"implementedBy\"](15)}", 27), w_str_new("{(15)[\"fastOverride\"](15)[\"by\"](15)}", 36), w_str_new("{(15)[\"fastConvert\"](15)[\"by\"](15)}", 35)};
     WRes _bi104 = w_finset_from_list(w_list_new(6, _la103)); if (!_bi104.ok) return _bi104;
-    g_SPEC_RELATION_OPS = _bi104.val;
+    g_SPEC_RELATION_OPS = _bi104.val; (void)g_SPEC_RELATION_OPS;
     WVal _cl105 = w_closure_new(w_mkBi_189, 0, NULL, "mkBi");
-    g_mkBi = _cl105;
+    g_mkBi = _cl105; (void)g_mkBi;
     WVal _ta106[2] = {w_str_new("w_delete_ref", 12), w_int(1LL)};
     WRes _call107 = w_call(g_mkBi, w_tuple_new(2, _ta106)); if (!_call107.ok) return _call107;
     WVal _ta108[2] = {w_str_new("delete", 6), _call107.val};
@@ -133429,7 +133433,7 @@ static WRes w_main(void) {
     WVal _ta364[2] = {w_str_new("combineClosures", 15), _call363.val};
     WVal _la365[86] = {w_tuple_new(2, _ta108), w_tuple_new(2, _ta111), w_tuple_new(2, _ta114), w_tuple_new(2, _ta117), w_tuple_new(2, _ta120), w_tuple_new(2, _ta123), w_tuple_new(2, _ta126), w_tuple_new(2, _ta129), w_tuple_new(2, _ta132), w_tuple_new(2, _ta135), w_tuple_new(2, _ta139), w_tuple_new(2, _ta142), w_tuple_new(2, _ta145), w_tuple_new(2, _ta148), w_tuple_new(2, _ta151), w_tuple_new(2, _ta154), w_tuple_new(2, _ta157), w_tuple_new(2, _ta160), w_tuple_new(2, _ta163), w_tuple_new(2, _ta166), w_tuple_new(2, _ta169), w_tuple_new(2, _ta172), w_tuple_new(2, _ta175), w_tuple_new(2, _ta178), w_tuple_new(2, _ta181), w_tuple_new(2, _ta184), w_tuple_new(2, _ta187), w_tuple_new(2, _ta190), w_tuple_new(2, _ta193), w_tuple_new(2, _ta196), w_tuple_new(2, _ta199), w_tuple_new(2, _ta202), w_tuple_new(2, _ta205), w_tuple_new(2, _ta208), w_tuple_new(2, _ta211), w_tuple_new(2, _ta214), w_tuple_new(2, _ta217), w_tuple_new(2, _ta220), w_tuple_new(2, _ta223), w_tuple_new(2, _ta226), w_tuple_new(2, _ta229), w_tuple_new(2, _ta232), w_tuple_new(2, _ta235), w_tuple_new(2, _ta238), w_tuple_new(2, _ta241), w_tuple_new(2, _ta244), w_tuple_new(2, _ta247), w_tuple_new(2, _ta250), w_tuple_new(2, _ta253), w_tuple_new(2, _ta256), w_tuple_new(2, _ta259), w_tuple_new(2, _ta262), w_tuple_new(2, _ta265), w_tuple_new(2, _ta268), w_tuple_new(2, _ta271), w_tuple_new(2, _ta274), w_tuple_new(2, _ta277), w_tuple_new(2, _ta280), w_tuple_new(2, _ta283), w_tuple_new(2, _ta286), w_tuple_new(2, _ta289), w_tuple_new(2, _ta292), w_tuple_new(2, _ta295), w_tuple_new(2, _ta298), w_tuple_new(2, _ta301), w_tuple_new(2, _ta304), w_tuple_new(2, _ta307), w_tuple_new(2, _ta310), w_tuple_new(2, _ta313), w_tuple_new(2, _ta316), w_tuple_new(2, _ta319), w_tuple_new(2, _ta322), w_tuple_new(2, _ta325), w_tuple_new(2, _ta328), w_tuple_new(2, _ta331), w_tuple_new(2, _ta334), w_tuple_new(2, _ta337), w_tuple_new(2, _ta340), w_tuple_new(2, _ta343), w_tuple_new(2, _ta346), w_tuple_new(2, _ta349), w_tuple_new(2, _ta352), w_tuple_new(2, _ta355), w_tuple_new(2, _ta358), w_tuple_new(2, _ta361), w_tuple_new(2, _ta364)};
     WRes _bi366 = w_map_from_list(w_list_new(86, _la365)); if (!_bi366.ok) return _bi366;
-    g_BUILTIN_C_MAP = _bi366.val;
+    g_BUILTIN_C_MAP = _bi366.val; (void)g_BUILTIN_C_MAP;
     WVal _ta367[2] = {w_str_new("{(75)[\"+\"|\"-\" repeating1 prepend](75)}", 38), w_str_new("sciwAddSub", 10)};
     WVal _ta368[2] = {w_str_new("{(80)[\"*\"|\"/\" repeating1 prepend](80)}", 38), w_str_new("sciwMulDiv", 10)};
     WVal _ta369[2] = {w_str_new("{(80)[\"\\\\\"](81)}", 16), w_str_new("tensorLinearSolve", 17)};
@@ -133465,7 +133469,7 @@ static WRes w_main(void) {
     WVal _ta399[2] = {w_str_new("isSymmetric", 11), w_str_new("tensorIsSymmetric", 17)};
     WVal _ta400[2] = {w_str_new("isAntisymmetric", 15), w_str_new("tensorIsAntisymmetric", 21)};
     WVal _la401[34] = {w_tuple_new(2, _ta367), w_tuple_new(2, _ta368), w_tuple_new(2, _ta369), w_tuple_new(2, _ta370), w_tuple_new(2, _ta371), w_tuple_new(2, _ta372), w_tuple_new(2, _ta373), w_tuple_new(2, _ta374), w_tuple_new(2, _ta375), w_tuple_new(2, _ta376), w_tuple_new(2, _ta377), w_tuple_new(2, _ta378), w_tuple_new(2, _ta379), w_tuple_new(2, _ta380), w_tuple_new(2, _ta381), w_tuple_new(2, _ta382), w_tuple_new(2, _ta383), w_tuple_new(2, _ta384), w_tuple_new(2, _ta385), w_tuple_new(2, _ta386), w_tuple_new(2, _ta387), w_tuple_new(2, _ta388), w_tuple_new(2, _ta389), w_tuple_new(2, _ta390), w_tuple_new(2, _ta391), w_tuple_new(2, _ta392), w_tuple_new(2, _ta393), w_tuple_new(2, _ta394), w_tuple_new(2, _ta395), w_tuple_new(2, _ta396), w_tuple_new(2, _ta397), w_tuple_new(2, _ta398), w_tuple_new(2, _ta399), w_tuple_new(2, _ta400)};
-    g_SCIW_ALIASES_1 = w_list_new(34, _la401);
+    g_SCIW_ALIASES_1 = w_list_new(34, _la401); (void)g_SCIW_ALIASES_1;
     WVal _ta402[2] = {w_str_new("Cl", 2), w_str_new("scCl", 4)};
     WVal _ta403[2] = {w_str_new("ClC", 3), w_str_new("scClC", 5)};
     WVal _ta404[2] = {w_str_new("Cl11_1", 6), w_str_new("SC_CL11_1", 9)};
@@ -133500,7 +133504,7 @@ static WRes w_main(void) {
     WVal _ta433[2] = {w_str_new("aCartan", 7), w_str_new("scACartan", 9)};
     WVal _ta434[2] = {w_str_new("aRoots", 6), w_str_new("scARoots", 8)};
     WVal _la435[33] = {w_tuple_new(2, _ta402), w_tuple_new(2, _ta403), w_tuple_new(2, _ta404), w_tuple_new(2, _ta405), w_tuple_new(2, _ta406), w_tuple_new(2, _ta407), w_tuple_new(2, _ta408), w_tuple_new(2, _ta409), w_tuple_new(2, _ta410), w_tuple_new(2, _ta411), w_tuple_new(2, _ta412), w_tuple_new(2, _ta413), w_tuple_new(2, _ta414), w_tuple_new(2, _ta415), w_tuple_new(2, _ta416), w_tuple_new(2, _ta417), w_tuple_new(2, _ta418), w_tuple_new(2, _ta419), w_tuple_new(2, _ta420), w_tuple_new(2, _ta421), w_tuple_new(2, _ta422), w_tuple_new(2, _ta423), w_tuple_new(2, _ta424), w_tuple_new(2, _ta425), w_tuple_new(2, _ta426), w_tuple_new(2, _ta427), w_tuple_new(2, _ta428), w_tuple_new(2, _ta429), w_tuple_new(2, _ta430), w_tuple_new(2, _ta431), w_tuple_new(2, _ta432), w_tuple_new(2, _ta433), w_tuple_new(2, _ta434)};
-    g_SCIW_ALIASES_2 = w_list_new(33, _la435);
+    g_SCIW_ALIASES_2 = w_list_new(33, _la435); (void)g_SCIW_ALIASES_2;
     WVal _ta436[2] = {w_str_new("STAC", 4), w_str_new("SC_STAC", 7)};
     WVal _ta437[2] = {w_str_new("staOctBasis", 11), w_str_new("SC_STA_OCT_BASIS", 16)};
     WVal _ta438[2] = {w_str_new("octMul", 6), w_str_new("scOctMul", 8)};
@@ -133551,230 +133555,230 @@ static WRes w_main(void) {
     WVal _ta483[2] = {w_str_new("mol", 3), w_str_new("UNIT_MOL", 8)};
     WVal _ta484[2] = {w_str_new("cd", 2), w_str_new("UNIT_CD", 7)};
     WVal _la485[49] = {w_tuple_new(2, _ta436), w_tuple_new(2, _ta437), w_tuple_new(2, _ta438), w_tuple_new(2, _ta439), w_tuple_new(2, _ta440), w_tuple_new(2, _ta441), w_tuple_new(2, _ta442), w_tuple_new(2, _ta443), w_tuple_new(2, _ta444), w_tuple_new(2, _ta445), w_tuple_new(2, _ta446), w_tuple_new(2, _ta447), w_tuple_new(2, _ta448), w_tuple_new(2, _ta449), w_tuple_new(2, _ta450), w_tuple_new(2, _ta451), w_tuple_new(2, _ta452), w_tuple_new(2, _ta453), w_tuple_new(2, _ta454), w_tuple_new(2, _ta455), w_tuple_new(2, _ta456), w_tuple_new(2, _ta457), w_tuple_new(2, _ta458), w_tuple_new(2, _ta459), w_tuple_new(2, _ta460), w_tuple_new(2, _ta461), w_tuple_new(2, _ta462), w_tuple_new(2, _ta463), w_tuple_new(2, _ta464), w_tuple_new(2, _ta465), w_tuple_new(2, _ta466), w_tuple_new(2, _ta467), w_tuple_new(2, _ta468), w_tuple_new(2, _ta469), w_tuple_new(2, _ta470), w_tuple_new(2, _ta471), w_tuple_new(2, _ta472), w_tuple_new(2, _ta473), w_tuple_new(2, _ta474), w_tuple_new(2, _ta475), w_tuple_new(2, _ta476), w_tuple_new(2, _ta477), w_tuple_new(2, _ta478), w_tuple_new(2, _ta479), w_tuple_new(2, _ta480), w_tuple_new(2, _ta481), w_tuple_new(2, _ta482), w_tuple_new(2, _ta483), w_tuple_new(2, _ta484)};
-    g_SCIW_ALIASES_3 = w_list_new(49, _la485);
+    g_SCIW_ALIASES_3 = w_list_new(49, _la485); (void)g_SCIW_ALIASES_3;
     WRes _bi486 = w_list_concat(g_SCIW_ALIASES_2, g_SCIW_ALIASES_3); if (!_bi486.ok) return _bi486;
     WRes _bi487 = w_list_concat(g_SCIW_ALIASES_1, _bi486.val); if (!_bi487.ok) return _bi487;
     WRes _bi488 = w_map_from_list(_bi487.val); if (!_bi488.ok) return _bi488;
-    g_SCIW_GLOBAL_ALIASES = _bi488.val;
+    g_SCIW_GLOBAL_ALIASES = _bi488.val; (void)g_SCIW_GLOBAL_ALIASES;
     WVal _cl489 = w_closure_new(w_unescapeWombatStr_190, 0, NULL, "unescapeWombatStr");
-    g_unescapeWombatStr = _cl489;
+    g_unescapeWombatStr = _cl489; (void)g_unescapeWombatStr;
     WVal _cl490 = w_closure_new(w_cEscapeStr_192, 0, NULL, "cEscapeStr");
-    g_cEscapeStr = _cl490;
+    g_cEscapeStr = _cl490; (void)g_cEscapeStr;
     WVal _cl491 = w_closure_new(w_cIdent_194, 0, NULL, "cIdent");
-    g_cIdent = _cl491;
+    g_cIdent = _cl491; (void)g_cIdent;
     WVal _cl492 = w_closure_new(w_isAllDigits_196, 0, NULL, "isAllDigits");
-    g_isAllDigits = _cl492;
+    g_isAllDigits = _cl492; (void)g_isAllDigits;
     WVal _cl493 = w_closure_new(w_isFloatLit_198, 0, NULL, "isFloatLit");
-    g_isFloatLit = _cl493;
+    g_isFloatLit = _cl493; (void)g_isFloatLit;
     WVal _cl494 = w_closure_new(w_isOp_199, 0, NULL, "isOp");
-    g_isOp = _cl494;
+    g_isOp = _cl494; (void)g_isOp;
     WVal _cl495 = w_closure_new(w_isFallbackOp_200, 0, NULL, "isFallbackOp");
-    g_isFallbackOp = _cl495;
+    g_isFallbackOp = _cl495; (void)g_isFallbackOp;
     WVal _cl496 = w_closure_new(w_containsBuiltinRef_201, 0, NULL, "containsBuiltinRef");
-    g_containsBuiltinRef = _cl496;
+    g_containsBuiltinRef = _cl496; (void)g_containsBuiltinRef;
     WVal _cl497 = w_closure_new(w_bindingNameOpt_203, 0, NULL, "bindingNameOpt");
-    g_bindingNameOpt = _cl497;
+    g_bindingNameOpt = _cl497; (void)g_bindingNameOpt;
     WVal _cl498 = w_closure_new(w_isTypeExprNode_204, 0, NULL, "isTypeExprNode");
-    g_isTypeExprNode = _cl498;
+    g_isTypeExprNode = _cl498; (void)g_isTypeExprNode;
     WVal _cl499 = w_closure_new(w_isNatTypeAst_205, 0, NULL, "isNatTypeAst");
-    g_isNatTypeAst = _cl499;
+    g_isNatTypeAst = _cl499; (void)g_isNatTypeAst;
     WVal _cl500 = w_closure_new(w_lhsHasNatAnnot_206, 0, NULL, "lhsHasNatAnnot");
-    g_lhsHasNatAnnot = _cl500;
+    g_lhsHasNatAnnot = _cl500; (void)g_lhsHasNatAnnot;
     WVal _cl501 = w_closure_new(w_isPointerTypeAst_207, 0, NULL, "isPointerTypeAst");
-    g_isPointerTypeAst = _cl501;
+    g_isPointerTypeAst = _cl501; (void)g_isPointerTypeAst;
     WVal _cl502 = w_closure_new(w_unpackComma_208, 0, NULL, "unpackComma");
-    g_unpackComma = _cl502;
+    g_unpackComma = _cl502; (void)g_unpackComma;
     WVal _cl503 = w_closure_new(w_isEmptyTupleNode_209, 0, NULL, "isEmptyTupleNode");
-    g_isEmptyTupleNode = _cl503;
+    g_isEmptyTupleNode = _cl503; (void)g_isEmptyTupleNode;
     WVal _cl504 = w_closure_new(w_stripLitQuotes_210, 0, NULL, "stripLitQuotes");
-    g_stripLitQuotes = _cl504;
+    g_stripLitQuotes = _cl504; (void)g_stripLitQuotes;
     WVal _cl505 = w_closure_new(w_collectPatNames_211, 0, NULL, "collectPatNames");
-    g_collectPatNames = _cl505;
+    g_collectPatNames = _cl505; (void)g_collectPatNames;
     WVal _cl506 = w_closure_new(w_collectFreeVars_213, 0, NULL, "collectFreeVars");
-    g_collectFreeVars = _cl506;
+    g_collectFreeVars = _cl506; (void)g_collectFreeVars;
     WVal _cl507 = w_closure_new(w_usesLocal_217, 0, NULL, "usesLocal");
-    g_usesLocal = _cl507;
+    g_usesLocal = _cl507; (void)g_usesLocal;
     WVal _la508[11] = {w_str_new("listAppend", 10), w_str_new("listSetAt", 9), w_str_new("listConcat", 10), w_str_new("listReverse", 11), w_str_new("listMap", 7), w_str_new("listFilter", 10), w_str_new("listRange", 9), w_str_new("mapFromList", 11), w_str_new("finSetFromList", 14), w_str_new("parMap", 6), w_str_new("parRangeMap", 11)};
     WRes _bi509 = w_finset_from_list(w_list_new(11, _la508)); if (!_bi509.ok) return _bi509;
-    g_FRESH_CONTAINER_FNS = _bi509.val;
+    g_FRESH_CONTAINER_FNS = _bi509.val; (void)g_FRESH_CONTAINER_FNS;
     WVal _la510[2] = {w_str_new(".length", 7), w_str_new(".size", 5)};
     WRes _bi511 = w_finset_from_list(w_list_new(2, _la510)); if (!_bi511.ok) return _bi511;
-    g_READONLY_CONTAINER_PROPS = _bi511.val;
+    g_READONLY_CONTAINER_PROPS = _bi511.val; (void)g_READONLY_CONTAINER_PROPS;
     WVal _la512[4] = {w_str_new(".has", 4), w_str_new(".at", 3), w_str_new(".get", 4), w_str_new(".getOr", 6)};
     WRes _bi513 = w_finset_from_list(w_list_new(4, _la512)); if (!_bi513.ok) return _bi513;
-    g_READONLY_CONTAINER_METHODS = _bi513.val;
+    g_READONLY_CONTAINER_METHODS = _bi513.val; (void)g_READONLY_CONTAINER_METHODS;
     WVal _cl514 = w_closure_new(w_isFreshContainerExpr_220, 0, NULL, "isFreshContainerExpr");
-    g_isFreshContainerExpr = _cl514;
+    g_isFreshContainerExpr = _cl514; (void)g_isFreshContainerExpr;
     WVal _cl515 = w_closure_new(w_matchDotGetName_221, 0, NULL, "matchDotGetName");
-    g_matchDotGetName = _cl515;
+    g_matchDotGetName = _cl515; (void)g_matchDotGetName;
     WVal _cl516 = w_closure_new(w_cgMentionsName_222, 0, NULL, "cgMentionsName");
-    g_cgMentionsName = _cl516;
+    g_cgMentionsName = _cl516; (void)g_cgMentionsName;
     WVal _cl517 = w_closure_new(w_extractLocalInitExpr_226, 0, NULL, "extractLocalInitExpr");
-    g_extractLocalInitExpr = _cl517;
+    g_extractLocalInitExpr = _cl517; (void)g_extractLocalInitExpr;
     WVal _cl518 = w_closure_new(w_matchSelfContainerUpdate_227, 0, NULL, "matchSelfContainerUpdate");
-    g_matchSelfContainerUpdate = _cl518;
+    g_matchSelfContainerUpdate = _cl518; (void)g_matchSelfContainerUpdate;
     WVal _cl519 = w_closure_new(w_analyzeConfinedLocals_228, 0, NULL, "analyzeConfinedLocals");
-    g_analyzeConfinedLocals = _cl519;
+    g_analyzeConfinedLocals = _cl519; (void)g_analyzeConfinedLocals;
     WVal _cl520 = w_closure_new(w_isBootstrapStmt_240, 0, NULL, "isBootstrapStmt");
-    g_isBootstrapStmt = _cl520;
+    g_isBootstrapStmt = _cl520; (void)g_isBootstrapStmt;
     WVal _cl521 = w_closure_new(w_newFnCtx_242, 0, NULL, "newFnCtx");
-    g_newFnCtx = _cl521;
+    g_newFnCtx = _cl521; (void)g_newFnCtx;
     WVal _cl522 = w_closure_new(w_emitProgram_243, 0, NULL, "emitProgram");
-    g_emitProgram = _cl522;
+    g_emitProgram = _cl522; (void)g_emitProgram;
     WVal _cl523 = w_closure_new(w_compileFileToC_301, 0, NULL, "compileFileToC");
-    g_compileFileToC = _cl523;
+    g_compileFileToC = _cl523; (void)g_compileFileToC;
     WRes _ar524 = w_sub(w_int(0LL), w_int(1LL)); if (!_ar524.ok) return _ar524;
     const char *_sn525[2] = {"paramIdx", "strict"};
     WVal _sv526[2] = {_ar524.val, w_bool(false)};
-    g_NO_REL = w_struct_new("SizeRel", 2, _sn525, _sv526);
+    g_NO_REL = w_struct_new("SizeRel", 2, _sn525, _sv526); (void)g_NO_REL;
     WVal _cl527 = w_closure_new(w_mkSizeRel_302, 0, NULL, "mkSizeRel");
-    g_mkSizeRel = _cl527;
+    g_mkSizeRel = _cl527; (void)g_mkSizeRel;
     WVal _la528[17] = {w_str_new(".length", 7), w_str_new(".size", 5), w_str_new(".get", 4), w_str_new(".isEmpty", 8), w_str_new(".keys", 5), w_str_new(".values", 7), w_str_new(".entries", 8), w_str_new(".asPointer", 10), w_str_new(".asAssignable", 13), w_str_new(".hasDomain", 10), w_str_new(".hasCodomain", 12), w_str_new(".hasArrow", 9), w_str_new(".hasParent", 10), w_str_new(".hasElem", 8), w_str_new(".isAction", 9), w_str_new(".ok", 3), w_str_new(".complete", 9)};
     WRes _bi529 = w_finset_from_list(w_list_new(17, _la528)); if (!_bi529.ok) return _bi529;
-    g_NON_SUBTERM_FIELDS = _bi529.val;
+    g_NON_SUBTERM_FIELDS = _bi529.val; (void)g_NON_SUBTERM_FIELDS;
     WVal _la530[6] = {w_str_new("unwrapLevel", 11), w_str_new("unwrapSpan", 10), w_str_new("unpackComma", 11), w_str_new("unpackTupleOrSingle", 19), w_str_new("lintUnpackTuple", 15), w_str_new("pFlattenTuple", 13)};
     WRes _bi531 = w_finset_from_list(w_list_new(6, _la530)); if (!_bi531.ok) return _bi531;
-    g_PASS_THROUGH_PROJS = _bi531.val;
+    g_PASS_THROUGH_PROJS = _bi531.val; (void)g_PASS_THROUGH_PROJS;
     WVal _la532[3] = {w_str_new("pred", 4), w_str_new("listTail", 8), w_str_new("listInit", 8)};
     WRes _bi533 = w_finset_from_list(w_list_new(3, _la532)); if (!_bi533.ok) return _bi533;
-    g_STRICT_SHRINK_FNS = _bi533.val;
-    g_TOT_OP_MOD = w_str_new("{(85)[\"%\"](85)}", 15);
+    g_STRICT_SHRINK_FNS = _bi533.val; (void)g_STRICT_SHRINK_FNS;
+    g_TOT_OP_MOD = w_str_new("{(85)[\"%\"](85)}", 15); (void)g_TOT_OP_MOD;
     WVal _cl534 = w_closure_new(w_totNodeLoc_303, 0, NULL, "totNodeLoc");
-    g_totNodeLoc = _cl534;
+    g_totNodeLoc = _cl534; (void)g_totNodeLoc;
     WVal _cl535 = w_closure_new(w_totOpId_304, 0, NULL, "totOpId");
-    g_totOpId = _cl535;
+    g_totOpId = _cl535; (void)g_totOpId;
     WVal _cl536 = w_closure_new(w_totIsTotalArrow_305, 0, NULL, "totIsTotalArrow");
-    g_totIsTotalArrow = _cl536;
+    g_totIsTotalArrow = _cl536; (void)g_totIsTotalArrow;
     WVal _cl537 = w_closure_new(w_totExtractParams_306, 0, NULL, "totExtractParams");
-    g_totExtractParams = _cl537;
+    g_totExtractParams = _cl537; (void)g_totExtractParams;
     WVal _cl538 = w_closure_new(w_totIsPosIntLit_311, 0, NULL, "totIsPosIntLit");
-    g_totIsPosIntLit = _cl538;
+    g_totIsPosIntLit = _cl538; (void)g_totIsPosIntLit;
     WVal _cl539 = w_closure_new(w_totMentionsIdent_312, 0, NULL, "totMentionsIdent");
-    g_totMentionsIdent = _cl539;
+    g_totMentionsIdent = _cl539; (void)g_totMentionsIdent;
     WVal _cl540 = w_closure_new(w_totPatternNewIdents_316, 0, NULL, "totPatternNewIdents");
-    g_totPatternNewIdents = _cl540;
+    g_totPatternNewIdents = _cl540; (void)g_totPatternNewIdents;
     WVal _cl541 = w_closure_new(w_totFlattenBranches_319, 0, NULL, "totFlattenBranches");
-    g_totFlattenBranches = _cl541;
+    g_totFlattenBranches = _cl541; (void)g_totFlattenBranches;
     WVal _cl542 = w_closure_new(w_totUnpackCallArgs_320, 0, NULL, "totUnpackCallArgs");
-    g_totUnpackCallArgs = _cl542;
+    g_totUnpackCallArgs = _cl542; (void)g_totUnpackCallArgs;
     WVal _cl543 = w_closure_new(w_totIsTrivialDefault_321, 0, NULL, "totIsTrivialDefault");
-    g_totIsTrivialDefault = _cl543;
+    g_totIsTrivialDefault = _cl543; (void)g_totIsTrivialDefault;
     WVal _cl544 = w_closure_new(w_analyzeTotalBody_322, 0, NULL, "analyzeTotalBody");
-    g_analyzeTotalBody = _cl544;
+    g_analyzeTotalBody = _cl544; (void)g_analyzeTotalBody;
     WVal _cl545 = w_closure_new(w_hasLexicographicDescent_346, 0, NULL, "hasLexicographicDescent");
-    g_hasLexicographicDescent = _cl545;
+    g_hasLexicographicDescent = _cl545; (void)g_hasLexicographicDescent;
     WVal _cl546 = w_closure_new(w_callHasStrictDescent_352, 0, NULL, "callHasStrictDescent");
-    g_callHasStrictDescent = _cl546;
+    g_callHasStrictDescent = _cl546; (void)g_callHasStrictDescent;
     WVal _cl547 = w_closure_new(w_callPreservesSize_354, 0, NULL, "callPreservesSize");
-    g_callPreservesSize = _cl547;
+    g_callPreservesSize = _cl547; (void)g_callPreservesSize;
     WVal _cl548 = w_closure_new(w_checkTotalityAst_356, 0, NULL, "checkTotalityAst");
-    g_checkTotalityAst = _cl548;
+    g_checkTotalityAst = _cl548; (void)g_checkTotalityAst;
     WVal _cl549 = w_closure_new(w_mkSig_368, 0, NULL, "mkSig");
-    g_mkSig = _cl549;
+    g_mkSig = _cl549; (void)g_mkSig;
     WVal _ta550[3] = {w_str_new("unknown", 7), w_str_new("", 0), w_bool(false)};
     WRes _call551 = w_call(g_mkSig, w_tuple_new(3, _ta550)); if (!_call551.ok) return _call551;
-    g_SIG_UNKNOWN = _call551.val;
+    g_SIG_UNKNOWN = _call551.val; (void)g_SIG_UNKNOWN;
     WVal _la552[15] = {w_str_new("readFile", 8), w_str_new("writeFile", 9), w_str_new("fileExists", 10), w_str_new("pathAbs", 7), w_str_new("print", 5), w_str_new("eprint", 6), w_str_new("cliArgs", 7), w_str_new("runCmd", 6), w_str_new("readStdinLine", 13), w_str_new("readStdinBytes", 14), w_str_new("writeStdout", 11), w_str_new("makeDir", 7), w_str_new("removeFile", 10), w_str_new("getPid", 6), w_str_new("whichBin", 8)};
     WRes _bi553 = w_finset_from_list(w_list_new(15, _la552)); if (!_bi553.ok) return _bi553;
-    g_IO_ACTION_NAMES = _bi553.val;
+    g_IO_ACTION_NAMES = _bi553.val; (void)g_IO_ACTION_NAMES;
     WVal _la554[11] = {g_OP_NEW, g_OP_LOCAL, g_OP_STATIC, g_OP_ASSIGN, g_OP_ADD_ASSIGN, g_OP_SUB_ASSIGN, g_OP_MUL_ASSIGN, w_str_new("delete", 6), w_str_new("isAlive", 7), w_str_new("withRegion", 10), w_str_new("regionNew", 9)};
     WRes _bi555 = w_finset_from_list(w_list_new(11, _la554)); if (!_bi555.ok) return _bi555;
-    g_ACTION_BUILTIN_OPS = _bi555.val;
+    g_ACTION_BUILTIN_OPS = _bi555.val; (void)g_ACTION_BUILTIN_OPS;
     WVal _la556[15] = {w_str_new("Empty", 5), w_str_new("Unit", 4), w_str_new("Prop", 4), w_str_new("Atom", 4), w_str_new("Bool", 4), w_str_new("String", 6), w_str_new("Nat", 3), w_str_new("Int", 3), w_str_new("Rational", 8), w_str_new("Real", 4), w_str_new("FiniteFloat64", 13), w_str_new("Float64", 7), w_str_new("Interval", 8), w_str_new("TimeOrder", 9), w_str_new("Region", 6)};
     WRes _bi557 = w_finset_from_list(w_list_new(15, _la556)); if (!_bi557.ok) return _bi557;
-    g_GROUND_UNIV_TYPES = _bi557.val;
+    g_GROUND_UNIV_TYPES = _bi557.val; (void)g_GROUND_UNIV_TYPES;
     WVal _la558[6] = {w_str_new("Any", 3), w_str_new("StructureType", 13), w_str_new("QuotientType", 12), w_str_new("UnionType", 9), w_str_new("IntersectionType", 16), w_str_new("NewTypeData", 11)};
     WRes _bi559 = w_finset_from_list(w_list_new(6, _la558)); if (!_bi559.ok) return _bi559;
-    g_CLASS_LEVEL_BUILTINS = _bi559.val;
+    g_CLASS_LEVEL_BUILTINS = _bi559.val; (void)g_CLASS_LEVEL_BUILTINS;
     WVal _la560[2] = {w_str_new("Type", 4), w_str_new("Class", 5)};
     WRes _bi561 = w_finset_from_list(w_list_new(2, _la560)); if (!_bi561.ok) return _bi561;
-    g_LARGE_CLASSIFIERS = _bi561.val;
+    g_LARGE_CLASSIFIERS = _bi561.val; (void)g_LARGE_CLASSIFIERS;
     WVal _la562[12] = {w_str_new("List", 4), w_str_new("Set", 3), w_str_new("MultiSet", 8), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("Dist", 4), w_str_new("Vector", 6), w_str_new("Tuple", 5), w_str_new("Map", 3), w_str_new("FinSet", 6)};
     WRes _bi563 = w_finset_from_list(w_list_new(12, _la562)); if (!_bi563.ok) return _bi563;
-    g_LEVEL_PRESERVING_CONTAINERS = _bi563.val;
+    g_LEVEL_PRESERVING_CONTAINERS = _bi563.val; (void)g_LEVEL_PRESERVING_CONTAINERS;
     WVal _cl564 = w_closure_new(w_astContainsYield_369, 0, NULL, "astContainsYield");
-    g_astContainsYield = _cl564;
+    g_astContainsYield = _cl564; (void)g_astContainsYield;
     WVal _cl565 = w_closure_new(w_isTotalPattern_372, 0, NULL, "isTotalPattern");
-    g_isTotalPattern = _cl565;
+    g_isTotalPattern = _cl565; (void)g_isTotalPattern;
     WVal _cl566 = w_closure_new(w_isFreshBindingLhs_376, 0, NULL, "isFreshBindingLhs");
-    g_isFreshBindingLhs = _cl566;
+    g_isFreshBindingLhs = _cl566; (void)g_isFreshBindingLhs;
     WVal _cl567 = w_closure_new(w_flattenFallback_378, 0, NULL, "flattenFallback");
-    g_flattenFallback = _cl567;
+    g_flattenFallback = _cl567; (void)g_flattenFallback;
     WVal _cl568 = w_closure_new(w_extractFallbackCall_379, 0, NULL, "extractFallbackCall");
-    g_extractFallbackCall = _cl568;
+    g_extractFallbackCall = _cl568; (void)g_extractFallbackCall;
     WVal _cl569 = w_closure_new(w_typeAstHasMutableCap_380, 0, NULL, "typeAstHasMutableCap");
-    g_typeAstHasMutableCap = _cl569;
+    g_typeAstHasMutableCap = _cl569; (void)g_typeAstHasMutableCap;
     WVal _cl570 = w_closure_new(w_isTotalArrowStr_382, 0, NULL, "isTotalArrowStr");
-    g_isTotalArrowStr = _cl570;
+    g_isTotalArrowStr = _cl570; (void)g_isTotalArrowStr;
     WVal _cl571 = w_closure_new(w_isActionArrowStr_383, 0, NULL, "isActionArrowStr");
-    g_isActionArrowStr = _cl571;
+    g_isActionArrowStr = _cl571; (void)g_isActionArrowStr;
     WVal _cl572 = w_closure_new(w_checkNoNestedAssignable_384, 0, NULL, "checkNoNestedAssignable");
-    g_checkNoNestedAssignable = _cl572;
+    g_checkNoNestedAssignable = _cl572; (void)g_checkNoNestedAssignable;
     WVal _cl573 = w_closure_new(w_collectLocalDeclNames_390, 0, NULL, "collectLocalDeclNames");
-    g_collectLocalDeclNames = _cl573;
+    g_collectLocalDeclNames = _cl573; (void)g_collectLocalDeclNames;
     WVal _cl574 = w_closure_new(w_isLocallyEncapsulatedClosure_392, 0, NULL, "isLocallyEncapsulatedClosure");
-    g_isLocallyEncapsulatedClosure = _cl574;
+    g_isLocallyEncapsulatedClosure = _cl574; (void)g_isLocallyEncapsulatedClosure;
     WVal _cl575 = w_closure_new(w_checkStreamPurity_396, 0, NULL, "checkStreamPurity");
-    g_checkStreamPurity = _cl575;
+    g_checkStreamPurity = _cl575; (void)g_checkStreamPurity;
     WVal _cl576 = w_closure_new(w_checkStreamTotality_401, 0, NULL, "checkStreamTotality");
-    g_checkStreamTotality = _cl576;
+    g_checkStreamTotality = _cl576; (void)g_checkStreamTotality;
     WVal _cl577 = w_closure_new(w_parseSimpleUnivOffset_407, 0, NULL, "parseSimpleUnivOffset");
-    g_parseSimpleUnivOffset = _cl577;
+    g_parseSimpleUnivOffset = _cl577; (void)g_parseSimpleUnivOffset;
     WVal _cl578 = w_closure_new(w_checkUniverses_408, 0, NULL, "checkUniverses");
-    g_checkUniverses = _cl578;
+    g_checkUniverses = _cl578; (void)g_checkUniverses;
     WVal _cl579 = w_closure_new(w_typeCheckAst_427, 0, NULL, "typeCheckAst");
-    g_typeCheckAst = _cl579;
+    g_typeCheckAst = _cl579; (void)g_typeCheckAst;
     WVal _cl580 = w_closure_new(w_checkFile_441, 0, NULL, "checkFile");
-    g_checkFile = _cl580;
+    g_checkFile = _cl580; (void)g_checkFile;
     WVal _cl581 = w_closure_new(w_lintDiagDisplay_442, 0, NULL, "lintDiagDisplay");
-    g_lintDiagDisplay = _cl581;
-    g_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15);
-    g_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15);
-    g_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16);
-    g_OP_DIV = w_str_new("{(80)[\"/\"](81)}", 15);
-    g_OP_POW = w_str_new("{(85)[\"^\"](84)}", 15);
-    g_OP_APPROX_ADDSUB = w_str_new("{(75)[\"+\\'\"|\"-\\'\" repeating1 prepend](75)}", 42);
-    g_OP_APPROX_MULDIV = w_str_new("{(80)[\"×\\'\"|\"/\\'\" repeating1 prepend](80)}", 43);
-    g_OP_SCIW_ADDSUB = w_str_new("{(75)[\"+\"|\"-\" repeating1 prepend](75)}", 38);
-    g_OP_SCIW_MULDIV = w_str_new("{(80)[\"*\"|\"/\" repeating1 prepend](80)}", 38);
-    g_OP_SCIW_SOLVE = w_str_new("{(80)[\"\\\\\"](81)}", 16);
-    g_OP_SCIW_OUTER = w_str_new("{(80)[\"⊗\" repeating1 prepend](80)}", 36);
-    g_OP_SCIW_WEDGE = w_str_new("{(78)[\"∧\" repeating1 prepend](78)}", 36);
-    g_OP_SCIW_VEE = w_str_new("{(78)[\"∨\" repeating1 prepend](78)}", 36);
-    g_OP_SCIW_DOT = w_str_new("{(79)[\"·\"](79)}", 16);
-    g_OP_SCIW_LCONTRACT = w_str_new("{(79)[\"⌋\"](79)}", 17);
-    g_OP_SCIW_RCONTRACT = w_str_new("{(79)[\"⌊\"](79)}", 17);
-    g_OP_SCIW_SANDWICH = w_str_new("{(82)[\">>>\"](81)}", 17);
-    g_OP_SCIW_NEG = w_str_new("{[\"-\"](82)}", 11);
-    g_OP_SCIW_TRANSPOSE = w_str_new("{(95)[\"ᵀ\"]}", 13);
-    g_OP_SCIW_REVERSE = w_str_new("{(95)[\"†\"]}", 13);
-    g_OP_PIPE = w_str_new("{(30)[\"|\"](29)}", 15);
-    g_OP_FALLBACK = w_str_new("{(74)[\"~\" ](74)}", 16);
-    g_OP_FALLBACK_ALT = w_str_new("{(74)[\"~\"](74)}", 15);
-    g_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34);
-    g_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34);
-    g_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44);
-    g_OP_AND_PROP = w_str_new("{(55)[\"And%\"](55)}", 18);
-    g_OP_AND_PROOF = w_str_new("{(55)[\"and%\"](55)}", 18);
-    g_OP_OR_PROP = w_str_new("{(54)[\"Or%\"](54)}", 17);
-    g_OP_IMPLIES = w_str_new("{(52)[\"Implies%\"](51)}", 22);
-    g_OP_IFF = w_str_new("{(51)[\"Iff%\"](51)}", 18);
-    g_OP_LEADS_TO = w_str_new("{(51)[\"↝%\"](50)}", 18);
-    g_OP_UNTIL = w_str_new("{(53)[\"Until%\"](52)}", 20);
-    g_OP_WEAK_UNTIL = w_str_new("{(53)[\"WeakUntil%\"](52)}", 24);
-    g_OP_ALWAYS = w_str_new("{[\"□%\"](95)}", 14);
-    g_OP_EVENTUALLY = w_str_new("{[\"◇%\"](95)}", 14);
-    g_OP_EVENTUALLY_ALWAYS = w_str_new("{[\"◇□%\"](95)}", 17);
-    g_OP_ALWAYS_EVENTUALLY = w_str_new("{[\"□◇%\"](95)}", 17);
-    g_OP_STEP_STUTTER = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21);
-    g_OP_STEP_STRICT = w_str_new("{[\"⟨\"] () [\"⟩_\"](95)}", 25);
-    g_OP_ASSIGN = w_str_new("{(19)[\":=\"](18)}", 16);
-    g_OP_ADD_ASSIGN = w_str_new("{(19)[\"+:=\"](18)}", 17);
-    g_OP_SUB_ASSIGN = w_str_new("{(19)[\"-:=\"](18)}", 17);
-    g_OP_MUL_ASSIGN = w_str_new("{(19)[\"×:=\"](18)}", 18);
-    g_OP_CMP_FAIL = w_str_new("{(60)[\"<\"|\"<=\"|\">\"|\">=\"|\"≠\" repeating1 prepend](60)}", 54);
-    g_OP_CMP_BOOL = w_str_new("{(60)[\"<?\"|\"<=?\"|\">?\"|\">=?\"|\"=?\"|\"==\"|\"≠?\" repeating1 prepend](60)}", 69);
-    g_OP_CMP_PROP = w_str_new("{(60)[\"<%\"|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 64);
+    g_lintDiagDisplay = _cl581; (void)g_lintDiagDisplay;
+    g_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15); (void)g_OP_ADD;
+    g_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15); (void)g_OP_SUB;
+    g_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16); (void)g_OP_MUL;
+    g_OP_DIV = w_str_new("{(80)[\"/\"](81)}", 15); (void)g_OP_DIV;
+    g_OP_POW = w_str_new("{(85)[\"^\"](84)}", 15); (void)g_OP_POW;
+    g_OP_APPROX_ADDSUB = w_str_new("{(75)[\"+\\'\"|\"-\\'\" repeating1 prepend](75)}", 42); (void)g_OP_APPROX_ADDSUB;
+    g_OP_APPROX_MULDIV = w_str_new("{(80)[\"×\\'\"|\"/\\'\" repeating1 prepend](80)}", 43); (void)g_OP_APPROX_MULDIV;
+    g_OP_SCIW_ADDSUB = w_str_new("{(75)[\"+\"|\"-\" repeating1 prepend](75)}", 38); (void)g_OP_SCIW_ADDSUB;
+    g_OP_SCIW_MULDIV = w_str_new("{(80)[\"*\"|\"/\" repeating1 prepend](80)}", 38); (void)g_OP_SCIW_MULDIV;
+    g_OP_SCIW_SOLVE = w_str_new("{(80)[\"\\\\\"](81)}", 16); (void)g_OP_SCIW_SOLVE;
+    g_OP_SCIW_OUTER = w_str_new("{(80)[\"⊗\" repeating1 prepend](80)}", 36); (void)g_OP_SCIW_OUTER;
+    g_OP_SCIW_WEDGE = w_str_new("{(78)[\"∧\" repeating1 prepend](78)}", 36); (void)g_OP_SCIW_WEDGE;
+    g_OP_SCIW_VEE = w_str_new("{(78)[\"∨\" repeating1 prepend](78)}", 36); (void)g_OP_SCIW_VEE;
+    g_OP_SCIW_DOT = w_str_new("{(79)[\"·\"](79)}", 16); (void)g_OP_SCIW_DOT;
+    g_OP_SCIW_LCONTRACT = w_str_new("{(79)[\"⌋\"](79)}", 17); (void)g_OP_SCIW_LCONTRACT;
+    g_OP_SCIW_RCONTRACT = w_str_new("{(79)[\"⌊\"](79)}", 17); (void)g_OP_SCIW_RCONTRACT;
+    g_OP_SCIW_SANDWICH = w_str_new("{(82)[\">>>\"](81)}", 17); (void)g_OP_SCIW_SANDWICH;
+    g_OP_SCIW_NEG = w_str_new("{[\"-\"](82)}", 11); (void)g_OP_SCIW_NEG;
+    g_OP_SCIW_TRANSPOSE = w_str_new("{(95)[\"ᵀ\"]}", 13); (void)g_OP_SCIW_TRANSPOSE;
+    g_OP_SCIW_REVERSE = w_str_new("{(95)[\"†\"]}", 13); (void)g_OP_SCIW_REVERSE;
+    g_OP_PIPE = w_str_new("{(30)[\"|\"](29)}", 15); (void)g_OP_PIPE;
+    g_OP_FALLBACK = w_str_new("{(74)[\"~\" ](74)}", 16); (void)g_OP_FALLBACK;
+    g_OP_FALLBACK_ALT = w_str_new("{(74)[\"~\"](74)}", 15); (void)g_OP_FALLBACK_ALT;
+    g_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34); (void)g_OP_PRODUCT;
+    g_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34); (void)g_OP_COMMA;
+    g_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44); (void)g_OP_SPECIFY_TYPE;
+    g_OP_AND_PROP = w_str_new("{(55)[\"And%\"](55)}", 18); (void)g_OP_AND_PROP;
+    g_OP_AND_PROOF = w_str_new("{(55)[\"and%\"](55)}", 18); (void)g_OP_AND_PROOF;
+    g_OP_OR_PROP = w_str_new("{(54)[\"Or%\"](54)}", 17); (void)g_OP_OR_PROP;
+    g_OP_IMPLIES = w_str_new("{(52)[\"Implies%\"](51)}", 22); (void)g_OP_IMPLIES;
+    g_OP_IFF = w_str_new("{(51)[\"Iff%\"](51)}", 18); (void)g_OP_IFF;
+    g_OP_LEADS_TO = w_str_new("{(51)[\"↝%\"](50)}", 18); (void)g_OP_LEADS_TO;
+    g_OP_UNTIL = w_str_new("{(53)[\"Until%\"](52)}", 20); (void)g_OP_UNTIL;
+    g_OP_WEAK_UNTIL = w_str_new("{(53)[\"WeakUntil%\"](52)}", 24); (void)g_OP_WEAK_UNTIL;
+    g_OP_ALWAYS = w_str_new("{[\"□%\"](95)}", 14); (void)g_OP_ALWAYS;
+    g_OP_EVENTUALLY = w_str_new("{[\"◇%\"](95)}", 14); (void)g_OP_EVENTUALLY;
+    g_OP_EVENTUALLY_ALWAYS = w_str_new("{[\"◇□%\"](95)}", 17); (void)g_OP_EVENTUALLY_ALWAYS;
+    g_OP_ALWAYS_EVENTUALLY = w_str_new("{[\"□◇%\"](95)}", 17); (void)g_OP_ALWAYS_EVENTUALLY;
+    g_OP_STEP_STUTTER = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21); (void)g_OP_STEP_STUTTER;
+    g_OP_STEP_STRICT = w_str_new("{[\"⟨\"] () [\"⟩_\"](95)}", 25); (void)g_OP_STEP_STRICT;
+    g_OP_ASSIGN = w_str_new("{(19)[\":=\"](18)}", 16); (void)g_OP_ASSIGN;
+    g_OP_ADD_ASSIGN = w_str_new("{(19)[\"+:=\"](18)}", 17); (void)g_OP_ADD_ASSIGN;
+    g_OP_SUB_ASSIGN = w_str_new("{(19)[\"-:=\"](18)}", 17); (void)g_OP_SUB_ASSIGN;
+    g_OP_MUL_ASSIGN = w_str_new("{(19)[\"×:=\"](18)}", 18); (void)g_OP_MUL_ASSIGN;
+    g_OP_CMP_FAIL = w_str_new("{(60)[\"<\"|\"<=\"|\">\"|\">=\"|\"≠\" repeating1 prepend](60)}", 54); (void)g_OP_CMP_FAIL;
+    g_OP_CMP_BOOL = w_str_new("{(60)[\"<?\"|\"<=?\"|\">?\"|\">=?\"|\"=?\"|\"==\"|\"≠?\" repeating1 prepend](60)}", 69); (void)g_OP_CMP_BOOL;
+    g_OP_CMP_PROP = w_str_new("{(60)[\"<%\"|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 64); (void)g_OP_CMP_PROP;
     WRes _mpt582 = w_map_put_uniq(w_map_empty(), g_OP_ADD, w_str_new("+", 1)); if (!_mpt582.ok) return _mpt582;
     WRes _mpt583 = w_map_put_uniq(_mpt582.val, g_OP_SUB, w_str_new("-", 1)); if (!_mpt583.ok) return _mpt583;
     WRes _mpt584 = w_map_put_uniq(_mpt583.val, g_OP_MUL, w_str_new("×", 2)); if (!_mpt584.ok) return _mpt584;
@@ -133810,7 +133814,7 @@ static WRes w_main(void) {
     WRes _mpt614 = w_map_put_uniq(_mpt613.val, w_str_new("{(76)[\"∩\"](76)}", 17), w_str_new("∩", 3)); if (!_mpt614.ok) return _mpt614;
     WRes _mpt615 = w_map_put_uniq(_mpt614.val, w_str_new("{(90)[\"//\"](91)}", 16), w_str_new("//", 2)); if (!_mpt615.ok) return _mpt615;
     WRes _mpt616 = w_map_put_uniq(_mpt615.val, w_str_new("{(72)[\"->\"](71)}", 16), w_str_new("->", 2)); if (!_mpt616.ok) return _mpt616;
-    g_INFIX_DISPLAY = _mpt616.val;
+    g_INFIX_DISPLAY = _mpt616.val; (void)g_INFIX_DISPLAY;
     WRes _mpt617 = w_map_put_uniq(w_map_empty(), g_OP_ALWAYS, w_str_new("□%", 4)); if (!_mpt617.ok) return _mpt617;
     WRes _mpt618 = w_map_put_uniq(_mpt617.val, g_OP_EVENTUALLY, w_str_new("◇%", 4)); if (!_mpt618.ok) return _mpt618;
     WRes _mpt619 = w_map_put_uniq(_mpt618.val, g_OP_EVENTUALLY_ALWAYS, w_str_new("◇□%", 7)); if (!_mpt619.ok) return _mpt619;
@@ -133821,335 +133825,335 @@ static WRes w_main(void) {
     WRes _mpt624 = w_map_put_uniq(_mpt623.val, w_str_new("{[\"∃!%\"](95)}", 15), w_str_new("∃!%", 5)); if (!_mpt624.ok) return _mpt624;
     WRes _mpt625 = w_map_put_uniq(_mpt624.val, w_str_new("{[\"new\"](95)}", 13), w_str_new("new ", 4)); if (!_mpt625.ok) return _mpt625;
     WRes _mpt626 = w_map_put_uniq(_mpt625.val, g_OP_SCIW_NEG, w_str_new("-", 1)); if (!_mpt626.ok) return _mpt626;
-    g_PREFIX_DISPLAY = _mpt626.val;
+    g_PREFIX_DISPLAY = _mpt626.val; (void)g_PREFIX_DISPLAY;
     WVal _la627[14] = {g_OP_ADD, g_OP_SUB, g_OP_MUL, g_OP_DIV, g_OP_POW, g_OP_AND_PROP, g_OP_AND_PROOF, g_OP_OR_PROP, g_OP_IMPLIES, g_OP_IFF, g_OP_LEADS_TO, g_OP_UNTIL, g_OP_WEAK_UNTIL, g_OP_PIPE};
     WRes _bi628 = w_finset_from_list(w_list_new(14, _la627)); if (!_bi628.ok) return _bi628;
-    g_BINARY_WS_OPS = _bi628.val;
+    g_BINARY_WS_OPS = _bi628.val; (void)g_BINARY_WS_OPS;
     WVal _la629[7] = {g_OP_AND_PROP, g_OP_OR_PROP, g_OP_IMPLIES, g_OP_IFF, g_OP_LEADS_TO, g_OP_UNTIL, g_OP_WEAK_UNTIL};
     WRes _bi630 = w_finset_from_list(w_list_new(7, _la629)); if (!_bi630.ok) return _bi630;
-    g_LOGIC_CONNECTIVES = _bi630.val;
+    g_LOGIC_CONNECTIVES = _bi630.val; (void)g_LOGIC_CONNECTIVES;
     WVal _la631[4] = {g_OP_ALWAYS, g_OP_EVENTUALLY, g_OP_EVENTUALLY_ALWAYS, g_OP_ALWAYS_EVENTUALLY};
     WRes _bi632 = w_finset_from_list(w_list_new(4, _la631)); if (!_bi632.ok) return _bi632;
-    g_MODAL_PREFIX_OPS = _bi632.val;
+    g_MODAL_PREFIX_OPS = _bi632.val; (void)g_MODAL_PREFIX_OPS;
     WVal _la633[4] = {g_OP_ASSIGN, g_OP_ADD_ASSIGN, g_OP_SUB_ASSIGN, g_OP_MUL_ASSIGN};
     WRes _bi634 = w_finset_from_list(w_list_new(4, _la633)); if (!_bi634.ok) return _bi634;
-    g_ASSIGN_OPS = _bi634.val;
+    g_ASSIGN_OPS = _bi634.val; (void)g_ASSIGN_OPS;
     WVal _la635[7] = {g_OP_CMP_FAIL, g_OP_CMP_BOOL, g_OP_CMP_PROP, g_OP_APPROX_ADDSUB, g_OP_APPROX_MULDIV, g_OP_SCIW_ADDSUB, g_OP_SCIW_MULDIV};
     WRes _bi636 = w_finset_from_list(w_list_new(7, _la635)); if (!_bi636.ok) return _bi636;
-    g_CHAIN_OPS = _bi636.val;
+    g_CHAIN_OPS = _bi636.val; (void)g_CHAIN_OPS;
     WVal _cl637 = w_closure_new(w_lintOpId_443, 0, NULL, "lintOpId");
-    g_lintOpId = _cl637;
+    g_lintOpId = _cl637; (void)g_lintOpId;
     WVal _cl638 = w_closure_new(w_lintBinOperands_444, 0, NULL, "lintBinOperands");
-    g_lintBinOperands = _cl638;
+    g_lintBinOperands = _cl638; (void)g_lintBinOperands;
     WVal _cl639 = w_closure_new(w_lintUnpackTuple_445, 0, NULL, "lintUnpackTuple");
-    g_lintUnpackTuple = _cl639;
+    g_lintUnpackTuple = _cl639; (void)g_lintUnpackTuple;
     WVal _cl640 = w_closure_new(w_stripOuterQuotes_446, 0, NULL, "stripOuterQuotes");
-    g_stripOuterQuotes = _cl640;
+    g_stripOuterQuotes = _cl640; (void)g_stripOuterQuotes;
     WVal _cl641 = w_closure_new(w_formatParenthesized_447, 0, NULL, "formatParenthesized");
-    g_formatParenthesized = _cl641;
+    g_formatParenthesized = _cl641; (void)g_formatParenthesized;
     WVal _cl642 = w_closure_new(w_lintChildren_457, 0, NULL, "lintChildren");
-    g_lintChildren = _cl642;
+    g_lintChildren = _cl642; (void)g_lintChildren;
     WVal _cl643 = w_closure_new(w_lintLineIndent_458, 0, NULL, "lintLineIndent");
-    g_lintLineIndent = _cl643;
+    g_lintLineIndent = _cl643; (void)g_lintLineIndent;
     WVal _cl644 = w_closure_new(w_gapAroundBinaryOp_460, 0, NULL, "gapAroundBinaryOp");
-    g_gapAroundBinaryOp = _cl644;
+    g_gapAroundBinaryOp = _cl644; (void)g_gapAroundBinaryOp;
     WVal _cl645 = w_closure_new(w_wrapParensFix_461, 0, NULL, "wrapParensFix");
-    g_wrapParensFix = _cl645;
+    g_wrapParensFix = _cl645; (void)g_wrapParensFix;
     WVal _cl646 = w_closure_new(w_looksLikeStmtStart_462, 0, NULL, "looksLikeStmtStart");
-    g_looksLikeStmtStart = _cl646;
+    g_looksLikeStmtStart = _cl646; (void)g_looksLikeStmtStart;
     WVal _cl647 = w_closure_new(w_diagLt_463, 0, NULL, "diagLt");
-    g_diagLt = _cl647;
+    g_diagLt = _cl647; (void)g_diagLt;
     WVal _cl648 = w_closure_new(w_sortDiags_464, 0, NULL, "sortDiags");
-    g_sortDiags = _cl648;
+    g_sortDiags = _cl648; (void)g_sortDiags;
     WVal _cl649 = w_closure_new(w_lintAst_467, 0, NULL, "lintAst");
-    g_lintAst = _cl649;
+    g_lintAst = _cl649; (void)g_lintAst;
     WVal _cl650 = w_closure_new(w_applyQuickFix_475, 0, NULL, "applyQuickFix");
-    g_applyQuickFix = _cl650;
+    g_applyQuickFix = _cl650; (void)g_applyQuickFix;
     WVal _cl651 = w_closure_new(w_emptyProofCtx_482, 0, NULL, "emptyProofCtx");
-    g_emptyProofCtx = _cl651;
+    g_emptyProofCtx = _cl651; (void)g_emptyProofCtx;
     WVal _cl652 = w_closure_new(w_ctxWithTermDef_483, 0, NULL, "ctxWithTermDef");
-    g_ctxWithTermDef = _cl652;
+    g_ctxWithTermDef = _cl652; (void)g_ctxWithTermDef;
     WVal _cl653 = w_closure_new(w_ctxWithFormulaDef_484, 0, NULL, "ctxWithFormulaDef");
-    g_ctxWithFormulaDef = _cl653;
+    g_ctxWithFormulaDef = _cl653; (void)g_ctxWithFormulaDef;
     WVal _cl654 = w_closure_new(w_ctxWithVarType_485, 0, NULL, "ctxWithVarType");
-    g_ctxWithVarType = _cl654;
+    g_ctxWithVarType = _cl654; (void)g_ctxWithVarType;
     WVal _cl655 = w_closure_new(w_ctxWithHyp_486, 0, NULL, "ctxWithHyp");
-    g_ctxWithHyp = _cl655;
+    g_ctxWithHyp = _cl655; (void)g_ctxWithHyp;
     WVal _cl656 = w_closure_new(w_ctxWithSchema_487, 0, NULL, "ctxWithSchema");
-    g_ctxWithSchema = _cl656;
+    g_ctxWithSchema = _cl656; (void)g_ctxWithSchema;
     WVal _cl657 = w_closure_new(w_ctxWithSubset_488, 0, NULL, "ctxWithSubset");
-    g_ctxWithSubset = _cl657;
+    g_ctxWithSubset = _cl657; (void)g_ctxWithSubset;
     WRes _al658 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al658.ok) return _al658;
-    g_pformulaDisplayRef = _al658.val;
+    g_pformulaDisplayRef = _al658.val; (void)g_pformulaDisplayRef;
     WVal _cl659 = w_closure_new(w_ptermDisplay_489, 0, NULL, "ptermDisplay");
-    g_ptermDisplay = _cl659;
+    g_ptermDisplay = _cl659; (void)g_ptermDisplay;
     WVal _cl660 = w_closure_new(w_formatBinders_492, 0, NULL, "formatBinders");
-    g_formatBinders = _cl660;
+    g_formatBinders = _cl660; (void)g_formatBinders;
     WVal _cl661 = w_closure_new(w_pformulaDisplay_494, 0, NULL, "pformulaDisplay");
-    g_pformulaDisplay = _cl661;
+    g_pformulaDisplay = _cl661; (void)g_pformulaDisplay;
     WRes _wr662 = w_write_ref(g_pformulaDisplayRef, g_pformulaDisplay); if (!_wr662.ok) return _wr662;
     WVal _cl663 = w_closure_new(w_structValGetField_495, 0, NULL, "structValGetField");
-    g_structValGetField = _cl663;
+    g_structValGetField = _cl663; (void)g_structValGetField;
     WVal _cl664 = w_closure_new(w_isPVarNamed_497, 0, NULL, "isPVarNamed");
-    g_isPVarNamed = _cl664;
+    g_isPVarNamed = _cl664; (void)g_isPVarNamed;
     WVal _cl665 = w_closure_new(w_isPFieldNamed_498, 0, NULL, "isPFieldNamed");
-    g_isPFieldNamed = _cl665;
+    g_isPFieldNamed = _cl665; (void)g_isPFieldNamed;
     WRes _al666 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al666.ok) return _al666;
-    g_freeVarsFormulaRef = _al666.val;
+    g_freeVarsFormulaRef = _al666.val; (void)g_freeVarsFormulaRef;
     WVal _cl667 = w_closure_new(w_freeVarsTerm_499, 0, NULL, "freeVarsTerm");
-    g_freeVarsTerm = _cl667;
+    g_freeVarsTerm = _cl667; (void)g_freeVarsTerm;
     WVal _cl668 = w_closure_new(w_freeVarsQuant_510, 0, NULL, "freeVarsQuant");
-    g_freeVarsQuant = _cl668;
+    g_freeVarsQuant = _cl668; (void)g_freeVarsQuant;
     WVal _cl669 = w_closure_new(w_freeVarsFormula_516, 0, NULL, "freeVarsFormula");
-    g_freeVarsFormula = _cl669;
+    g_freeVarsFormula = _cl669; (void)g_freeVarsFormula;
     WRes _wr670 = w_write_ref(g_freeVarsFormulaRef, g_freeVarsFormula); if (!_wr670.ok) return _wr670;
     WRes _al671 = w_alloc(W_LT_STATIC, 0, true, w_int(0LL), false); if (!_al671.ok) return _al671;
-    g_CA_COUNTER = _al671.val;
+    g_CA_COUNTER = _al671.val; (void)g_CA_COUNTER;
     WVal _cl672 = w_closure_new(w_nextCaId_521, 0, NULL, "nextCaId");
-    g_nextCaId = _cl672;
+    g_nextCaId = _cl672; (void)g_nextCaId;
     WVal _cl673 = w_closure_new(w_filterOutEnv_522, 0, NULL, "filterOutEnv");
-    g_filterOutEnv = _cl673;
+    g_filterOutEnv = _cl673; (void)g_filterOutEnv;
     WRes _al674 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al674.ok) return _al674;
-    g_substFormulaRef = _al674.val;
+    g_substFormulaRef = _al674.val; (void)g_substFormulaRef;
     WVal _cl675 = w_closure_new(w_substTerm_524, 0, NULL, "substTerm");
-    g_substTerm = _cl675;
+    g_substTerm = _cl675; (void)g_substTerm;
     WVal _cl676 = w_closure_new(w_substQuant_527, 0, NULL, "substQuant");
-    g_substQuant = _cl676;
+    g_substQuant = _cl676; (void)g_substQuant;
     WVal _cl677 = w_closure_new(w_substFormula_533, 0, NULL, "substFormula");
-    g_substFormula = _cl677;
+    g_substFormula = _cl677; (void)g_substFormula;
     WRes _wr678 = w_write_ref(g_substFormulaRef, g_substFormula); if (!_wr678.ok) return _wr678;
     WVal _cl679 = w_closure_new(w_unpackTermArgs_534, 0, NULL, "unpackTermArgs");
-    g_unpackTermArgs = _cl679;
+    g_unpackTermArgs = _cl679; (void)g_unpackTermArgs;
     WVal _cl680 = w_closure_new(w_zipEnv_535, 0, NULL, "zipEnv");
-    g_zipEnv = _cl680;
+    g_zipEnv = _cl680; (void)g_zipEnv;
     WVal _cl681 = w_closure_new(w_applyTermBetaFlag_537, 0, NULL, "applyTermBetaFlag");
-    g_applyTermBetaFlag = _cl681;
+    g_applyTermBetaFlag = _cl681; (void)g_applyTermBetaFlag;
     WVal _cl682 = w_closure_new(w_applyTermBeta_538, 0, NULL, "applyTermBeta");
-    g_applyTermBeta = _cl682;
+    g_applyTermBeta = _cl682; (void)g_applyTermBeta;
     WVal _cl683 = w_closure_new(w_applyPredBetaFlag_539, 0, NULL, "applyPredBetaFlag");
-    g_applyPredBetaFlag = _cl683;
+    g_applyPredBetaFlag = _cl683; (void)g_applyPredBetaFlag;
     WVal _cl684 = w_closure_new(w_applyPredBeta_540, 0, NULL, "applyPredBeta");
-    g_applyPredBeta = _cl684;
-    g_OP_STEP_STUTTER_P = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21);
-    g_OP_STEP_STRICT_P = w_str_new("{[\"⟨\"] () [\"⟩_\"](95)}", 25);
+    g_applyPredBeta = _cl684; (void)g_applyPredBeta;
+    g_OP_STEP_STUTTER_P = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21); (void)g_OP_STEP_STUTTER_P;
+    g_OP_STEP_STRICT_P = w_str_new("{[\"⟨\"] () [\"⟩_\"](95)}", 25); (void)g_OP_STEP_STRICT_P;
     WRes _al685 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al685.ok) return _al685;
-    g_normalizeFormulaRef = _al685.val;
+    g_normalizeFormulaRef = _al685.val; (void)g_normalizeFormulaRef;
     WVal _cl686 = w_closure_new(w_normalizeTerm_541, 0, NULL, "normalizeTerm");
-    g_normalizeTerm = _cl686;
+    g_normalizeTerm = _cl686; (void)g_normalizeTerm;
     WVal _cl687 = w_closure_new(w_normalizeQuant_545, 0, NULL, "normalizeQuant");
-    g_normalizeQuant = _cl687;
+    g_normalizeQuant = _cl687; (void)g_normalizeQuant;
     WVal _cl688 = w_closure_new(w_unpackTupleTerm_547, 0, NULL, "unpackTupleTerm");
-    g_unpackTupleTerm = _cl688;
+    g_unpackTupleTerm = _cl688; (void)g_unpackTupleTerm;
     WVal _cl689 = w_closure_new(w_normalizeFormula_548, 0, NULL, "normalizeFormula");
-    g_normalizeFormula = _cl689;
+    g_normalizeFormula = _cl689; (void)g_normalizeFormula;
     WRes _wr690 = w_write_ref(g_normalizeFormulaRef, g_normalizeFormula); if (!_wr690.ok) return _wr690;
     WVal _cl691 = w_closure_new(w_expandExistsUnique_549, 0, NULL, "expandExistsUnique");
-    g_expandExistsUnique = _cl691;
+    g_expandExistsUnique = _cl691; (void)g_expandExistsUnique;
     WVal _cl692 = w_closure_new(w_etaInner_551, 0, NULL, "etaInner");
-    g_etaInner = _cl692;
+    g_etaInner = _cl692; (void)g_etaInner;
     WRes _al693 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al693.ok) return _al693;
-    g_formulasAlphaEquivRef = _al693.val;
+    g_formulasAlphaEquivRef = _al693.val; (void)g_formulasAlphaEquivRef;
     WVal _cl694 = w_closure_new(w_termsAlphaEquiv_552, 0, NULL, "termsAlphaEquiv");
-    g_termsAlphaEquiv = _cl694;
+    g_termsAlphaEquiv = _cl694; (void)g_termsAlphaEquiv;
     WVal _cl695 = w_closure_new(w_quantAlphaEquiv_556, 0, NULL, "quantAlphaEquiv");
-    g_quantAlphaEquiv = _cl695;
+    g_quantAlphaEquiv = _cl695; (void)g_quantAlphaEquiv;
     WVal _cl696 = w_closure_new(w_formulasAlphaEquiv_558, 0, NULL, "formulasAlphaEquiv");
-    g_formulasAlphaEquiv = _cl696;
+    g_formulasAlphaEquiv = _cl696; (void)g_formulasAlphaEquiv;
     WRes _wr697 = w_write_ref(g_formulasAlphaEquivRef, g_formulasAlphaEquiv); if (!_wr697.ok) return _wr697;
     WVal _cl698 = w_closure_new(w_pOk_559, 0, NULL, "pOk");
-    g_pOk = _cl698;
+    g_pOk = _cl698; (void)g_pOk;
     WVal _cl699 = w_closure_new(w_pErr_560, 0, NULL, "pErr");
-    g_pErr = _cl699;
+    g_pErr = _cl699; (void)g_pErr;
     WVal _cl700 = w_closure_new(w_stOkNone_561, 0, NULL, "stOkNone");
-    g_stOkNone = _cl700;
+    g_stOkNone = _cl700; (void)g_stOkNone;
     WVal _cl701 = w_closure_new(w_stOkVal_562, 0, NULL, "stOkVal");
-    g_stOkVal = _cl701;
+    g_stOkVal = _cl701; (void)g_stOkVal;
     WVal _cl702 = w_closure_new(w_stErr_563, 0, NULL, "stErr");
-    g_stErr = _cl702;
-    g_P_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44);
-    g_P_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34);
-    g_P_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34);
-    g_P_OP_SUBSET = w_str_new("{(90)[\"//\"](91)}", 16);
-    g_P_OP_AT = w_str_new("{[\"@\"](95)}", 11);
-    g_P_OP_AND_PROP = w_str_new("{(55)[\"And%\"](55)}", 18);
-    g_P_OP_AND_PROOF = w_str_new("{(55)[\"and%\"](55)}", 18);
-    g_P_OP_OR_PROP = w_str_new("{(54)[\"Or%\"](54)}", 17);
-    g_P_OP_IMPLIES = w_str_new("{(52)[\"Implies%\"](51)}", 22);
-    g_P_OP_IFF = w_str_new("{(51)[\"Iff%\"](51)}", 18);
-    g_P_OP_FORALL = w_str_new("{[\"∀%\"](95)}", 14);
-    g_P_OP_EXISTS = w_str_new("{[\"∃%\"](95)}", 14);
-    g_P_OP_EXISTS_UNIQUE = w_str_new("{[\"∃!%\"](95)}", 15);
+    g_stErr = _cl702; (void)g_stErr;
+    g_P_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44); (void)g_P_OP_SPECIFY_TYPE;
+    g_P_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34); (void)g_P_OP_PRODUCT;
+    g_P_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34); (void)g_P_OP_COMMA;
+    g_P_OP_SUBSET = w_str_new("{(90)[\"//\"](91)}", 16); (void)g_P_OP_SUBSET;
+    g_P_OP_AT = w_str_new("{[\"@\"](95)}", 11); (void)g_P_OP_AT;
+    g_P_OP_AND_PROP = w_str_new("{(55)[\"And%\"](55)}", 18); (void)g_P_OP_AND_PROP;
+    g_P_OP_AND_PROOF = w_str_new("{(55)[\"and%\"](55)}", 18); (void)g_P_OP_AND_PROOF;
+    g_P_OP_OR_PROP = w_str_new("{(54)[\"Or%\"](54)}", 17); (void)g_P_OP_OR_PROP;
+    g_P_OP_IMPLIES = w_str_new("{(52)[\"Implies%\"](51)}", 22); (void)g_P_OP_IMPLIES;
+    g_P_OP_IFF = w_str_new("{(51)[\"Iff%\"](51)}", 18); (void)g_P_OP_IFF;
+    g_P_OP_FORALL = w_str_new("{[\"∀%\"](95)}", 14); (void)g_P_OP_FORALL;
+    g_P_OP_EXISTS = w_str_new("{[\"∃%\"](95)}", 14); (void)g_P_OP_EXISTS;
+    g_P_OP_EXISTS_UNIQUE = w_str_new("{[\"∃!%\"](95)}", 15); (void)g_P_OP_EXISTS_UNIQUE;
     WRes _add703 = w_add(w_str_new("{(60)[\"<%\"", 10), w_str_new("|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 54)); if (!_add703.ok) return _add703;
-    g_P_OP_CMP_PROP_REAL = _add703.val;
-    g_P_OP_TOP = w_str_new("{[\"⊤\"]}", 9);
-    g_P_OP_BOTTOM = w_str_new("{[\"⊥\"]}", 9);
-    g_P_OP_ALWAYS = w_str_new("{[\"□%\"](95)}", 14);
-    g_P_OP_EVENTUALLY = w_str_new("{[\"◇%\"](95)}", 14);
-    g_P_OP_EVENTUALLY_ALWAYS = w_str_new("{[\"◇□%\"](95)}", 17);
-    g_P_OP_ALWAYS_EVENTUALLY = w_str_new("{[\"□◇%\"](95)}", 17);
-    g_P_OP_LEADS_TO = w_str_new("{(51)[\"↝%\"](50)}", 18);
-    g_P_OP_UNTIL = w_str_new("{(53)[\"Until%\"](52)}", 20);
-    g_P_OP_WEAK_UNTIL = w_str_new("{(53)[\"WeakUntil%\"](52)}", 24);
-    g_P_OP_STEP_STUTTER = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21);
-    g_P_OP_STEP_STRICT = w_str_new("{[\"⟨\"] () [\"⟩_\"](95)}", 25);
-    g_P_OP_NEWTYPE = w_str_new("{[\"NewType\"](95)}", 17);
+    g_P_OP_CMP_PROP_REAL = _add703.val; (void)g_P_OP_CMP_PROP_REAL;
+    g_P_OP_TOP = w_str_new("{[\"⊤\"]}", 9); (void)g_P_OP_TOP;
+    g_P_OP_BOTTOM = w_str_new("{[\"⊥\"]}", 9); (void)g_P_OP_BOTTOM;
+    g_P_OP_ALWAYS = w_str_new("{[\"□%\"](95)}", 14); (void)g_P_OP_ALWAYS;
+    g_P_OP_EVENTUALLY = w_str_new("{[\"◇%\"](95)}", 14); (void)g_P_OP_EVENTUALLY;
+    g_P_OP_EVENTUALLY_ALWAYS = w_str_new("{[\"◇□%\"](95)}", 17); (void)g_P_OP_EVENTUALLY_ALWAYS;
+    g_P_OP_ALWAYS_EVENTUALLY = w_str_new("{[\"□◇%\"](95)}", 17); (void)g_P_OP_ALWAYS_EVENTUALLY;
+    g_P_OP_LEADS_TO = w_str_new("{(51)[\"↝%\"](50)}", 18); (void)g_P_OP_LEADS_TO;
+    g_P_OP_UNTIL = w_str_new("{(53)[\"Until%\"](52)}", 20); (void)g_P_OP_UNTIL;
+    g_P_OP_WEAK_UNTIL = w_str_new("{(53)[\"WeakUntil%\"](52)}", 24); (void)g_P_OP_WEAK_UNTIL;
+    g_P_OP_STEP_STUTTER = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21); (void)g_P_OP_STEP_STUTTER;
+    g_P_OP_STEP_STRICT = w_str_new("{[\"⟨\"] () [\"⟩_\"](95)}", 25); (void)g_P_OP_STEP_STRICT;
+    g_P_OP_NEWTYPE = w_str_new("{[\"NewType\"](95)}", 17); (void)g_P_OP_NEWTYPE;
     WRes _mpt704 = w_map_put_uniq(w_map_empty(), w_str_new("{(70)[\"=>\"](69)}", 16), w_str_new("=>", 2)); if (!_mpt704.ok) return _mpt704;
     WRes _mpt705 = w_map_put_uniq(_mpt704.val, w_str_new("{(70)[\"=>>\"](69)}", 17), w_str_new("=>>", 3)); if (!_mpt705.ok) return _mpt705;
     WRes _mpt706 = w_map_put_uniq(_mpt705.val, w_str_new("{(70)[\"<=>>\"](69)}", 18), w_str_new("<=>>", 4)); if (!_mpt706.ok) return _mpt706;
     WRes _mpt707 = w_map_put_uniq(_mpt706.val, w_str_new("{(70)[\"<<=>>\"](69)}", 19), w_str_new("<<=>>", 5)); if (!_mpt707.ok) return _mpt707;
     WRes _mpt708 = w_map_put_uniq(_mpt707.val, w_str_new("{(70)[\"~>\"](69)}", 16), w_str_new("~>", 2)); if (!_mpt708.ok) return _mpt708;
     WRes _mpt709 = w_map_put_uniq(_mpt708.val, w_str_new("{(70)[\"~>>\"](69)}", 17), w_str_new("~>>", 3)); if (!_mpt709.ok) return _mpt709;
-    g_P_ARROW_MAP = _mpt709.val;
+    g_P_ARROW_MAP = _mpt709.val; (void)g_P_ARROW_MAP;
     WVal _la710[14] = {w_str_new("tlaInv1", 7), w_str_new("tlaAlwaysElim", 13), w_str_new("tlaAlwaysIdemp", 14), w_str_new("tlaAlwaysMono", 13), w_str_new("tlaAlwaysAnd", 12), w_str_new("tlaEventuallyIntro", 18), w_str_new("tlaAlwaysToEventually", 21), w_str_new("tlaAlwaysToEventuallyAlways", 27), w_str_new("tlaEventuallyAlwaysToAlwaysEventually", 37), w_str_new("tlaAlwaysEventuallyToEventually", 31), w_str_new("tlaLeadsToFromImplies", 21), w_str_new("tlaLeadsToTrans", 15), w_str_new("tlaLeadsToDisj", 14), w_str_new("tlaStutterRefine", 16)};
     WRes _bi711 = w_finset_from_list(w_list_new(14, _la710)); if (!_bi711.ok) return _bi711;
-    g_P_TLA_COMBINATORS = _bi711.val;
+    g_P_TLA_COMBINATORS = _bi711.val; (void)g_P_TLA_COMBINATORS;
     WVal _la712[30] = {g_P_OP_FORALL, g_P_OP_EXISTS, g_P_OP_EXISTS_UNIQUE, g_P_OP_CMP_PROP_REAL, g_P_OP_AND_PROP, g_P_OP_OR_PROP, g_P_OP_IMPLIES, g_P_OP_IFF, w_str_new("Not%", 4), w_str_new("Unique%", 7), g_P_OP_ALWAYS, w_str_new("Always%", 7), g_P_OP_EVENTUALLY, w_str_new("Eventually%", 11), g_P_OP_EVENTUALLY_ALWAYS, w_str_new("EventuallyAlways%", 17), g_P_OP_ALWAYS_EVENTUALLY, w_str_new("AlwaysEventually%", 17), g_P_OP_LEADS_TO, w_str_new("LeadsTo%", 8), g_P_OP_UNTIL, w_str_new("Until%", 6), g_P_OP_WEAK_UNTIL, w_str_new("WeakUntil%", 10), g_P_OP_STEP_STUTTER, w_str_new("StepStutter", 11), g_P_OP_STEP_STRICT, w_str_new("StepStrict", 10), w_str_new("WF%", 3), w_str_new("SF%", 3)};
     WRes _bi713 = w_finset_from_list(w_list_new(30, _la712)); if (!_bi713.ok) return _bi713;
-    g_P_PROP_OPS = _bi713.val;
+    g_P_PROP_OPS = _bi713.val; (void)g_P_PROP_OPS;
     WVal _cl714 = w_closure_new(w_pOpId_564, 0, NULL, "pOpId");
-    g_pOpId = _cl714;
+    g_pOpId = _cl714; (void)g_pOpId;
     WVal _cl715 = w_closure_new(w_pFlattenTuple_565, 0, NULL, "pFlattenTuple");
-    g_pFlattenTuple = _cl715;
+    g_pFlattenTuple = _cl715; (void)g_pFlattenTuple;
     WVal _cl716 = w_closure_new(w_pStripQuotes_566, 0, NULL, "pStripQuotes");
-    g_pStripQuotes = _cl716;
+    g_pStripQuotes = _cl716; (void)g_pStripQuotes;
     WVal _cl717 = w_closure_new(w_pIsEmptyTuple_567, 0, NULL, "pIsEmptyTuple");
-    g_pIsEmptyTuple = _cl717;
+    g_pIsEmptyTuple = _cl717; (void)g_pIsEmptyTuple;
     WVal _cl718 = w_closure_new(w_pNonEmptyStmts_568, 0, NULL, "pNonEmptyStmts");
-    g_pNonEmptyStmts = _cl718;
+    g_pNonEmptyStmts = _cl718; (void)g_pNonEmptyStmts;
     WVal _cl719 = w_closure_new(w_pNodeLoc_570, 0, NULL, "pNodeLoc");
-    g_pNodeLoc = _cl719;
+    g_pNodeLoc = _cl719; (void)g_pNodeLoc;
     WVal _cl720 = w_closure_new(w_pErrAt_571, 0, NULL, "pErrAt");
-    g_pErrAt = _cl720;
+    g_pErrAt = _cl720; (void)g_pErrAt;
     WVal _cl721 = w_closure_new(w_pIsDotCall_572, 0, NULL, "pIsDotCall");
-    g_pIsDotCall = _cl721;
+    g_pIsDotCall = _cl721; (void)g_pIsDotCall;
     WVal _cl722 = w_closure_new(w_pDotCallRecv_573, 0, NULL, "pDotCallRecv");
-    g_pDotCallRecv = _cl722;
+    g_pDotCallRecv = _cl722; (void)g_pDotCallRecv;
     WVal _cl723 = w_closure_new(w_pIsPropCodomain_574, 0, NULL, "pIsPropCodomain");
-    g_pIsPropCodomain = _cl723;
+    g_pIsPropCodomain = _cl723; (void)g_pIsPropCodomain;
     WVal _cl724 = w_closure_new(w_pExtractPatNames_575, 0, NULL, "pExtractPatNames");
-    g_pExtractPatNames = _cl724;
+    g_pExtractPatNames = _cl724; (void)g_pExtractPatNames;
     WVal _cl725 = w_closure_new(w_pExtractParamDefNames_582, 0, NULL, "pExtractParamDefNames");
-    g_pExtractParamDefNames = _cl725;
+    g_pExtractParamDefNames = _cl725; (void)g_pExtractParamDefNames;
     WVal _cl726 = w_closure_new(w_seedProofBuiltins_584, 0, NULL, "seedProofBuiltins");
-    g_seedProofBuiltins = _cl726;
+    g_seedProofBuiltins = _cl726; (void)g_seedProofBuiltins;
     WVal _cl727 = w_closure_new(w_pNodeFileLine_585, 0, NULL, "pNodeFileLine");
-    g_pNodeFileLine = _cl727;
+    g_pNodeFileLine = _cl727; (void)g_pNodeFileLine;
     WVal _cl728 = w_closure_new(w_pIsTemporalFormula_586, 0, NULL, "pIsTemporalFormula");
-    g_pIsTemporalFormula = _cl728;
+    g_pIsTemporalFormula = _cl728; (void)g_pIsTemporalFormula;
     WVal _cl729 = w_closure_new(w_checkAstProofs_587, 0, NULL, "checkAstProofs");
-    g_checkAstProofs = _cl729;
-    g_T_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44);
-    g_T_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34);
-    g_T_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34);
-    g_T_OP_AND_PROP = w_str_new("{(55)[\"And%\"](55)}", 18);
-    g_T_OP_OR_PROP = w_str_new("{(54)[\"Or%\"](54)}", 17);
-    g_T_OP_IMPLIES = w_str_new("{(52)[\"Implies%\"](51)}", 22);
-    g_T_OP_IFF = w_str_new("{(51)[\"Iff%\"](51)}", 18);
+    g_checkAstProofs = _cl729; (void)g_checkAstProofs;
+    g_T_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44); (void)g_T_OP_SPECIFY_TYPE;
+    g_T_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34); (void)g_T_OP_PRODUCT;
+    g_T_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34); (void)g_T_OP_COMMA;
+    g_T_OP_AND_PROP = w_str_new("{(55)[\"And%\"](55)}", 18); (void)g_T_OP_AND_PROP;
+    g_T_OP_OR_PROP = w_str_new("{(54)[\"Or%\"](54)}", 17); (void)g_T_OP_OR_PROP;
+    g_T_OP_IMPLIES = w_str_new("{(52)[\"Implies%\"](51)}", 22); (void)g_T_OP_IMPLIES;
+    g_T_OP_IFF = w_str_new("{(51)[\"Iff%\"](51)}", 18); (void)g_T_OP_IFF;
     WRes _add730 = w_add(w_str_new("{(60)[\"<%\"", 10), w_str_new("|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 54)); if (!_add730.ok) return _add730;
-    g_T_OP_CMP_PROP = _add730.val;
-    g_T_OP_IN_PROP = w_str_new("{(60)[\"in%\"](60)}", 17);
-    g_T_OP_LIST_LIT = w_str_new("{[\"[\"] () [\",\" repeating0 prepend] () [\"]\"]}", 44);
-    g_T_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15);
-    g_T_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15);
-    g_T_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16);
-    g_T_OP_DIV = w_str_new("{(80)[\"/\"](81)}", 15);
-    g_T_OP_POW = w_str_new("{(85)[\"^\"](84)}", 15);
-    g_T_OP_TOP = w_str_new("{[\"⊤\"]}", 9);
-    g_T_OP_BOTTOM = w_str_new("{[\"⊥\"]}", 9);
-    g_T_OP_ALWAYS = w_str_new("{[\"□%\"](95)}", 14);
-    g_T_OP_EVENTUALLY = w_str_new("{[\"◇%\"](95)}", 14);
-    g_T_OP_EVENTUALLY_ALWAYS = w_str_new("{[\"◇□%\"](95)}", 17);
-    g_T_OP_ALWAYS_EVENTUALLY = w_str_new("{[\"□◇%\"](95)}", 17);
-    g_T_OP_LEADS_TO = w_str_new("{(51)[\"↝%\"](50)}", 18);
-    g_T_OP_STEP_STUTTER = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21);
+    g_T_OP_CMP_PROP = _add730.val; (void)g_T_OP_CMP_PROP;
+    g_T_OP_IN_PROP = w_str_new("{(60)[\"in%\"](60)}", 17); (void)g_T_OP_IN_PROP;
+    g_T_OP_LIST_LIT = w_str_new("{[\"[\"] () [\",\" repeating0 prepend] () [\"]\"]}", 44); (void)g_T_OP_LIST_LIT;
+    g_T_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15); (void)g_T_OP_ADD;
+    g_T_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15); (void)g_T_OP_SUB;
+    g_T_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16); (void)g_T_OP_MUL;
+    g_T_OP_DIV = w_str_new("{(80)[\"/\"](81)}", 15); (void)g_T_OP_DIV;
+    g_T_OP_POW = w_str_new("{(85)[\"^\"](84)}", 15); (void)g_T_OP_POW;
+    g_T_OP_TOP = w_str_new("{[\"⊤\"]}", 9); (void)g_T_OP_TOP;
+    g_T_OP_BOTTOM = w_str_new("{[\"⊥\"]}", 9); (void)g_T_OP_BOTTOM;
+    g_T_OP_ALWAYS = w_str_new("{[\"□%\"](95)}", 14); (void)g_T_OP_ALWAYS;
+    g_T_OP_EVENTUALLY = w_str_new("{[\"◇%\"](95)}", 14); (void)g_T_OP_EVENTUALLY;
+    g_T_OP_EVENTUALLY_ALWAYS = w_str_new("{[\"◇□%\"](95)}", 17); (void)g_T_OP_EVENTUALLY_ALWAYS;
+    g_T_OP_ALWAYS_EVENTUALLY = w_str_new("{[\"□◇%\"](95)}", 17); (void)g_T_OP_ALWAYS_EVENTUALLY;
+    g_T_OP_LEADS_TO = w_str_new("{(51)[\"↝%\"](50)}", 18); (void)g_T_OP_LEADS_TO;
+    g_T_OP_STEP_STUTTER = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21); (void)g_T_OP_STEP_STUTTER;
     WVal _cl731 = w_closure_new(w_tOpId_656, 0, NULL, "tOpId");
-    g_tOpId = _cl731;
+    g_tOpId = _cl731; (void)g_tOpId;
     WVal _cl732 = w_closure_new(w_tFlattenTuple_657, 0, NULL, "tFlattenTuple");
-    g_tFlattenTuple = _cl732;
+    g_tFlattenTuple = _cl732; (void)g_tFlattenTuple;
     WVal _cl733 = w_closure_new(w_tStripQuotes_658, 0, NULL, "tStripQuotes");
-    g_tStripQuotes = _cl733;
+    g_tStripQuotes = _cl733; (void)g_tStripQuotes;
     WVal _cl734 = w_closure_new(w_tSortStrings_659, 0, NULL, "tSortStrings");
-    g_tSortStrings = _cl734;
+    g_tSortStrings = _cl734; (void)g_tSortStrings;
     WVal _cl735 = w_closure_new(w_tlaValKey_662, 0, NULL, "tlaValKey");
-    g_tlaValKey = _cl735;
+    g_tlaValKey = _cl735; (void)g_tlaValKey;
     WRes _al736 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al736.ok) return _al736;
-    g_tlaStateDisplayRef = _al736.val;
+    g_tlaStateDisplayRef = _al736.val; (void)g_tlaStateDisplayRef;
     WVal _cl737 = w_closure_new(w_tlaValDisplay_665, 0, NULL, "tlaValDisplay");
-    g_tlaValDisplay = _cl737;
+    g_tlaValDisplay = _cl737; (void)g_tlaValDisplay;
     WVal _cl738 = w_closure_new(w_tlaStateDisplay_668, 0, NULL, "tlaStateDisplay");
-    g_tlaStateDisplay = _cl738;
+    g_tlaStateDisplay = _cl738; (void)g_tlaStateDisplay;
     WRes _wr739 = w_write_ref(g_tlaStateDisplayRef, g_tlaStateDisplay); if (!_wr739.ok) return _wr739;
     WVal _cl740 = w_closure_new(w_mkTlaState_670, 0, NULL, "mkTlaState");
-    g_mkTlaState = _cl740;
+    g_mkTlaState = _cl740; (void)g_mkTlaState;
     WVal _cl741 = w_closure_new(w_tlaValEq_672, 0, NULL, "tlaValEq");
-    g_tlaValEq = _cl741;
+    g_tlaValEq = _cl741; (void)g_tlaValEq;
     WVal _cl742 = w_closure_new(w_tExtractParamNames_673, 0, NULL, "tExtractParamNames");
-    g_tExtractParamNames = _cl742;
+    g_tExtractParamNames = _cl742; (void)g_tExtractParamNames;
     WVal _cl743 = w_closure_new(w_tIntPow_675, 0, NULL, "tIntPow");
-    g_tIntPow = _cl743;
+    g_tIntPow = _cl743; (void)g_tIntPow;
     WVal _cl744 = w_closure_new(w_tParseInt_677, 0, NULL, "tParseInt");
-    g_tParseInt = _cl744;
+    g_tParseInt = _cl744; (void)g_tParseInt;
     WVal _cl745 = w_closure_new(w_tarjanSccs_679, 0, NULL, "tarjanSccs");
-    g_tarjanSccs = _cl745;
+    g_tarjanSccs = _cl745; (void)g_tarjanSccs;
     WVal _cl746 = w_closure_new(w_shortestPathFromInit_687, 0, NULL, "shortestPathFromInit");
-    g_shortestPathFromInit = _cl746;
+    g_shortestPathFromInit = _cl746; (void)g_shortestPathFromInit;
     WVal _cl747 = w_closure_new(w_shortestPathIn_689, 0, NULL, "shortestPathIn");
-    g_shortestPathIn = _cl747;
+    g_shortestPathIn = _cl747; (void)g_shortestPathIn;
     WVal _cl748 = w_closure_new(w_keysToStates_694, 0, NULL, "keysToStates");
-    g_keysToStates = _cl748;
+    g_keysToStates = _cl748; (void)g_keysToStates;
     WVal _cl749 = w_closure_new(w_isNontrivialScc_696, 0, NULL, "isNontrivialScc");
-    g_isNontrivialScc = _cl749;
+    g_isNontrivialScc = _cl749; (void)g_isNontrivialScc;
     WVal _cl750 = w_closure_new(w_setsIntersect_697, 0, NULL, "setsIntersect");
-    g_setsIntersect = _cl750;
+    g_setsIntersect = _cl750; (void)g_setsIntersect;
     WVal _cl751 = w_closure_new(w_findFairScc_699, 0, NULL, "findFairScc");
-    g_findFairScc = _cl751;
+    g_findFairScc = _cl751; (void)g_findFairScc;
     WVal _cl752 = w_closure_new(w_buildCycleInScc_708, 0, NULL, "buildCycleInScc");
-    g_buildCycleInScc = _cl752;
+    g_buildCycleInScc = _cl752; (void)g_buildCycleInScc;
     WVal _cl753 = w_closure_new(w_tlaCheckSafety_718, 0, NULL, "tlaCheckSafety");
-    g_tlaCheckSafety = _cl753;
+    g_tlaCheckSafety = _cl753; (void)g_tlaCheckSafety;
     WVal _cl754 = w_closure_new(w_tlaCheckEventually_721, 0, NULL, "tlaCheckEventually");
-    g_tlaCheckEventually = _cl754;
+    g_tlaCheckEventually = _cl754; (void)g_tlaCheckEventually;
     WVal _cl755 = w_closure_new(w_tlaCheckEventuallyAlways_726, 0, NULL, "tlaCheckEventuallyAlways");
-    g_tlaCheckEventuallyAlways = _cl755;
+    g_tlaCheckEventuallyAlways = _cl755; (void)g_tlaCheckEventuallyAlways;
     WVal _cl756 = w_closure_new(w_tlaCheckAlwaysEventually_729, 0, NULL, "tlaCheckAlwaysEventually");
-    g_tlaCheckAlwaysEventually = _cl756;
+    g_tlaCheckAlwaysEventually = _cl756; (void)g_tlaCheckAlwaysEventually;
     WVal _cl757 = w_closure_new(w_tlaCheckLeadsTo_731, 0, NULL, "tlaCheckLeadsTo");
-    g_tlaCheckLeadsTo = _cl757;
+    g_tlaCheckLeadsTo = _cl757; (void)g_tlaCheckLeadsTo;
     WVal _cl758 = w_closure_new(w_exploreTlaGraph_735, 0, NULL, "exploreTlaGraph");
-    g_exploreTlaGraph = _cl758;
+    g_exploreTlaGraph = _cl758; (void)g_exploreTlaGraph;
     WVal _cl759 = w_closure_new(w_extractStructFieldNames_742, 0, NULL, "extractStructFieldNames");
-    g_extractStructFieldNames = _cl759;
+    g_extractStructFieldNames = _cl759; (void)g_extractStructFieldNames;
     WVal _cl760 = w_closure_new(w_splitAndConjuncts_746, 0, NULL, "splitAndConjuncts");
-    g_splitAndConjuncts = _cl760;
+    g_splitAndConjuncts = _cl760; (void)g_splitAndConjuncts;
     WVal _cl761 = w_closure_new(w_splitOrDisjuncts_747, 0, NULL, "splitOrDisjuncts");
-    g_splitOrDisjuncts = _cl761;
+    g_splitOrDisjuncts = _cl761; (void)g_splitOrDisjuncts;
     WVal _cl762 = w_closure_new(w_isTargetFieldAccess_748, 0, NULL, "isTargetFieldAccess");
-    g_isTargetFieldAccess = _cl762;
+    g_isTargetFieldAccess = _cl762; (void)g_isTargetFieldAccess;
     WVal _cl763 = w_closure_new(w_checkTlaAst_749, 0, NULL, "checkTlaAst");
-    g_checkTlaAst = _cl763;
+    g_checkTlaAst = _cl763; (void)g_checkTlaAst;
     WVal _cl764 = w_closure_new(w_lawsHasHeaderInclude_788, 0, NULL, "lawsHasHeaderInclude");
-    g_lawsHasHeaderInclude = _cl764;
+    g_lawsHasHeaderInclude = _cl764; (void)g_lawsHasHeaderInclude;
     WVal _cl765 = w_closure_new(w_lawsParseFile_789, 0, NULL, "lawsParseFile");
-    g_lawsParseFile = _cl765;
+    g_lawsParseFile = _cl765; (void)g_lawsParseFile;
     WVal _cl766 = w_closure_new(w_lawsSamePath_790, 0, NULL, "lawsSamePath");
-    g_lawsSamePath = _cl766;
+    g_lawsSamePath = _cl766; (void)g_lawsSamePath;
     WVal _cl767 = w_closure_new(w_verifyLawsFiles_791, 0, NULL, "verifyLawsFiles");
-    g_verifyLawsFiles = _cl767;
+    g_verifyLawsFiles = _cl767; (void)g_verifyLawsFiles;
     WVal _cl768 = w_closure_new(w_resolveLawsDir_801, 0, NULL, "resolveLawsDir");
-    g_resolveLawsDir = _cl768;
-    g_LSP_SEV_ERROR = w_int(1LL);
-    g_LSP_SEV_WARNING = w_int(2LL);
-    g_LSP_SEV_INFO = w_int(3LL);
-    g_LSP_SYM_CLASS = w_int(5LL);
-    g_LSP_SYM_FIELD = w_int(8LL);
-    g_LSP_SYM_FUNCTION = w_int(12LL);
-    g_LSP_SYM_VARIABLE = w_int(13LL);
-    g_LSP_SYM_STRUCT = w_int(23LL);
-    g_LSP_COMP_FUNCTION = w_int(3LL);
-    g_LSP_COMP_FIELD = w_int(5LL);
-    g_LSP_COMP_VARIABLE = w_int(6LL);
-    g_LSP_COMP_KEYWORD = w_int(14LL);
-    g_LSP_COMP_SNIPPET = w_int(15LL);
+    g_resolveLawsDir = _cl768; (void)g_resolveLawsDir;
+    g_LSP_SEV_ERROR = w_int(1LL); (void)g_LSP_SEV_ERROR;
+    g_LSP_SEV_WARNING = w_int(2LL); (void)g_LSP_SEV_WARNING;
+    g_LSP_SEV_INFO = w_int(3LL); (void)g_LSP_SEV_INFO;
+    g_LSP_SYM_CLASS = w_int(5LL); (void)g_LSP_SYM_CLASS;
+    g_LSP_SYM_FIELD = w_int(8LL); (void)g_LSP_SYM_FIELD;
+    g_LSP_SYM_FUNCTION = w_int(12LL); (void)g_LSP_SYM_FUNCTION;
+    g_LSP_SYM_VARIABLE = w_int(13LL); (void)g_LSP_SYM_VARIABLE;
+    g_LSP_SYM_STRUCT = w_int(23LL); (void)g_LSP_SYM_STRUCT;
+    g_LSP_COMP_FUNCTION = w_int(3LL); (void)g_LSP_COMP_FUNCTION;
+    g_LSP_COMP_FIELD = w_int(5LL); (void)g_LSP_COMP_FIELD;
+    g_LSP_COMP_VARIABLE = w_int(6LL); (void)g_LSP_COMP_VARIABLE;
+    g_LSP_COMP_KEYWORD = w_int(14LL); (void)g_LSP_COMP_KEYWORD;
+    g_LSP_COMP_SNIPPET = w_int(15LL); (void)g_LSP_COMP_SNIPPET;
     const char *_sn769[3] = {"trig", "sym", "desc"};
     WVal _sv770[3] = {w_str_new("\\box", 4), w_str_new("□%", 4), w_str_new("TLA+ Always (□%)", 18)};
     const char *_sn771[3] = {"trig", "sym", "desc"};
@@ -134199,7 +134203,7 @@ static WRes w_main(void) {
     const char *_sn815[3] = {"trig", "sym", "desc"};
     WVal _sv816[3] = {w_str_new("\\rangle", 7), w_str_new("⟩_", 4), w_str_new("Right angle subscript for ⟨A⟩_v", 35)};
     WVal _la817[24] = {w_struct_new("UnicodeSnip", 3, _sn769, _sv770), w_struct_new("UnicodeSnip", 3, _sn771, _sv772), w_struct_new("UnicodeSnip", 3, _sn773, _sv774), w_struct_new("UnicodeSnip", 3, _sn775, _sv776), w_struct_new("UnicodeSnip", 3, _sn777, _sv778), w_struct_new("UnicodeSnip", 3, _sn779, _sv780), w_struct_new("UnicodeSnip", 3, _sn781, _sv782), w_struct_new("UnicodeSnip", 3, _sn783, _sv784), w_struct_new("UnicodeSnip", 3, _sn785, _sv786), w_struct_new("UnicodeSnip", 3, _sn787, _sv788), w_struct_new("UnicodeSnip", 3, _sn789, _sv790), w_struct_new("UnicodeSnip", 3, _sn791, _sv792), w_struct_new("UnicodeSnip", 3, _sn793, _sv794), w_struct_new("UnicodeSnip", 3, _sn795, _sv796), w_struct_new("UnicodeSnip", 3, _sn797, _sv798), w_struct_new("UnicodeSnip", 3, _sn799, _sv800), w_struct_new("UnicodeSnip", 3, _sn801, _sv802), w_struct_new("UnicodeSnip", 3, _sn803, _sv804), w_struct_new("UnicodeSnip", 3, _sn805, _sv806), w_struct_new("UnicodeSnip", 3, _sn807, _sv808), w_struct_new("UnicodeSnip", 3, _sn809, _sv810), w_struct_new("UnicodeSnip", 3, _sn811, _sv812), w_struct_new("UnicodeSnip", 3, _sn813, _sv814), w_struct_new("UnicodeSnip", 3, _sn815, _sv816)};
-    g_UNICODE_SNIPPETS = w_list_new(24, _la817);
+    g_UNICODE_SNIPPETS = w_list_new(24, _la817); (void)g_UNICODE_SNIPPETS;
     const char *_sn818[2] = {"kw", "desc"};
     WVal _sv819[2] = {w_str_new("Type", 4), w_str_new("Small objects of the topos (size 0)", 35)};
     const char *_sn820[2] = {"kw", "desc"};
@@ -134275,70 +134279,70 @@ static WRes w_main(void) {
     const char *_sn890[2] = {"kw", "desc"};
     WVal _sv891[2] = {w_str_new("$TBS", 4), w_str_new("Proof placeholder hole ('to be supplied')", 41)};
     WVal _la892[37] = {w_struct_new("KwDoc", 2, _sn818, _sv819), w_struct_new("KwDoc", 2, _sn820, _sv821), w_struct_new("KwDoc", 2, _sn822, _sv823), w_struct_new("KwDoc", 2, _sn824, _sv825), w_struct_new("KwDoc", 2, _sn826, _sv827), w_struct_new("KwDoc", 2, _sn828, _sv829), w_struct_new("KwDoc", 2, _sn830, _sv831), w_struct_new("KwDoc", 2, _sn832, _sv833), w_struct_new("KwDoc", 2, _sn834, _sv835), w_struct_new("KwDoc", 2, _sn836, _sv837), w_struct_new("KwDoc", 2, _sn838, _sv839), w_struct_new("KwDoc", 2, _sn840, _sv841), w_struct_new("KwDoc", 2, _sn842, _sv843), w_struct_new("KwDoc", 2, _sn844, _sv845), w_struct_new("KwDoc", 2, _sn846, _sv847), w_struct_new("KwDoc", 2, _sn848, _sv849), w_struct_new("KwDoc", 2, _sn850, _sv851), w_struct_new("KwDoc", 2, _sn852, _sv853), w_struct_new("KwDoc", 2, _sn854, _sv855), w_struct_new("KwDoc", 2, _sn856, _sv857), w_struct_new("KwDoc", 2, _sn858, _sv859), w_struct_new("KwDoc", 2, _sn860, _sv861), w_struct_new("KwDoc", 2, _sn862, _sv863), w_struct_new("KwDoc", 2, _sn864, _sv865), w_struct_new("KwDoc", 2, _sn866, _sv867), w_struct_new("KwDoc", 2, _sn868, _sv869), w_struct_new("KwDoc", 2, _sn870, _sv871), w_struct_new("KwDoc", 2, _sn872, _sv873), w_struct_new("KwDoc", 2, _sn874, _sv875), w_struct_new("KwDoc", 2, _sn876, _sv877), w_struct_new("KwDoc", 2, _sn878, _sv879), w_struct_new("KwDoc", 2, _sn880, _sv881), w_struct_new("KwDoc", 2, _sn882, _sv883), w_struct_new("KwDoc", 2, _sn884, _sv885), w_struct_new("KwDoc", 2, _sn886, _sv887), w_struct_new("KwDoc", 2, _sn888, _sv889), w_struct_new("KwDoc", 2, _sn890, _sv891)};
-    g_CORE_KEYWORDS = w_list_new(37, _la892);
+    g_CORE_KEYWORDS = w_list_new(37, _la892); (void)g_CORE_KEYWORDS;
     WVal _cl893 = w_closure_new(w_byteColToUtf16_802, 0, NULL, "byteColToUtf16");
-    g_byteColToUtf16 = _cl893;
+    g_byteColToUtf16 = _cl893; (void)g_byteColToUtf16;
     WVal _cl894 = w_closure_new(w_utf16ToByteCol_804, 0, NULL, "utf16ToByteCol");
-    g_utf16ToByteCol = _cl894;
+    g_utf16ToByteCol = _cl894; (void)g_utf16ToByteCol;
     WVal _cl895 = w_closure_new(w_lineAt1_806, 0, NULL, "lineAt1");
-    g_lineAt1 = _cl895;
+    g_lineAt1 = _cl895; (void)g_lineAt1;
     WVal _cl896 = w_closure_new(w_uriToPath_807, 0, NULL, "uriToPath");
-    g_uriToPath = _cl896;
+    g_uriToPath = _cl896; (void)g_uriToPath;
     WVal _cl897 = w_closure_new(w_pathToUri_808, 0, NULL, "pathToUri");
-    g_pathToUri = _cl897;
+    g_pathToUri = _cl897; (void)g_pathToUri;
     WVal _cl898 = w_closure_new(w_makeLspRange_809, 0, NULL, "makeLspRange");
-    g_makeLspRange = _cl898;
+    g_makeLspRange = _cl898; (void)g_makeLspRange;
     WVal _cl899 = w_closure_new(w_makeRawRange_810, 0, NULL, "makeRawRange");
-    g_makeRawRange = _cl899;
+    g_makeRawRange = _cl899; (void)g_makeRawRange;
     WVal _cl900 = w_closure_new(w_lspPosLt_811, 0, NULL, "lspPosLt");
-    g_lspPosLt = _cl900;
+    g_lspPosLt = _cl900; (void)g_lspPosLt;
     WVal _cl901 = w_closure_new(w_lspRangesOverlap_812, 0, NULL, "lspRangesOverlap");
-    g_lspRangesOverlap = _cl901;
+    g_lspRangesOverlap = _cl901; (void)g_lspRangesOverlap;
     WVal _cl902 = w_closure_new(w_posInSpan_813, 0, NULL, "posInSpan");
-    g_posInSpan = _cl902;
+    g_posInSpan = _cl902; (void)g_posInSpan;
     WVal _cl903 = w_closure_new(w_spanLeq_814, 0, NULL, "spanLeq");
-    g_spanLeq = _cl903;
+    g_spanLeq = _cl903; (void)g_spanLeq;
     WVal _cl904 = w_closure_new(w_extractLspSymbols_815, 0, NULL, "extractLspSymbols");
-    g_extractLspSymbols = _cl904;
+    g_extractLspSymbols = _cl904; (void)g_extractLspSymbols;
     WVal _cl905 = w_closure_new(w_findNodeChain_825, 0, NULL, "findNodeChain");
-    g_findNodeChain = _cl905;
+    g_findNodeChain = _cl905; (void)g_findNodeChain;
     WVal _cl906 = w_closure_new(w_runLspServer_828, 0, NULL, "runLspServer");
-    g_runLspServer = _cl906;
+    g_runLspServer = _cl906; (void)g_runLspServer;
     WVal _cl907 = w_closure_new(w_litEscapeLatexText_885, 0, NULL, "litEscapeLatexText");
-    g_litEscapeLatexText = _cl907;
+    g_litEscapeLatexText = _cl907; (void)g_litEscapeLatexText;
     WVal _cl908 = w_closure_new(w_litLstrip_887, 0, NULL, "litLstrip");
-    g_litLstrip = _cl908;
+    g_litLstrip = _cl908; (void)g_litLstrip;
     WVal _cl909 = w_closure_new(w_litLastIndexOf_889, 0, NULL, "litLastIndexOf");
-    g_litLastIndexOf = _cl909;
+    g_litLastIndexOf = _cl909; (void)g_litLastIndexOf;
     WVal _cl910 = w_closure_new(w_isIdentCharLit_891, 0, NULL, "isIdentCharLit");
-    g_isIdentCharLit = _cl910;
+    g_isIdentCharLit = _cl910; (void)g_isIdentCharLit;
     WVal _cl911 = w_closure_new(w_isIdentStartLit_892, 0, NULL, "isIdentStartLit");
-    g_isIdentStartLit = _cl911;
+    g_isIdentStartLit = _cl911; (void)g_isIdentStartLit;
     WVal _cl912 = w_closure_new(w_parseLiterateSource_893, 0, NULL, "parseLiterateSource");
-    g_parseLiterateSource = _cl912;
+    g_parseLiterateSource = _cl912; (void)g_parseLiterateSource;
     WVal _cl913 = w_closure_new(w_extractInlineVars_901, 0, NULL, "extractInlineVars");
-    g_extractInlineVars = _cl913;
+    g_extractInlineVars = _cl913; (void)g_extractInlineVars;
     WVal _cl914 = w_closure_new(w_interpolateProse_904, 0, NULL, "interpolateProse");
-    g_interpolateProse = _cl914;
+    g_interpolateProse = _cl914; (void)g_interpolateProse;
     WVal _cl915 = w_closure_new(w_fixPandocTypstMath_907, 0, NULL, "fixPandocTypstMath");
-    g_fixPandocTypstMath = _cl915;
+    g_fixPandocTypstMath = _cl915; (void)g_fixPandocTypstMath;
     WVal _cl916 = w_closure_new(w_litQuoteWombatStr_909, 0, NULL, "litQuoteWombatStr");
-    g_litQuoteWombatStr = _cl916;
+    g_litQuoteWombatStr = _cl916; (void)g_litQuoteWombatStr;
     WVal _cl917 = w_closure_new(w_srcEndsWithSemi_910, 0, NULL, "srcEndsWithSemi");
-    g_srcEndsWithSemi = _cl917;
+    g_srcEndsWithSemi = _cl917; (void)g_srcEndsWithSemi;
     WVal _cl918 = w_closure_new(w_renderLiterateFile_912, 0, NULL, "renderLiterateFile");
-    g_renderLiterateFile = _cl918;
+    g_renderLiterateFile = _cl918; (void)g_renderLiterateFile;
     WRes _bi919 = w_io_cli_args(w_unit()); if (!_bi919.ok) return _bi919;
-    g_rawArgs = _bi919.val;
+    g_rawArgs = _bi919.val; (void)g_rawArgs;
     WRes _al920 = w_alloc(W_LT_LOCAL, 0, true, w_list_empty(), false); if (!_al920.ok) return _al920;
-    g_argsRef = _al920.val;
+    g_argsRef = _al920.val; (void)g_argsRef;
     WRes _al921 = w_alloc(W_LT_LOCAL, 0, true, w_int(0LL), false); if (!_al921.ok) return _al921;
-    g_ai = _al921.val;
+    g_ai = _al921.val; (void)g_ai;
     WVal _cl922 = w_closure_new(w_parseCliFlags_925, 0, NULL, "parseCliFlags");
-    g_parseCliFlags = _cl922;
+    g_parseCliFlags = _cl922; (void)g_parseCliFlags;
     WRes _call923 = w_call(g_parseCliFlags, w_unit()); if (!_call923.ok) return _call923;
     WRes _fld924 = w_field_get(g_argsRef, ".get"); if (!_fld924.ok) return _fld924;
-    g_args = _fld924.val;
+    g_args = _fld924.val; (void)g_args;
     WVal _fba925 = w_unit(); (void)_fba925;
     WVal _fbr926 = w_unit();
     WRes _fbe927 = w_fail("fallback exhausted");
@@ -134362,13 +134366,13 @@ static WRes w_main(void) {
     }
     if (!_fbo928) return _fbe927;
     (void)_fbr926;
-    g_mode = _fbr926;
+    g_mode = _fbr926; (void)g_mode;
     WVal _cl938 = w_closure_new(w_runStaticCheck_926, 0, NULL, "runStaticCheck");
-    g_runStaticCheck = _cl938;
+    g_runStaticCheck = _cl938; (void)g_runStaticCheck;
     WVal _cl939 = w_closure_new(w_parseCliSource_928, 0, NULL, "parseCliSource");
-    g_parseCliSource = _cl939;
+    g_parseCliSource = _cl939; (void)g_parseCliSource;
     WVal _cl940 = w_closure_new(w_parseCliFile_929, 0, NULL, "parseCliFile");
-    g_parseCliFile = _cl940;
+    g_parseCliFile = _cl940; (void)g_parseCliFile;
     WVal _fba941 = w_unit(); (void)_fba941;
     WVal _fbr942 = w_unit();
     WRes _fbe943 = w_fail("fallback exhausted");
@@ -135557,7 +135561,7 @@ static WRes w_main(void) {
     }
     if (!_fbo944) return _fbe943;
     (void)_fbr942;
-    g_ok = _fbr942;
+    g_ok = _fbr942; (void)g_ok;
     WRes _eq1703 = w_eq_or_fail(g_ok, w_bool(true)); if (!_eq1703.ok) return _eq1703;
     return w_ok(w_unit());
 }
