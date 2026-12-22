@@ -1484,7 +1484,7 @@
     subLocs := subLocs.get.put("$in", "arg");
 
     `uLoc = usesLocal(cData.body);
-    `tcoNm = ({ : hasSelf = Bool.true; uLoc = Bool.false; cData.hasCodomain = Bool.false; selfName } ~ { : "" })(unit);
+    `tcoNm = ({ : hasSelf = Bool.true; uLoc = Bool.false; selfName } ~ { : "" })(unit);
     `confU = ({ : uLoc = Bool.true; analyzeConfinedLocals(cData.body) } ~ { : emptyFinSet })(unit);
     `sub0 = @<FnCtx :
       fnName = fnName;
@@ -1837,7 +1837,7 @@
        rhsU | (
          { : $ = AstNode.closure `cd;
            ({ : globalsRef.get.has(bname) = Bool.true; ctx0.fnName = "w_main";
-              (`cv, `c1) = emitClosure(cd, ctx0, bname, Bool.false, "");
+              (`cv, `c1) = emitClosure(cd, ctx0, bname, Bool.true, bname);
               `gvar = globalsRef.get.get(bname);
               `c2 = ctxEmit(c1, gvar + " = " + cv + "; (void)" + gvar + ";");
               (gvar, c2)

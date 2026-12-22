@@ -3811,6 +3811,18 @@ static int w_par_max_depth(void) {
     return depth;
 }
 
+static int w_pthread_spawn(pthread_t *th, void *(*fn)(void *), void *arg) {
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        return pthread_create(th, NULL, fn, arg);
+    }
+    /* macOS defaults worker pthreads to 512 KB; request 8 MB so pure recursion matches main thread */
+    (void)pthread_attr_setstacksize(&attr, (size_t)(8U * 1024U * 1024U));
+    int rc = pthread_create(th, &attr, fn, arg);
+    (void)pthread_attr_destroy(&attr);
+    return rc;
+}
+
 typedef struct {
     WVal fn;
     const WList *list; /* NULL => range mode (pass index as W_INT) */
@@ -3849,7 +3861,7 @@ static void *w_par_map_worker(void *arg) {
     right_t.depth = t->depth - 1;
 
     pthread_t th;
-    if (pthread_create(&th, NULL, w_par_map_worker, &left_t) == 0) {
+    if (w_pthread_spawn(&th, w_par_map_worker, &left_t) == 0) {
         w_par_map_worker(&right_t);
         (void)pthread_join(th, NULL);
     } else {
@@ -3968,7 +3980,7 @@ static void *w_par_fold_worker(void *arg) {
     right_t.depth = t->depth - 1;
 
     pthread_t th;
-    if (pthread_create(&th, NULL, w_par_fold_worker, &left_t) == 0) {
+    if (w_pthread_spawn(&th, w_par_fold_worker, &left_t) == 0) {
         w_par_fold_worker(&right_t);
         (void)pthread_join(th, NULL);
     } else {
@@ -4024,7 +4036,7 @@ WRes w_par_both(WVal f, WVal g) {
     WRes rg;
     if (w_par_max_depth() > 0) {
         pthread_t th;
-        if (pthread_create(&th, NULL, w_par_both_worker, &lt) == 0) {
+        if (w_pthread_spawn(&th, w_par_both_worker, &lt) == 0) {
             rg = w_call(dg.val, w_unit());
             (void)pthread_join(th, NULL);
         } else {
