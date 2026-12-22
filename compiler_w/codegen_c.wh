@@ -168,6 +168,7 @@
   ("removeFile", mkBi("w_io_remove_file", 1)),
   ("getPid", mkBi("w_io_get_pid", 1)),
   ("whichBin", mkBi("w_io_which", 1)),
+  ("heapInplaceReuses", mkBi("w_heap_inplace_reuses", 1)),
   ("mathSqrt", mkBi("w_math_sqrt", 1)),
   ("mathSin", mkBi("w_math_sin", 1)),
   ("mathCos", mkBi("w_math_cos", 1)),
@@ -608,6 +609,348 @@
   )
 };
 
+# --- Stage B4: Selective Hotness / Confined-Local & Fresh-Rvalue Perceus Analysis ---
+
+`FRESH_CONTAINER_FNS = finSetFromList([
+  "listAppend", "listSetAt", "listConcat", "listReverse", "listMap",
+  "listFilter", "listRange", "mapFromList", "finSetFromList"
+]);
+
+`READONLY_CONTAINER_PROPS = finSetFromList([".length", ".size"]);
+`READONLY_CONTAINER_METHODS = finSetFromList([".has", ".at", ".get", ".getOr"]);
+
+`isFreshContainerExpr = { Any`node =>> Bool :
+  `u = unwrapLevel(node);
+  ({ : isOp(u, OP_EMPTY_LIST) = Bool.true; Bool.true } ~
+   { : isOp(u, OP_LIST_LIT) = Bool.true; Bool.true } ~
+   { :
+     u | (
+       { : $ = AstNode.ident `nm;
+         ({ : nm = "emptyMap"; Bool.true } ~
+          { : nm = "emptyFinSet"; Bool.true } ~
+          { : nm = OP_EMPTY_LIST; Bool.true } ~
+          { : Bool.false })(unit)
+       } ~
+       { : $ = AstNode.call `cp;
+         `fnU = unwrapLevel(cp.left);
+         fnU | (
+           { : $ = AstNode.ident `fnm; FRESH_CONTAINER_FNS.has(fnm) } ~
+           { : $ = AstNode.call `mc;
+             unwrapLevel(mc.right) | (
+               { : $ = AstNode.literal `ml;
+                 ({ : ml = ".put"; Bool.true } ~ { : ml = ".add"; Bool.true } ~ { : ml = ".remove"; Bool.true } ~ { : Bool.false })(unit)
+               } ~ { : Bool.false }
+             )
+           } ~
+           { : Bool.false }
+         )
+       } ~
+       { : Bool.false }
+     )
+   })(unit)
+};
+
+`matchDotGetName = { Any`node =>> (Bool * String) :
+  unwrapLevel(node) | (
+    { : $ = AstNode.call `cp;
+      unwrapLevel(cp.right) | (
+        { : $ = AstNode.literal `lit;
+          ({ : lit = ".get";
+             unwrapLevel(cp.left) | (
+               { : $ = AstNode.ident `nm; (Bool.true, nm) } ~
+               { : (Bool.false, "") }
+             )
+           } ~ { : (Bool.false, "") })(unit)
+        } ~ { : (Bool.false, "") }
+      )
+    } ~ { : (Bool.false, "") }
+  )
+};
+
+`cgMentionsName = { Any`node * String`target ~>> Bool :
+  `hit = local(Bool, Bool.false);
+  `walkRef = local Any unit;
+  `walk = { Any`n ~>> Unit :
+    ({ : hit.get = Bool.true; unit } ~
+     { :
+       `wf = walkRef.get;
+       unwrapLevel(n) | (
+         { : $ = AstNode.ident `nm; ({ : nm = target; hit := Bool.true } ~ { : unit })(unit); unit } ~
+         { : $ = AstNode.call `p; wf(p.left); wf(p.right); unit } ~
+         { : $ = AstNode.equal `p; wf(p.left); wf(p.right); unit } ~
+         { : $ = AstNode.semi `ss; for `s in ss do wf(s) od; unit } ~
+         { : $ = AstNode.tuple `ms; for `m in ms do wf(m) od; unit } ~
+         { : $ = AstNode.closure `cd; wf(cd.body); unit } ~
+         { : $ = AstNode.forLoop `fl; wf(fl.streamExpr); wf(fl.body); unit } ~
+         { : $ = AstNode.streamGen `sg; wf(sg.body); unit } ~
+         { : $ = AstNode.successTarget `e; wf(e); unit } ~
+         { : unit }
+       )
+     })(unit)
+  };
+  walkRef := walk;
+  walk(node);
+  hit.get
+};
+
+`extractLocalInitExpr = { Any`localCall ~>> (Bool * Any) :
+  unwrapLevel(localCall) | (
+    { : $ = AstNode.call `cp;
+      isOp(localCall, OP_LOCAL) = Bool.true;
+      `param = unwrapLevel(cp.right);
+      ({ : isOp(param, OP_COMMA) = Bool.true;
+         `ps = unpackComma(param);
+         ({ : ps.length = 2; (Bool.true, ps.at(1)) } ~ { : (Bool.false, unit) })(unit)
+       } ~
+       { :
+         param | (
+           { : $ = AstNode.tuple `ps; ({ : ps.length = 2; (Bool.true, ps.at(1)) } ~ { : (Bool.false, unit) })(unit) } ~
+           { : $ = AstNode.call `acp; (Bool.true, acp.right) } ~
+           { : (Bool.false, unit) }
+         )
+       })(unit)
+    } ~ { : (Bool.false, unit) }
+  )
+};
+
+# Match `acc := listAppend(acc.get, e)` / `listSetAt(acc.get, i, v)` / `acc.get.put(k, v)` / `.add(x)` / `.remove(k)`
+`matchSelfContainerUpdate = { Any`assignNode * String`accName ~>> (Bool * String * List(Any)) :
+  ({ : isOp(assignNode, OP_ASSIGN) = Bool.false; (Bool.false, "", []) } ~
+   { :
+     unwrapLevel(assignNode) | (
+       { : $ = AstNode.call `acp;
+         `parts = unpackComma(unwrapLevel(acp.right));
+         ({ : parts.length = 2;
+            `lName = unwrapLevel(parts.at(0)) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+            ({ : lName = accName;
+               `rhsU = unwrapLevel(parts.at(1));
+               rhsU | (
+                 { : $ = AstNode.call `rcp;
+                   `fnU = unwrapLevel(rcp.left);
+                   `rArgs = unpackComma(unwrapLevel(rcp.right));
+                   fnU | (
+                     { : $ = AstNode.ident `fnm;
+                       ({ : fnm = "listAppend"; rArgs.length = 2;
+                          (`isG, `gn) = matchDotGetName(rArgs.at(0));
+                          ({ : isG = Bool.true; gn = accName; cgMentionsName(rArgs.at(1), accName) = Bool.false;
+                             (Bool.true, "listAppend", [rArgs.at(1)])
+                           } ~ { : (Bool.false, "", []) })(unit)
+                        } ~
+                        { : fnm = "listSetAt"; rArgs.length = 3;
+                          (`isG, `gn) = matchDotGetName(rArgs.at(0));
+                          ({ : isG = Bool.true; gn = accName;
+                             cgMentionsName(rArgs.at(1), accName) = Bool.false;
+                             cgMentionsName(rArgs.at(2), accName) = Bool.false;
+                             (Bool.true, "listSetAt", [rArgs.at(1), rArgs.at(2)])
+                           } ~ { : (Bool.false, "", []) })(unit)
+                        } ~ { : (Bool.false, "", []) })(unit)
+                     } ~
+                     { : $ = AstNode.call `mc;
+                       `ml = unwrapLevel(mc.right) | ({ : $ = AstNode.literal `l; l } ~ { : "" });
+                       (`isG, `gn) = matchDotGetName(mc.left);
+                       ({ : isG = Bool.true; gn = accName;
+                          ({ : ml = ".put"; rArgs.length = 2;
+                             cgMentionsName(rArgs.at(0), accName) = Bool.false;
+                             cgMentionsName(rArgs.at(1), accName) = Bool.false;
+                             (Bool.true, "put", [rArgs.at(0), rArgs.at(1)])
+                           } ~
+                           { : ml = ".add";
+                             cgMentionsName(rcp.right, accName) = Bool.false;
+                             (Bool.true, "add", [rcp.right])
+                           } ~
+                           { : ml = ".remove";
+                             cgMentionsName(rcp.right, accName) = Bool.false;
+                             (Bool.true, "remove", [rcp.right])
+                           } ~ { : (Bool.false, "", []) })(unit)
+                        } ~ { : (Bool.false, "", []) })(unit)
+                     } ~ { : (Bool.false, "", []) }
+                   )
+                 } ~ { : (Bool.false, "", []) }
+               )
+             } ~ { : (Bool.false, "", []) })(unit)
+          } ~ { : (Bool.false, "", []) })(unit)
+       } ~ { : (Bool.false, "", []) }
+     )
+   })(unit)
+};
+
+# Selective Hotness Analysis: returns the FinSet of `local` container accumulators
+# in `body` that are provably unaliased (affine/confined) and safe for Perceus in-place reuse.
+`analyzeConfinedLocals = { Any`body ~>> FinSet(String) :
+  `stmts = unwrapLevel(body) | ({ : $ = AstNode.semi `ss; ss } ~ { : [body] });
+  `cands = local FinSet(String) emptyFinSet;
+  for `st in stmts do
+    (`hb, `bn) = bindingNameOpt(st);
+    ({ : hb = Bool.true;
+       `rhsU = unwrapLevel(st) | ({ : $ = AstNode.equal `ep; unwrapLevel(ep.right) } ~ { : unit });
+       (`isLoc, `initE) = extractLocalInitExpr(rhsU);
+       ({ : isLoc = Bool.true; isFreshContainerExpr(initE) = Bool.true;
+          cands := cands.get.add(bn)
+        } ~ { : unit })(unit)
+     } ~ { : unit })(unit)
+  od;
+  ({ : cands.get.size = 0; emptyFinSet } ~
+   { :
+     `hotRef = local FinSet(String) emptyFinSet;
+     `markAllHotInRef = local Any unit;
+     `markAllHotIn = { Any`n ~>> Unit :
+       `mf = markAllHotInRef.get;
+       unwrapLevel(n) | (
+         { : $ = AstNode.ident `nm;
+           ({ : cands.get.has(nm) = Bool.true; hotRef := hotRef.get.add(nm) } ~ { : unit })(unit);
+           unit
+         } ~
+         { : $ = AstNode.call `p; mf(p.left); mf(p.right); unit } ~
+         { : $ = AstNode.equal `p; mf(p.left); mf(p.right); unit } ~
+         { : $ = AstNode.semi `ss; for `s in ss do mf(s) od; unit } ~
+         { : $ = AstNode.tuple `ms; for `m in ms do mf(m) od; unit } ~
+         { : $ = AstNode.closure `cd; mf(cd.body); unit } ~
+         { : $ = AstNode.forLoop `fl; mf(fl.streamExpr); mf(fl.body); unit } ~
+         { : $ = AstNode.streamGen `sg; mf(sg.body); unit } ~
+         { : $ = AstNode.successTarget `e; mf(e); unit } ~
+         { : unit }
+       )
+     };
+     markAllHotInRef := markAllHotIn;
+
+     `walkRef = local Any unit;
+     `walk = { Any`n * Bool`isTailRet ~>> Unit :
+       `wf = walkRef.get;
+       `u = unwrapLevel(n);
+       # Tail return of `acc.get` cleanly transfers ownership out (not aliasing!)
+       (`isDG, `dgn) = matchDotGetName(u);
+       ({ : isTailRet = Bool.true; isDG = Bool.true; cands.get.has(dgn) = Bool.true; unit } ~
+        { :
+          u | (
+            { : $ = AstNode.ident `nm;
+              ({ : cands.get.has(nm) = Bool.true; hotRef := hotRef.get.add(nm) } ~ { : unit })(unit);
+              unit
+            } ~
+            { : $ = AstNode.semi `ss;
+              `k = local Nat 0;
+              `sLoop = { :
+                ({ : k.get < ss.length;
+                   `isLast = ({ : isTailRet = Bool.true; k.get + 1 = ss.length; Bool.true } ~ { : Bool.false })(unit);
+                   wf(ss.at(k.get), isLast);
+                   k +:= 1; sLoop()
+                 } ~ { : unit })(unit)
+              };
+              sLoop();
+              unit
+            } ~
+            { : $ = AstNode.equal `ep;
+              (`hb, `bn) = bindingNameOpt(u);
+              `isCandDecl = ({ : hb = Bool.true; cands.get.has(bn) = Bool.true;
+                               (`isLoc, _) = extractLocalInitExpr(ep.right); isLoc } ~ { : Bool.false })(unit);
+              ({ : isCandDecl = Bool.true;
+                 (_, `ie) = extractLocalInitExpr(ep.right);
+                 wf(ie, Bool.false)
+               } ~ { : wf(ep.left, Bool.false); wf(ep.right, Bool.false) })(unit);
+              unit
+            } ~
+            { : $ = AstNode.forLoop `fl;
+              wf(fl.streamExpr, Bool.false);
+              wf(fl.body, Bool.false);
+              unit
+            } ~
+            { : $ = AstNode.tuple `ms;
+              for `m in ms do wf(m, Bool.false) od;
+              unit
+            } ~
+            { : $ = AstNode.successTarget `e; wf(e, Bool.false); unit } ~
+            { : $ = AstNode.closure `cd; markAllHotIn(cd.body); unit } ~
+            { : $ = AstNode.streamGen `sg; markAllHotIn(sg.body); unit } ~
+            { : $ = AstNode.call `cp;
+              # 1. Self-updating container assignment `acc := ...`
+              `handled = local(Bool, Bool.false);
+              ({ : isOp(u, OP_ASSIGN) = Bool.true;
+                 `ps = unpackComma(unwrapLevel(cp.right));
+                 ({ : ps.length = 2;
+                    `ln = unwrapLevel(ps.at(0)) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+                    ({ : cands.get.has(ln) = Bool.true;
+                       (`okUp, _, `uArgs) = matchSelfContainerUpdate(u, ln);
+                       ({ : okUp = Bool.true;
+                          for `ua in uArgs do wf(ua, Bool.false) od;
+                          handled := Bool.true
+                        } ~ { : unit })(unit)
+                     } ~ { : unit })(unit)
+                  } ~ { : unit })(unit)
+               } ~ { : unit })(unit);
+              # 2. Read-only scalar inspection `acc.get.length` / `.size`
+              ({ : handled.get = Bool.false;
+                 `propLit = unwrapLevel(cp.right) | ({ : $ = AstNode.literal `l; l } ~ { : "" });
+                 READONLY_CONTAINER_PROPS.has(propLit) = Bool.true;
+                 (`ig2, `gn2) = matchDotGetName(cp.left);
+                 ig2 = Bool.true; cands.get.has(gn2) = Bool.true;
+                 handled := Bool.true
+               } ~ { : unit })(unit);
+              # 3. Read-only method inspection `acc.get.has(x)` / `.at(i)` / `.get(k)` / `.getOr(k, d)`
+              ({ : handled.get = Bool.false;
+                 unwrapLevel(cp.left) | (
+                   { : $ = AstNode.call `mc;
+                     `ml = unwrapLevel(mc.right) | ({ : $ = AstNode.literal `l; l } ~ { : "" });
+                     READONLY_CONTAINER_METHODS.has(ml) = Bool.true;
+                     (`ig3, `gn3) = matchDotGetName(mc.left);
+                     ig3 = Bool.true; cands.get.has(gn3) = Bool.true;
+                     wf(cp.right, Bool.false);
+                     handled := Bool.true;
+                     unit
+                   } ~ { : unit }
+                 )
+               } ~ { : unit })(unit);
+              # 4. Immediately-invoked inline `~` branch chain (runs in same frame, no capture!)
+              ({ : handled.get = Bool.false;
+                 `fnU = unwrapLevel(cp.left);
+                 `opL = fnU | ({ : $ = AstNode.call `ic; unwrapLevel(ic.left) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" }) } ~ { : "" });
+                 `isInlFb = ({ : opL = OP_FALLBACK; Bool.true } ~ { : opL = OP_FALLBACK_SP; Bool.true } ~ { : Bool.false })(unit);
+                 ({ : isInlFb = Bool.true;
+                    wf(cp.right, Bool.false);
+                    `walkFbRef = local Any unit;
+                    `walkFb = { Any`fbN ~>> Unit :
+                      `wfb = walkFbRef.get;
+                      `fu = unwrapLevel(fbN);
+                      ({ : isFallbackOp(fu) = Bool.true;
+                         fu | (
+                           { : $ = AstNode.call `fcp;
+                             `fms = unwrapLevel(fcp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+                             for `fm in fms do wfb(fm) od;
+                             unit
+                           } ~ { : wf(fu, Bool.false) }
+                         )
+                       } ~
+                       { :
+                         fu | (
+                           { : $ = AstNode.closure `fcd; wf(fcd.body, isTailRet); unit } ~
+                           { : wf(fu, Bool.false) }
+                         )
+                       })(unit)
+                    };
+                    walkFbRef := walkFb;
+                    walkFb(fnU);
+                    handled := Bool.true
+                  } ~ { : unit })(unit)
+               } ~ { : unit })(unit);
+              ({ : handled.get = Bool.false;
+                 wf(cp.left, Bool.false);
+                 wf(cp.right, Bool.false)
+               } ~ { : unit })(unit);
+              unit
+            } ~
+            { : unit }
+          )
+        })(unit)
+     };
+     walkRef := walk;
+     walk(body, Bool.true);
+
+     `out = local FinSet(String) emptyFinSet;
+     for `cn in cands.get.toList do
+       ({ : hotRef.get.has(cn) = Bool.false; out := out.get.add(cn) } ~ { : unit })(unit)
+     od;
+     out.get
+   })(unit)
+};
+
 `isBootstrapStmt = { Any`st =>> Bool :
   `u = unwrapLevel(st);
   u | (
@@ -692,6 +1035,7 @@
   `failUsed : Bool;
   `tcoName : String;
   `tcoUsed : Bool;
+  `confinedUniq : FinSet(String);
 >;
 
 `newFnCtx = { String`name =>> FnCtx :
@@ -709,6 +1053,7 @@
     failUsed = Bool.false;
     tcoName = "";
     tcoUsed = Bool.false;
+    confinedUniq = emptyFinSet;
   >
 };
 
@@ -744,6 +1089,7 @@
       failUsed = flUsed;
       tcoName = ctx.tcoName;
       tcoUsed = tcUsed;
+      confinedUniq = ctx.confinedUniq;
     >
   };
 
@@ -1103,6 +1449,7 @@
 
     `uLoc = usesLocal(cData.body);
     `tcoNm = ({ : hasSelf = Bool.true; uLoc = Bool.false; cData.hasCodomain = Bool.false; selfName } ~ { : "" })(unit);
+    `confU = ({ : uLoc = Bool.true; analyzeConfinedLocals(cData.body) } ~ { : emptyFinSet })(unit);
     `sub0 = @<FnCtx :
       fnName = fnName;
       localsMap = subLocs.get;
@@ -1117,6 +1464,7 @@
       failUsed = Bool.false;
       tcoName = tcoNm;
       tcoUsed = Bool.false;
+      confinedUniq = confU;
     >;
     `sub1 = ({ : uLoc = Bool.true; ctxEmit(sub0, "uint32_t _frame_owner = w_new_owner(0, false);") } ~ { : sub0 })(unit);
     `sub2 = emitPatBind(cData.hasDomain, cData.domain, "arg", sub1);
@@ -1321,6 +1669,7 @@
         failUsed = Bool.false;
         tcoName = b6.tcoName;
         tcoUsed = b6.tcoUsed;
+        confinedUniq = b6.confinedUniq;
       >;
       `bCtx1 = emitPatBind(br.hasDomain, br.domain, fbArg, bCtx0);
       `canTco = ({ : isTail = Bool.true; isLastBr = Bool.true; needTx = Bool.false; bUsesLoc = Bool.false; br.hasCodomain = Bool.false; Bool.true } ~ { : Bool.false })(unit);
@@ -1378,6 +1727,7 @@
       failUsed = savedFu;
       tcoName = curRef.get.tcoName;
       tcoUsed = curRef.get.tcoUsed;
+      confinedUniq = curRef.get.confinedUniq;
     >;
     `finCtx1 = ctxEmitFailNow(finCtx0, "if (!" + fbOk + ") ", fbErr);
     `finCtx2 = ctxEmit(finCtx1, "(void)" + fbRes + ";");
@@ -1411,6 +1761,7 @@
          failUsed = Bool.false;
          tcoName = "";
          tcoUsed = Bool.false;
+         confinedUniq = emptyFinSet;
        >;
        `sub1 = emitPatBind(Bool.true, fl.pattern, "arg", sub0);
        `callEE = emitExprRef.get;
@@ -1520,14 +1871,67 @@
      { : isOp(callNode, OP_LOCAL) = Bool.true; emitAlloc(param, "W_LT_LOCAL", ctx0.ownerVar, ctx0) } ~
      { : isOp(callNode, OP_STATIC) = Bool.true; emitAlloc(param, "W_LT_STATIC", "0", ctx0) } ~
 
-     # 2. Assignment `:=`, `+:=`, `-:=`, `×:=`
+     # 2. Assignment `:=`, `+:=`, `-:=`, `×:=` (with Stage B4 Perceus in-place reuse for confined locals!)
      { : isOp(callNode, OP_ASSIGN) = Bool.true;
        `parts = unpackComma(param);
-       (`lv, `c1) = callEE(parts.at(0), ctx0, "", Bool.false, Bool.false);
-       (`rv, `c2) = callEE(parts.at(1), c1, "", Bool.false, Bool.false);
-       (`r, `c3) = ctxTmp(c2, "wr");
-       `c4 = ctxEmitFailErr(c3, "WRes " + r + " = w_write_ref(" + lv + ", " + rv + "); ", r);
-       (r + ".val", c4)
+       `accNm = unwrapLevel(parts.at(0)) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+       (`isSelfU, `uKind, `uArgs) = ({ : accNm.length > 0; ctx0.confinedUniq.has(accNm) = Bool.true;
+                                         matchSelfContainerUpdate(callNode, accNm) } ~
+                                       { : (Bool.false, "", []) })(unit);
+       ({ : isSelfU = Bool.true;
+          (`lv, `c1) = callEE(parts.at(0), ctx0, "", Bool.false, Bool.false);
+          (`rOld, `c2) = ctxTmp(c1, "ro");
+          `c3 = ctxEmitFailErr(c2, "WRes " + rOld + " = w_read_ref(" + lv + "); ", rOld);
+          ({ : uKind = "listAppend";
+             (`av, `c4) = callEE(uArgs.at(0), c3, "", Bool.false, Bool.false);
+             (`rUp, `c5) = ctxTmp(c4, "pu");
+             `c6 = ctxEmitFailErr(c5, "WRes " + rUp + " = w_list_append_uniq(" + rOld + ".val, " + av + "); ", rUp);
+             (`rWr, `c7) = ctxTmp(c6, "wr");
+             `c8 = ctxEmitFailErr(c7, "WRes " + rWr + " = w_write_ref(" + lv + ", " + rUp + ".val); ", rWr);
+             (rWr + ".val", c8)
+           } ~
+           { : uKind = "listSetAt";
+             (`iv, `c4) = callEE(uArgs.at(0), c3, "", Bool.false, Bool.false);
+             (`vv, `c5) = callEE(uArgs.at(1), c4, "", Bool.false, Bool.false);
+             (`rUp, `c6) = ctxTmp(c5, "pu");
+             `c7 = ctxEmitFailErr(c6, "WRes " + rUp + " = w_list_set_at_uniq(" + rOld + ".val, " + iv + ", " + vv + "); ", rUp);
+             (`rWr, `c8) = ctxTmp(c7, "wr");
+             `c9 = ctxEmitFailErr(c8, "WRes " + rWr + " = w_write_ref(" + lv + ", " + rUp + ".val); ", rWr);
+             (rWr + ".val", c9)
+           } ~
+           { : uKind = "put";
+             (`kv, `c4) = callEE(uArgs.at(0), c3, "", Bool.false, Bool.false);
+             (`vv, `c5) = callEE(uArgs.at(1), c4, "", Bool.false, Bool.false);
+             (`rUp, `c6) = ctxTmp(c5, "pu");
+             `c7 = ctxEmitFailErr(c6, "WRes " + rUp + " = w_map_put_uniq(" + rOld + ".val, " + kv + ", " + vv + "); ", rUp);
+             (`rWr, `c8) = ctxTmp(c7, "wr");
+             `c9 = ctxEmitFailErr(c8, "WRes " + rWr + " = w_write_ref(" + lv + ", " + rUp + ".val); ", rWr);
+             (rWr + ".val", c9)
+           } ~
+           { : uKind = "add";
+             (`xv, `c4) = callEE(uArgs.at(0), c3, "", Bool.false, Bool.false);
+             (`rUp, `c5) = ctxTmp(c4, "pu");
+             `c6 = ctxEmitFailErr(c5, "WRes " + rUp + " = w_finset_add_uniq(" + rOld + ".val, " + xv + "); ", rUp);
+             (`rWr, `c7) = ctxTmp(c6, "wr");
+             `c8 = ctxEmitFailErr(c7, "WRes " + rWr + " = w_write_ref(" + lv + ", " + rUp + ".val); ", rWr);
+             (rWr + ".val", c8)
+           } ~
+           { :
+             (`kv, `c4) = callEE(uArgs.at(0), c3, "", Bool.false, Bool.false);
+             (`rUp, `c5) = ctxTmp(c4, "pu");
+             `c6 = ctxEmitFailErr(c5, "WRes " + rUp + " = w_method_remove_uniq(" + rOld + ".val, " + kv + "); ", rUp);
+             (`rWr, `c7) = ctxTmp(c6, "wr");
+             `c8 = ctxEmitFailErr(c7, "WRes " + rWr + " = w_write_ref(" + lv + ", " + rUp + ".val); ", rWr);
+             (rWr + ".val", c8)
+           })(unit)
+        } ~
+        { :
+          (`lv, `c1) = callEE(parts.at(0), ctx0, "", Bool.false, Bool.false);
+          (`rv, `c2) = callEE(parts.at(1), c1, "", Bool.false, Bool.false);
+          (`r, `c3) = ctxTmp(c2, "wr");
+          `c4 = ctxEmitFailErr(c3, "WRes " + r + " = w_write_ref(" + lv + ", " + rv + "); ", r);
+          (r + ".val", c4)
+        })(unit)
      } ~
      { : ({ : isOp(callNode, OP_ADD_ASSIGN) = Bool.true; Bool.true } ~
           { : isOp(callNode, OP_SUB_ASSIGN) = Bool.true; Bool.true } ~
@@ -1918,8 +2322,10 @@
               (`a1, `c2) = callEE(parts.at(1), c1, "", Bool.false, Bool.false);
               ({ : bi.cFn = "_builtin_take_stream"; ("w_stream_take_lazy(" + a0 + ", " + a1 + ")", c2) } ~
                { :
+                 `cFnUse = ({ : fnm = "listAppend"; isFreshContainerExpr(parts.at(0)) = Bool.true; "w_list_append_uniq" } ~
+                            { : bi.cFn })(unit);
                  (`r, `c3) = ctxTmp(c2, "bi");
-                 `c4 = ctxEmitFailErr(c3, "WRes " + r + " = " + bi.cFn + "(" + a0 + ", " + a1 + "); ", r);
+                 `c4 = ctxEmitFailErr(c3, "WRes " + r + " = " + cFnUse + "(" + a0 + ", " + a1 + "); ", r);
                  (r + ".val", c4)
                })(unit)
             } ~
@@ -1927,8 +2333,10 @@
               (`a0, `c1) = callEE(parts.at(0), ctx0, "", Bool.false, Bool.false);
               (`a1, `c2) = callEE(parts.at(1), c1, "", Bool.false, Bool.false);
               (`a2, `c3) = callEE(parts.at(2), c2, "", Bool.false, Bool.false);
+              `cFnUse = ({ : fnm = "listSetAt"; isFreshContainerExpr(parts.at(0)) = Bool.true; "w_list_set_at_uniq" } ~
+                         { : bi.cFn })(unit);
               (`r, `c4) = ctxTmp(c3, "bi");
-              `c5 = ctxEmitFailErr(c4, "WRes " + r + " = " + bi.cFn + "(" + a0 + ", " + a1 + ", " + a2 + "); ", r);
+              `c5 = ctxEmitFailErr(c4, "WRes " + r + " = " + cFnUse + "(" + a0 + ", " + a1 + ", " + a2 + "); ", r);
               (r + ".val", c5)
             } ~
             { : bi.cFn = "_builtin_index_of";
@@ -1992,16 +2400,18 @@
                 { : mn = ".add";
                   (`ov, `c1) = callEE(mc.left, ctx0, "", Bool.false, Bool.false);
                   (`av, `c2) = callEE(param, c1, "", Bool.false, Bool.false);
+                  `addFn = ({ : isFreshContainerExpr(mc.left) = Bool.true; "w_finset_add_uniq" } ~ { : "w_finset_add" })(unit);
                   (`r, `c3) = ctxTmp(c2, "mad");
-                  `c4 = ctxEmitFailErr(c3, "WRes " + r + " = w_finset_add(" + ov + ", " + av + "); ", r);
+                  `c4 = ctxEmitFailErr(c3, "WRes " + r + " = " + addFn + "(" + ov + ", " + av + "); ", r);
                   (r + ".val", c4)
                 } ~
                 { : mn = ".put"; parts.length = 2;
                   (`ov, `c1) = callEE(mc.left, ctx0, "", Bool.false, Bool.false);
                   (`kv, `c2) = callEE(parts.at(0), c1, "", Bool.false, Bool.false);
                   (`vv, `c3) = callEE(parts.at(1), c2, "", Bool.false, Bool.false);
+                  `putFn = ({ : isFreshContainerExpr(mc.left) = Bool.true; "w_map_put_uniq" } ~ { : "w_map_put" })(unit);
                   (`r, `c4) = ctxTmp(c3, "mpt");
-                  `c5 = ctxEmitFailErr(c4, "WRes " + r + " = w_map_put(" + ov + ", " + kv + ", " + vv + "); ", r);
+                  `c5 = ctxEmitFailErr(c4, "WRes " + r + " = " + putFn + "(" + ov + ", " + kv + ", " + vv + "); ", r);
                   (r + ".val", c5)
                 } ~
                 { : mn = ".getOr"; parts.length = 2;
@@ -2163,7 +2573,7 @@
           tmpCounter = c3.tmpCounter; ownerVar = c3.ownerVar; usesLocal = c3.usesLocal;
           hasYieldAcc = Bool.true; yieldAccVar = "__REF__" + accR;
           failLabel = c3.failLabel; failResVar = c3.failResVar; failUsed = c3.failUsed;
-          tcoName = c3.tcoName; tcoUsed = c3.tcoUsed;
+          tcoName = c3.tcoName; tcoUsed = c3.tcoUsed; confinedUniq = c3.confinedUniq;
         >;
         (_, `c4) = emitExpr(sg.body, cWithY, "", Bool.false, Bool.false);
         `cRestored = @<FnCtx :
@@ -2171,7 +2581,7 @@
           tmpCounter = c4.tmpCounter; ownerVar = c4.ownerVar; usesLocal = c4.usesLocal;
           hasYieldAcc = ctx0.hasYieldAcc; yieldAccVar = ctx0.yieldAccVar;
           failLabel = c4.failLabel; failResVar = c4.failResVar; failUsed = c4.failUsed;
-          tcoName = c4.tcoName; tcoUsed = c4.tcoUsed;
+          tcoName = c4.tcoName; tcoUsed = c4.tcoUsed; confinedUniq = c4.confinedUniq;
         >;
         (`rd, `c5) = ctxTmp(cRestored, "srd");
         `c6 = ctxEmitFailErr(c5, "WRes " + rd + " = w_read_ref(" + accR + "); ", rd);

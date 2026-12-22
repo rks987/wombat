@@ -28,5 +28,6 @@
 `removeFile = $builtin.removeFile;
 `getPid = $builtin.getPid;
 `whichBin = $builtin.whichBin;
+`heapInplaceReuses = $builtin.heapInplaceReuses;
 
 %^export all

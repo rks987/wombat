@@ -101,6 +101,11 @@ void w_heap_reset_stats(void) {
     memset(&h->stats, 0, sizeof(h->stats));
 }
 
+WRes w_heap_inplace_reuses(WVal unit_arg) {
+    (void)unit_arg;
+    return w_ok(w_int((int64_t)w_tl_heap()->stats.inplace_reuses));
+}
+
 static inline uint8_t w_slab_class_for(size_t total_bytes) {
     if (total_bytes <= 24U) return 0U;
     if (total_bytes <= 32U) return 1U;
@@ -918,6 +923,24 @@ WVal w_variant_new(const char *union_name, const char *tag, WVal payload) {
     v.tag = W_VARIANT;
     v.as.var = vr;
     return v;
+}
+
+WVal w_variant_new_reuse(WVal dead_var, const char *union_name, const char *tag, WVal payload) {
+    if (g_tx_depth == 0) {
+        WVariant *vr = (WVariant *)w_slab_try_reuse(dead_var, W_OBJ_VARIANT);
+        if (vr != NULL) {
+            WVal old_p = vr->payload;
+            vr->union_name = union_name;
+            vr->tag = tag;
+            vr->payload = payload;
+            w_rc_inc(payload);
+            w_rc_dec(old_p);
+            vr->has_ref = w_val_has_ref(payload);
+            w_tl_heap()->stats.inplace_reuses++;
+            return dead_var;
+        }
+    }
+    return w_variant_new(union_name, tag, payload);
 }
 
 WVal w_closure_new(WFnPtr fn, size_t env_len, const WVal *env, const char *name) {
@@ -1983,6 +2006,30 @@ WRes w_list_append(WVal xs, WVal item) {
     return w_ok(r);
 }
 
+WRes w_list_append_uniq(WVal xs, WVal item) {
+    WRes dx = w_deref(xs), di = w_deref(item);
+    if (!dx.ok) return dx;
+    if (!di.ok) return di;
+    if (dx.val.tag != W_LIST) return w_fail("listAppend expects List");
+    if (g_tx_depth == 0 && w_val_is_unique(dx.val)) {
+        WList *ol = dx.val.as.list;
+        WListBuf *b = ol->buf;
+        if (b && w_obj_is_unique(b) && ol->offset + ol->len == b->used) {
+            if (b->used >= b->cap) {
+                b->cap = b->cap ? b->cap * 2 : 16;
+                b->items = (WVal *)w_xrealloc(b->items, b->cap * sizeof(WVal));
+            }
+            b->items[b->used++] = di.val;
+            w_rc_inc(di.val);
+            ol->len++;
+            ol->has_ref = ol->has_ref || w_val_has_ref(di.val);
+            w_tl_heap()->stats.inplace_reuses++;
+            return w_ok(dx.val);
+        }
+    }
+    return w_list_append(dx.val, di.val);
+}
+
 WRes w_list_concat(WVal a, WVal b) {
     WRes da = w_deref(a), db = w_deref(b);
     if (!da.ok) return da;
@@ -2073,6 +2120,27 @@ WRes w_list_set_at(WVal xs, WVal idx, WVal val) {
     WVal r = w_list_new(n, buf);
     free(buf);
     return w_ok(r);
+}
+
+WRes w_list_set_at_uniq(WVal xs, WVal idx, WVal val) {
+    WRes dx = w_deref(xs), di = w_deref(idx), dv = w_deref(val);
+    if (!dx.ok) return dx;
+    if (!di.ok) return di;
+    if (!dv.ok) return dv;
+    if (dx.val.tag != W_LIST || di.val.tag != W_INT) return w_fail("listSetAt type error");
+    WList *l = dx.val.as.list;
+    int64_t i = di.val.as.i;
+    if (i < 0 || (size_t)i >= l->len) return w_fail("listSetAt index out of bounds");
+    if (g_tx_depth == 0 && w_val_is_unique(dx.val) && l->buf && w_obj_is_unique(l->buf)) {
+        WVal old_v = l->buf->items[l->offset + (size_t)i];
+        l->buf->items[l->offset + (size_t)i] = dv.val;
+        w_rc_inc(dv.val);
+        w_rc_dec(old_v);
+        if (w_val_has_ref(dv.val)) l->has_ref = true;
+        w_tl_heap()->stats.inplace_reuses++;
+        return w_ok(dx.val);
+    }
+    return w_list_set_at(dx.val, di.val, dv.val);
 }
 
 static int w_cmp_int_pair(const void *pa, const void *pb) {
@@ -2461,6 +2529,132 @@ static WHamtNode *w_hamt_remove(WHamtNode *node, uint64_t hash, WVal k, unsigned
     return nn;
 }
 
+static WHamtNode *w_hamt_put_uniq(WHamtNode *node, uint64_t hash, WVal k, WVal v, unsigned shift, bool *added) {
+    if (node == NULL) {
+        *added = true;
+        return w_hamt_leaf1(hash, k, v);
+    }
+    if (!w_obj_is_unique(node)) {
+        return w_hamt_put(node, hash, k, v, shift, added);
+    }
+    if (node->is_leaf) {
+        if (node->leaf_hash == hash) {
+            for (size_t i = 0; i < node->count; i++) {
+                if (w_eq(node->u.entries[i].key, k)) {
+                    *added = false;
+                    WVal old_v = node->u.entries[i].val;
+                    node->u.entries[i].val = v;
+                    w_rc_inc(v);
+                    w_rc_dec(old_v);
+                    w_tl_heap()->stats.inplace_reuses++;
+                    return node;
+                }
+            }
+            *added = true;
+            size_t nc = node->count + 1;
+            WMapEntry *ne = (WMapEntry *)w_slab_alloc_raw(nc * sizeof(WMapEntry));
+            memcpy(ne, node->u.entries, node->count * sizeof(WMapEntry));
+            ne[node->count].key = k;
+            ne[node->count].val = v;
+            w_rc_inc(k);
+            w_rc_inc(v);
+            w_slab_free_raw(node->u.entries);
+            node->u.entries = ne;
+            node->count = nc;
+            w_tl_heap()->stats.inplace_reuses++;
+            return node;
+        }
+        return w_hamt_put(node, hash, k, v, shift, added);
+    }
+    uint32_t bit = 1U << ((hash >> shift) & 31U);
+    uint32_t idx = w_popcount32(node->bitmap & (bit - 1U));
+    if (node->bitmap & bit) {
+        WHamtNode *old_c = node->u.children[idx];
+        WHamtNode *new_c = w_hamt_put_uniq(old_c, hash, k, v, shift + 5, added);
+        if (new_c != old_c) {
+            node->u.children[idx] = new_c;
+            w_hamt_dec(old_c);
+        }
+        w_tl_heap()->stats.inplace_reuses++;
+        return node;
+    }
+    *added = true;
+    size_t nc = node->count + 1;
+    WHamtNode **narr = (WHamtNode **)w_slab_alloc_raw(nc * sizeof(WHamtNode *));
+    if (idx > 0) memcpy(narr, node->u.children, idx * sizeof(WHamtNode *));
+    narr[idx] = w_hamt_leaf1(hash, k, v);
+    if (idx < node->count) memcpy(narr + idx + 1, node->u.children + idx, (node->count - idx) * sizeof(WHamtNode *));
+    w_slab_free_raw(node->u.children);
+    node->bitmap |= bit;
+    node->count = nc;
+    node->u.children = narr;
+    w_tl_heap()->stats.inplace_reuses++;
+    return node;
+}
+
+static WHamtNode *w_hamt_remove_uniq(WHamtNode *node, uint64_t hash, WVal k, unsigned shift, bool *removed) {
+    if (node == NULL) return NULL;
+    if (!w_obj_is_unique(node)) {
+        return w_hamt_remove(node, hash, k, shift, removed);
+    }
+    if (node->is_leaf) {
+        if (node->leaf_hash != hash) return node;
+        for (size_t i = 0; i < node->count; i++) {
+            if (w_eq(node->u.entries[i].key, k)) {
+                *removed = true;
+                if (node->count == 1) return NULL;
+                w_rc_dec(node->u.entries[i].key);
+                w_rc_dec(node->u.entries[i].val);
+                size_t nc = node->count - 1;
+                WMapEntry *ne = (WMapEntry *)w_slab_alloc_raw(nc * sizeof(WMapEntry));
+                size_t dst = 0;
+                for (size_t j = 0; j < node->count; j++) {
+                    if (j != i) ne[dst++] = node->u.entries[j];
+                }
+                w_slab_free_raw(node->u.entries);
+                node->u.entries = ne;
+                node->count = nc;
+                w_tl_heap()->stats.inplace_reuses++;
+                return node;
+            }
+        }
+        return node;
+    }
+    uint32_t bit = 1U << ((hash >> shift) & 31U);
+    if ((node->bitmap & bit) == 0) return node;
+    uint32_t idx = w_popcount32(node->bitmap & (bit - 1U));
+    WHamtNode *old_c = node->u.children[idx];
+    WHamtNode *new_c = w_hamt_remove_uniq(old_c, hash, k, shift + 5, removed);
+    if (!*removed) return node;
+    if (new_c == NULL) {
+        if (node->count == 1) return NULL;
+        if (node->count == 2) {
+            WHamtNode *other = node->u.children[1 - idx];
+            if (other->is_leaf) {
+                w_slab_ptr_inc(other);
+                return other;
+            }
+        }
+        w_hamt_dec(old_c);
+        size_t nc = node->count - 1;
+        WHamtNode **narr = (WHamtNode **)w_slab_alloc_raw(nc * sizeof(WHamtNode *));
+        if (idx > 0) memcpy(narr, node->u.children, idx * sizeof(WHamtNode *));
+        if (idx + 1 < node->count) memcpy(narr + idx, node->u.children + idx + 1, (node->count - idx - 1) * sizeof(WHamtNode *));
+        w_slab_free_raw(node->u.children);
+        node->bitmap &= ~bit;
+        node->count = nc;
+        node->u.children = narr;
+        w_tl_heap()->stats.inplace_reuses++;
+        return node;
+    }
+    if (new_c != old_c) {
+        node->u.children[idx] = new_c;
+        w_hamt_dec(old_c);
+    }
+    w_tl_heap()->stats.inplace_reuses++;
+    return node;
+}
+
 static void w_hamt_collect(const WHamtNode *node, WVal *out, size_t *pos, int mode) {
     /* mode: 0=keys, 1=vals, 2=pairs */
     if (!node) return;
@@ -2547,6 +2741,14 @@ WRes w_method_has(WVal obj, WVal k) {
     return w_fail(".has expects Map or FinSet");
 }
 
+WRes w_method_remove_uniq(WVal obj, WVal k) {
+    WRes do_ = w_deref(obj);
+    if (!do_.ok) return do_;
+    if (do_.val.tag == W_MAP) return w_map_remove_uniq(do_.val, k);
+    if (do_.val.tag == W_FINSET) return w_finset_remove_uniq(do_.val, k);
+    return w_fail(".remove expects Map or FinSet");
+}
+
 WRes w_map_put(WVal m, WVal k, WVal v) {
     WRes dm = w_deref(m), dk = w_deref(k), dv = w_deref(v);
     if (!dm.ok) return dm;
@@ -2563,6 +2765,26 @@ WRes w_map_put(WVal m, WVal k, WVal v) {
     res.tag = W_MAP;
     res.as.map = nm;
     return w_ok(res);
+}
+
+WRes w_map_put_uniq(WVal m, WVal k, WVal v) {
+    WRes dm = w_deref(m), dk = w_deref(k), dv = w_deref(v);
+    if (!dm.ok) return dm;
+    if (!dk.ok) return dk;
+    if (!dv.ok) return dv;
+    if (dm.val.tag != W_MAP) return w_fail("map.put on non-Map");
+    if (g_tx_depth == 0 && w_val_is_unique(dm.val)) {
+        bool added = false;
+        uint64_t h = w_val_hash(dk.val);
+        WHamtNode *old_r = dm.val.as.map->root;
+        WHamtNode *nr = w_hamt_put_uniq(old_r, h, dk.val, dv.val, 0, &added);
+        if (nr != old_r && old_r) w_hamt_dec(old_r);
+        dm.val.as.map->root = nr;
+        if (added) dm.val.as.map->len++;
+        w_tl_heap()->stats.inplace_reuses++;
+        return w_ok(dm.val);
+    }
+    return w_map_put(dm.val, dk.val, dv.val);
 }
 
 WRes w_map_get(WVal m, WVal k) {
@@ -2611,6 +2833,31 @@ WRes w_map_remove(WVal m, WVal k) {
     res.tag = W_MAP;
     res.as.map = nm;
     return w_ok(res);
+}
+
+WRes w_map_remove_uniq(WVal m, WVal k) {
+    WRes dm = w_deref(m), dk = w_deref(k);
+    if (!dm.ok) return dm;
+    if (!dk.ok) return dk;
+    if (dm.val.tag != W_MAP) return w_fail("map.remove on non-Map");
+    if (g_tx_depth == 0 && w_val_is_unique(dm.val)) {
+        bool removed = false;
+        WHamtNode *old_r = dm.val.as.map->root;
+        WHamtNode *nr = w_hamt_remove_uniq(old_r, w_val_hash(dk.val), dk.val, 0, &removed);
+        if (!removed) return w_ok(dm.val);
+        if (nr != old_r && old_r) w_hamt_dec(old_r);
+        if (nr == NULL) {
+            dm.val.as.map->root = NULL;
+            dm.val.as.map->len = 0;
+            w_tl_heap()->stats.inplace_reuses++;
+            return w_ok(dm.val);
+        }
+        dm.val.as.map->root = nr;
+        dm.val.as.map->len--;
+        w_tl_heap()->stats.inplace_reuses++;
+        return w_ok(dm.val);
+    }
+    return w_map_remove(dm.val, dk.val);
 }
 
 WRes w_map_size(WVal m) {
@@ -2705,6 +2952,26 @@ WRes w_finset_add(WVal s, WVal x) {
     return w_ok(v);
 }
 
+WRes w_finset_add_uniq(WVal s, WVal x) {
+    WRes ds = w_deref(s), dx = w_deref(x);
+    if (!ds.ok) return ds;
+    if (!dx.ok) return dx;
+    if (ds.val.tag != W_FINSET) return w_fail("finset.add on non-FinSet");
+    if (g_tx_depth == 0 && w_val_is_unique(ds.val)) {
+        uint64_t h = w_val_hash(dx.val);
+        if (w_hamt_find(ds.val.as.finset->root, h, dx.val, 0) != NULL) return w_ok(ds.val);
+        bool added = false;
+        WHamtNode *old_r = ds.val.as.finset->root;
+        WHamtNode *nr = w_hamt_put_uniq(old_r, h, dx.val, w_unit(), 0, &added);
+        if (nr != old_r && old_r) w_hamt_dec(old_r);
+        ds.val.as.finset->root = nr;
+        if (added) ds.val.as.finset->len++;
+        w_tl_heap()->stats.inplace_reuses++;
+        return w_ok(ds.val);
+    }
+    return w_finset_add(ds.val, dx.val);
+}
+
 WRes w_finset_remove(WVal s, WVal x) {
     WRes ds = w_deref(s), dx = w_deref(x);
     if (!ds.ok) return ds;
@@ -2721,6 +2988,31 @@ WRes w_finset_remove(WVal s, WVal x) {
     v.tag = W_FINSET;
     v.as.finset = ns;
     return w_ok(v);
+}
+
+WRes w_finset_remove_uniq(WVal s, WVal x) {
+    WRes ds = w_deref(s), dx = w_deref(x);
+    if (!ds.ok) return ds;
+    if (!dx.ok) return dx;
+    if (ds.val.tag != W_FINSET) return w_fail("finset.remove on non-FinSet");
+    if (g_tx_depth == 0 && w_val_is_unique(ds.val)) {
+        bool removed = false;
+        WHamtNode *old_r = ds.val.as.finset->root;
+        WHamtNode *nr = w_hamt_remove_uniq(old_r, w_val_hash(dx.val), dx.val, 0, &removed);
+        if (!removed) return w_ok(ds.val);
+        if (nr != old_r && old_r) w_hamt_dec(old_r);
+        if (nr == NULL) {
+            ds.val.as.finset->root = NULL;
+            ds.val.as.finset->len = 0;
+            w_tl_heap()->stats.inplace_reuses++;
+            return w_ok(ds.val);
+        }
+        ds.val.as.finset->root = nr;
+        ds.val.as.finset->len--;
+        w_tl_heap()->stats.inplace_reuses++;
+        return w_ok(ds.val);
+    }
+    return w_finset_remove(ds.val, dx.val);
 }
 
 WRes w_finset_size(WVal s) {

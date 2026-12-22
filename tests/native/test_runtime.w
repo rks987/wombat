@@ -92,5 +92,73 @@ jAsStr(jGet(jVal, "name"), "") = "Wombat4";
 jAsStr(jGet(jVal, "box"), "") = "□%";
 jAsBool(jGet(jVal, "ok"), Bool.false) = Bool.true;
 
+# 8. Stage B4: Selective Hotness & Perceus In-Place Reuse (confined locals + fresh chains + COW safety)
+`buildConfined = { Nat`n ~>> (List(Int) * Int) :
+  `acc = local List(Int) [];
+  `m = local Map(String, Int) emptyMap;
+  `fs = local FinSet(Int) emptyFinSet;
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get < n;
+       acc := listAppend(acc.get, i.get);
+       m := m.get.put("k" + toString(i.get), i.get × 2);
+       fs := fs.get.add(i.get);
+       i +:= 1;
+       loop()
+     } ~ { : unit })(unit)
+  };
+  loop();
+  acc := listSetAt(acc.get, 3, 999);
+  (acc.get, m.get.get("k5") + fs.get.size)
+};
+
+`buildPureConfinedList = { Nat`n ~>> List(Int) :
+  `acc = local List(Int) [];
+  for `k in listRange(n) do
+    acc := listAppend(acc.get, k × 3)
+  od;
+  acc := listSetAt(acc.get, 2, 777);
+  acc.get
+};
+
+`buildPureConfinedMap = { Nat`n ~>> Map(String, Int) :
+  `m = local Map(String, Int) emptyMap;
+  for `k in listRange(n) do
+    m := m.get.put("k" + toString(k), k × 10)
+  od;
+  m.get
+};
+
+`reuseBefore = heapInplaceReuses(unit);
+`clRes = buildPureConfinedList(30);
+clRes.length = 30;
+clRes.at(2) = 777;
+clRes.at(4) = 12;
+`cmRes = buildPureConfinedMap(30);
+cmRes.size = 30;
+cmRes.get("k7") = 70;
+`chainedMap = emptyMap.put("a", 1).put("b", 2).put("c", 3).put("d", 4);
+chainedMap.size = 4;
+chainedMap.get("d") = 4;
+`reuseAfter = heapInplaceReuses(unit);
+(reuseAfter >? reuseBefore) = Bool.true;
+
+# Verify HOT (snapshotted) accumulator preserves snapshot immutably
+`hotSnapTest = { Unit _ ~>> (Int * Int) :
+  `m = local Map(String, Int) emptyMap;
+  m := m.get.put("x", 10);
+  `snap = m.get;
+  m := m.get.put("x", 99);
+  (snap.get("x"), m.get.get("x"))
+};
+(`snapV, `newV) = hotSnapTest(unit);
+snapV = 10;
+newV = 99;
+
+# Verify transactional `~` rollback does NOT corrupt confined list
+`txList = local List(Int) [1, 2];
+`txListRes = ({ : txList := listAppend(txList.get, 999); @⊥ } ~ { : txList.get })(unit);
+txListRes.length = 2;
+
 print("[native-runtime] ALL CHECKS PASSED");
 unit

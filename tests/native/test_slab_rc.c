@@ -253,12 +253,110 @@ static void test_multithread_slab_isolation(void) {
     }
 }
 
+static void test_perceus_inplace_reuse(void) {
+    w_heap_reset_stats();
+
+    /* 1. Unique list append & set_at reuse in place (same pointer, 0 new WList!) */
+    WVal init_a[2] = { w_int(10), w_int(20) };
+    WVal xs = w_list_new(2, init_a);
+    WList *orig_ptr = xs.as.list;
+    for (int i = 0; i < 100; i++) {
+        WRes r = w_list_append_uniq(xs, w_int(i));
+        assert(r.ok);
+        assert(r.val.as.list == orig_ptr);
+        xs = r.val;
+    }
+    assert(xs.as.list->len == 102);
+    for (int i = 0; i < 50; i++) {
+        WRes r = w_list_set_at_uniq(xs, w_int(i), w_int(i * 10));
+        assert(r.ok);
+        assert(r.val.as.list == orig_ptr);
+        xs = r.val;
+    }
+    assert(w_list_get_unchecked(xs.as.list, 5).as.i == 50);
+
+    /* Taking a shared snapshot bumps RC -> next set_at MUST copy-on-write! */
+    WVal snap_xs = xs;
+    w_rc_inc(snap_xs);
+    WRes r_cow = w_list_set_at_uniq(xs, w_int(5), w_int(9999));
+    assert(r_cow.ok);
+    assert(r_cow.val.as.list != orig_ptr);
+    assert(w_list_get_unchecked(snap_xs.as.list, 5).as.i == 50);
+    assert(w_list_get_unchecked(r_cow.val.as.list, 5).as.i == 9999);
+    w_rc_dec(xs);
+    w_rc_dec(snap_xs);
+    w_rc_dec(r_cow.val);
+
+    /* 2. Unique HAMT Map put & remove reuse in place + snapshot COW safety */
+    WVal m = w_map_empty();
+    WRes r0 = w_map_put_uniq(m, w_str_cstr("k0"), w_int(0));
+    assert(r0.ok);
+    m = r0.val;
+    WMap *orig_map = m.as.map;
+    for (int i = 1; i < 80; i++) {
+        char kbuf[32];
+        snprintf(kbuf, sizeof(kbuf), "k%d", i);
+        WVal kv = w_str_cstr(kbuf);
+        WRes rp = w_map_put_uniq(m, kv, w_int(i * 3));
+        assert(rp.ok);
+        assert(rp.val.as.map == orig_map);
+        w_rc_dec(kv);
+        m = rp.val;
+    }
+    assert(m.as.map->len == 80);
+    /* Snapshot m, mutate m via _uniq -> must fall back to persistent COW! */
+    WVal snap_m = m;
+    w_rc_inc(snap_m);
+    WVal k7 = w_str_cstr("k7");
+    WRes rm2 = w_map_put_uniq(m, k7, w_int(7777));
+    assert(rm2.ok);
+    assert(rm2.val.as.map != orig_map);
+    assert(w_map_get(snap_m, k7).val.as.i == 21);
+    assert(w_map_get(rm2.val, k7).val.as.i == 7777);
+    w_rc_dec(m);
+    w_rc_dec(snap_m);
+    /* Now rm2.val is unique again -> remove in place! */
+    WMap *m2_ptr = rm2.val.as.map;
+    WRes rrem = w_map_remove_uniq(rm2.val, k7);
+    assert(rrem.ok);
+    assert(rrem.val.as.map == m2_ptr);
+    assert(w_map_has(rrem.val, k7).val.as.b == false);
+    w_rc_dec(k7);
+    w_rc_dec(rrem.val);
+
+    /* 3. Unique FinSet add/remove reuse in place */
+    WVal fs = w_finset_empty();
+    fs = w_finset_add_uniq(fs, w_int(1)).val;
+    WFinSet *fs_ptr = fs.as.finset;
+    for (int i = 2; i <= 40; i++) {
+        WRes rf = w_finset_add_uniq(fs, w_int(i));
+        assert(rf.ok && rf.val.as.finset == fs_ptr);
+        fs = rf.val;
+    }
+    assert(fs.as.finset->len == 40);
+    fs = w_finset_remove_uniq(fs, w_int(20)).val;
+    assert(fs.as.finset == fs_ptr && fs.as.finset->len == 39);
+    w_rc_dec(fs);
+
+    /* 4. Unique Variant in-place reuse */
+    WVal v1 = w_variant_new("Opt", ".some", w_str_cstr("first"));
+    WVariant *v1_ptr = v1.as.var;
+    WVal v2 = w_variant_new_reuse(v1, "Opt", ".some", w_str_cstr("second"));
+    assert(v2.as.var == v1_ptr);
+    assert(strcmp(v2.as.var->payload.as.str->data, "second") == 0);
+    w_rc_dec(v2);
+
+    WHeapStats st = w_heap_get_stats();
+    assert(st.inplace_reuses >= 200);
+}
+
 int main(int argc, char **argv) {
     w_rt_init(argc, argv);
     test_pinned_singletons();
     test_uniqueness_and_reuse();
     test_all_types_and_recycling();
+    test_perceus_inplace_reuse();
     test_multithread_slab_isolation();
-    printf("[slab-rc] ALL CHECKS PASSED (9-class TLS slabs, 24-bit RC, HAMT/ListBuf sharing, 4-thread isolation)\n");
+    printf("[slab-rc] ALL CHECKS PASSED (9-class TLS slabs, 24-bit RC, Perceus in-place reuse, HAMT/ListBuf sharing, 4-thread isolation)\n");
     return 0;
 }
