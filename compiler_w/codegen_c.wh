@@ -71,9 +71,15 @@
   "fromCharCode", "toString", "parseNat", "parseInt", "parseRat",
   "regexMatchAt", "regexMatchFull",
   "listMap", "listFilter", "listSum", "listAllTrue", "listRange", "listConcat",
-  "listAppend", "listReverse", "listSlice", "listZip", "listContains",
+  "listAppend", "listReverse", "listSlice", "listZip", "listContains", "listSetAt", "sortIntPairs",
   "pathDirname", "pathJoin", "readFile", "writeFile", "fileExists", "pathAbs",
-  "print", "eprint", "cliArgs", "runCmd"
+  "print", "eprint", "cliArgs", "runCmd", "readStdinLine", "readStdinBytes", "writeStdout",
+  "makeDir", "removeFile", "getPid", "whichBin",
+  "mathSqrt", "mathSin", "mathCos", "mathTan", "mathExp", "mathLog", "mathAbs",
+  "mathAtan2", "mathPow", "mathFloor", "mathRound", "intToFloat", "floatToInt",
+  "floatDiv", "floatFormat", "intMod",
+  "bitAnd", "bitOr", "bitXor", "bitShl", "bitShr", "bitPopcount",
+  "valTag", "tupleToList", "structFields", "combineClosures"
 ]);
 
 `BASE_TYPE_NAMES = finSetFromList([
@@ -84,7 +90,8 @@
 
 `TYPE_CTOR_NAMES = finSetFromList([
   "List", "Map", "FinSet", "Stream", "ActionStream", "Assignable", "Pointer", "Tuple",
-  "{(70)[\"=>\"](69)}", "{(70)[\"=>>\"](69)}", "{(70)[\"~>\"](69)}", "{(70)[\"~>>\"](69)}"
+  "{(70)[\"=>\"](69)}", "{(70)[\"=>>\"](69)}", "{(70)[\"~>\"](69)}", "{(70)[\"~>>\"](69)}",
+  "{(90)[\"//\"](91)}"
 ]);
 
 `VALUE_TYPE_CTORS = finSetFromList([
@@ -140,6 +147,8 @@
   ("listSlice", mkBi("w_list_slice", 3)),
   ("listZip", mkBi("w_list_zip", 2)),
   ("listContains", mkBi("w_list_contains", 2)),
+  ("listSetAt", mkBi("w_list_set_at", 3)),
+  ("sortIntPairs", mkBi("w_sort_int_pairs", 1)),
   ("mapFromList", mkBi("w_map_from_list", 1)),
   ("finSetFromList", mkBi("w_finset_from_list", 1)),
   ("pathDirname", mkBi("w_io_path_dirname", 1)),
@@ -151,8 +160,102 @@
   ("print", mkBi("w_io_print", 1)),
   ("eprint", mkBi("w_io_eprint", 1)),
   ("cliArgs", mkBi("w_io_cli_args", 1)),
-  ("runCmd", mkBi("w_io_run_cmd", 1))
+  ("runCmd", mkBi("w_io_run_cmd", 1)),
+  ("readStdinLine", mkBi("w_io_read_stdin_line", 1)),
+  ("readStdinBytes", mkBi("w_io_read_stdin_bytes", 1)),
+  ("writeStdout", mkBi("w_io_write_stdout", 1)),
+  ("makeDir", mkBi("w_io_make_dir", 1)),
+  ("removeFile", mkBi("w_io_remove_file", 1)),
+  ("getPid", mkBi("w_io_get_pid", 1)),
+  ("whichBin", mkBi("w_io_which", 1)),
+  ("mathSqrt", mkBi("w_math_sqrt", 1)),
+  ("mathSin", mkBi("w_math_sin", 1)),
+  ("mathCos", mkBi("w_math_cos", 1)),
+  ("mathTan", mkBi("w_math_tan", 1)),
+  ("mathExp", mkBi("w_math_exp", 1)),
+  ("mathLog", mkBi("w_math_log", 1)),
+  ("mathAbs", mkBi("w_math_abs", 1)),
+  ("mathAtan2", mkBi("w_math_atan2", 2)),
+  ("mathPow", mkBi("w_math_pow", 2)),
+  ("mathFloor", mkBi("w_math_floor", 1)),
+  ("mathRound", mkBi("w_math_round", 1)),
+  ("intToFloat", mkBi("w_int_to_float", 1)),
+  ("floatToInt", mkBi("w_float_to_int", 1)),
+  ("floatDiv", mkBi("w_float_div", 2)),
+  ("floatFormat", mkBi("w_float_format", 1)),
+  ("intMod", mkBi("w_int_mod", 2)),
+  ("bitAnd", mkBi("w_bit_and", 2)),
+  ("bitOr", mkBi("w_bit_or", 2)),
+  ("bitXor", mkBi("w_bit_xor", 2)),
+  ("bitShl", mkBi("w_bit_shl", 2)),
+  ("bitShr", mkBi("w_bit_shr", 2)),
+  ("bitPopcount", mkBi("w_bit_popcount", 1)),
+  ("valTag", mkBi("w_val_tag", 1)),
+  ("tupleToList", mkBi("w_tuple_to_list", 1)),
+  ("structFields", mkBi("w_struct_fields", 1)),
+  ("combineClosures", mkBi("w_combine_closures", 2))
 ]);
+
+# Pure-Wombat4 Scientific Wombat (`wlib/sciw/all.wh`) aliases for `wlib/sciw.wh` `$builtin.*` bindings
+`SCIW_ALIASES_1 = [
+  ("{(75)[\"+\"|\"-\" repeating1 prepend](75)}", "sciwAddSub"),
+  ("{(80)[\"*\"|\"/\" repeating1 prepend](80)}", "sciwMulDiv"),
+  ("{(80)[\"\\\\\"](81)}", "tensorLinearSolve"),
+  ("{(80)[\"⊗\" repeating1 prepend](80)}", "sciwTensorOuter"),
+  ("{(78)[\"∧\" repeating1 prepend](78)}", "sciwWedge"),
+  ("{(78)[\"∨\" repeating1 prepend](78)}", "sciwVee"),
+  ("{(79)[\"·\"](79)}", "sciwDot"),
+  ("{(79)[\"⌋\"](79)}", "sciwLContract"),
+  ("{(79)[\"⌊\"](79)}", "sciwRContract"),
+  ("{(82)[\">>>\"](81)}", "sciwSandwich"),
+  ("{(85)[\"^\"](84)}", "sciwPow"),
+  ("{(85)[\"^\"](84)}#ov1", "sciwPow"),
+  ("{[\"-\"](82)}", "sciwNeg"),
+  ("{(95)[\"ᵀ\"]}", "tensorTranspose"),
+  ("{(95)[\"†\"]}", "sciwReverse"),
+  ("pi", "SC_PI"), ("e", "SC_E"),
+  ("sqrt", "mathSqrt"), ("sin", "mathSin"), ("cos", "mathCos"), ("tan", "mathTan"),
+  ("exp", "sciwExp"), ("log", "mathLog"), ("abs", "mathAbs"), ("atan2", "mathAtan2"),
+  ("transpose", "tensorTranspose"), ("trace", "tensorTrace"), ("det", "tensorDet"),
+  ("inv", "sciwInv"), ("dot", "sciwDot"), ("norm", "sciwNorm"), ("contract", "tensorContract"),
+  ("isSymmetric", "tensorIsSymmetric"), ("isAntisymmetric", "tensorIsAntisymmetric")
+];
+
+`SCIW_ALIASES_2 = [
+  ("Cl", "scCl"), ("ClC", "scClC"), ("Cl11_1", "SC_CL11_1"), ("im", "CF_I"),
+  ("VGA2", "SC_VGA2"), ("VGA3", "SC_VGA3"), ("STA", "SC_STA"),
+  ("PGA2", "SC_PGA2"), ("PGA3", "SC_PGA3"), ("CGA3", "SC_CGA3"),
+  ("comm", "sciwComm"), ("anticomm", "sciwAnticomm"), ("conj", "sciwConj"), ("isZero", "sciwIsZero"),
+  ("wittPair", "egaWittPair"), ("eigenval", "egaEigenval"), ("spinorBasis", "egaSpinorBasis"),
+  ("brauerWeylOuter", "egaBrauerWeylOuter"), ("allCommute", "sciwAllCommute"),
+  ("map", "listMap"), ("filter", "listFilter"), ("sum", "sciwListSum"),
+  ("allTrue", "listAllTrue"), ("range", "listRange"), ("concat", "listConcat"),
+  ("BosonicString", "scBosonicString"), ("Virasoro", "scVirasoro"),
+  ("applyVac", "oscApplyVac"), ("applyHW", "virApplyHW"), ("vev", "oscVev"),
+  ("gradeBladesSub", "egaGradeBladesSub"), ("aCartan", "scACartan"), ("aRoots", "scARoots")
+];
+
+`SCIW_ALIASES_3 = [
+  ("STAC", "SC_STAC"), ("staOctBasis", "SC_STA_OCT_BASIS"),
+  ("octMul", "scOctMul"), ("octConj", "scOctConj"), ("diracJ0", "scDiracJ0"),
+  ("octAssoc", "scOctAssoc"), ("octFanoTriples", "SC_OCT_FANO_TRIPLES"),
+  ("octG2Derivations", "SC_OCT_G2_DERIVATIONS"), ("octSU3Derivations", "SC_OCT_SU3_DERIVATIONS"),
+  ("octG2Closed", "SC_OCT_G2_CLOSED"), ("octSU3Closed", "SC_OCT_SU3_CLOSED"),
+  ("e7Roots", "scE7Roots"), ("e7Cartan", "scE7Cartan"),
+  ("e7BranchSU8", "scE7BranchSU8"), ("e7Branch3Gen", "scE7Branch3Gen"),
+  ("reverse", "sciwReverse"), ("involute", "sciwInvolute"), ("cliffordConj", "sciwCliffordConj"),
+  ("dual", "gaDual1"), ("undual", "gaUndual1"), ("scalar", "sciwScalar"), ("grade", "sciwGrade"),
+  ("isEven", "gaIsEven1"), ("isRotor", "gaIsRotor1"), ("toVec", "gaToVec"), ("fromVec", "gaFromVec"),
+  ("outermorphism", "gaOutermorphism"), ("toMatrix", "gaToMatrix"), ("fromMatrix", "gaFromMatrix"),
+  ("toLeftMatrix", "gaToLeftMatrix"), ("multivectorToTensor", "mvToTensor"), ("tensorToMultivector", "tensorToMv"),
+  ("Point", "scPoint"), ("Disp", "scDisp"), ("affineComb", "scAffineComb"), ("lerp", "scLerp"),
+  ("toPGA", "scToPGA"), ("fromPGA", "scFromPGA"), ("TempC", "scTempC"), ("toKelvin", "scToKelvin"),
+  ("Epoch", "scEpoch"), ("valueIn", "scValueIn"),
+  ("m", "UNIT_M"), ("kg", "UNIT_KG"), ("s", "UNIT_S"), ("amp", "UNIT_A"),
+  ("kelvin", "UNIT_K"), ("mol", "UNIT_MOL"), ("cd", "UNIT_CD")
+];
+
+`SCIW_GLOBAL_ALIASES = mapFromList(listConcat(SCIW_ALIASES_1, listConcat(SCIW_ALIASES_2, SCIW_ALIASES_3)));
 
 # --- String / C-identifier utilities ---
 
@@ -725,10 +828,15 @@
     `u = unwrapLevel(st);
     u | (
       { : $ = AstNode.equal `p;
+        `rhs = unwrapLevel(p.right);
         (`hasB, `bname) = bindingNameOpt(u);
-        ({ : hasB = Bool.false; Bool.false } ~
+        ({ : hasB = Bool.false;
+           rhs | (
+             { : $ = AstNode.structType _; Bool.true } ~
+             { : Bool.false }
+           )
+         } ~
          { :
-           `rhs = unwrapLevel(p.right);
            rhs | (
              { : $ = AstNode.structType _;
                knownTypesRef := knownTypesRef.get.add(bname);
@@ -1557,6 +1665,14 @@
           (r + ".val", c4)
         })(unit)
      } ~
+     { : isOp(callNode, OP_POW) = Bool.true; globalsRef.get.has("sciwPow") = Bool.true;
+       `parts = param | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+       (`lv, `c1) = callEE(parts.at(0), ctx0, "", Bool.false, Bool.false);
+       (`rv, `c2) = callEE(parts.at(1), c1, "", Bool.false, Bool.false);
+       (`r, `c3) = ctxTmp(c2, "spw");
+       `c4 = ctxEmitFailErr(c3, "WRes " + r + " = w_call(" + globalsRef.get.get("sciwPow") + ", w_pair(" + lv + ", " + rv + ")); ", r);
+       (r + ".val", c4)
+     } ~
      { : ({ : isOp(callNode, OP_SUB) = Bool.true; Bool.true } ~
           { : isOp(callNode, OP_MUL) = Bool.true; Bool.true } ~
           { : isOp(callNode, OP_DIV) = Bool.true; Bool.true } ~
@@ -1959,6 +2075,14 @@
          } ~
          { : ctx0.localsMap.has(nm) = Bool.true; (ctx0.localsMap.get(nm), ctx0) } ~
          { : globalsRef.get.has(nm) = Bool.true; (globalsRef.get.get(nm), ctx0) } ~
+         { : SCIW_GLOBAL_ALIASES.has(nm) = Bool.true;
+           `ali = SCIW_GLOBAL_ALIASES.get(nm);
+           ({ : globalsRef.get.has(ali) = Bool.true; (globalsRef.get.get(ali), ctx0) } ~
+            { : BUILTIN_C_MAP.has(ali) = Bool.true;
+              `wfn = getBuiltinWrapper(ali);
+              ("w_closure_new(" + wfn + ", 0, NULL, " + cEscapeStr(ali) + ")", ctx0)
+            } ~ { : @⊥ })(unit)
+         } ~
          { : BUILTIN_C_MAP.has(nm) = Bool.true;
            `wfn = getBuiltinWrapper(nm);
            ("w_closure_new(" + wfn + ", 0, NULL, " + cEscapeStr(nm) + ")", ctx0)
@@ -2105,12 +2229,131 @@
   `rootBody = unwrapLevel(rootAst) | ({ : $ = AstNode.closure `cd; cd.body } ~ { : rootAst });
   `topStmts = unwrapLevel(rootBody) | ({ : $ = AstNode.semi `ss; ss } ~ { : [rootBody] });
 
-  `userStmts = local List(Any) [];
+  `userStmts0 = local List(Any) [];
+  `hasSciwLib = local(Bool, Bool.false);
   for `st in topStmts do
     ({ : isBootstrapStmt(st) = Bool.true; unit } ~
      { : registerTypeDecl(st) = Bool.true; unit } ~
-     { : userStmts := listAppend(userStmts.get, st) })(unit)
+     { :
+       `sp = getSpan(st);
+       ({ : strContains(sp.file, "/wlib/sciw/") = Bool.true; hasSciwLib := Bool.true } ~ { : unit })(unit);
+       userStmts0 := listAppend(userStmts0.get, st)
+     })(unit)
   od;
+
+  # Dead-code elimination for unused `wlib/sciw/*` definitions (keeps non-sciw output bit-identical!)
+  `userStmts = local(List(Any), userStmts0.get);
+  ({ : hasSciwLib.get = Bool.true;
+     `collectRefIdsRef = local Any unit;
+     `collectRefIds = { Any`nd * Assignable(FinSet(String))`acc ~>> Unit :
+       `fn = collectRefIdsRef.get;
+       unwrapLevel(nd) | (
+         { : $ = AstNode.ident `nm;
+           acc := acc.get.add(nm);
+           ({ : SCIW_GLOBAL_ALIASES.has(nm) = Bool.true; acc := acc.get.add(SCIW_GLOBAL_ALIASES.get(nm)) } ~ { : unit })(unit);
+           unit
+         } ~
+         { : $ = AstNode.call `p; fn(p.left, acc); fn(p.right, acc) } ~
+         { : $ = AstNode.equal `p; fn(p.left, acc); fn(p.right, acc) } ~
+         { : $ = AstNode.tuple `ms; for `m in ms do fn(m, acc) od; unit } ~
+         { : $ = AstNode.semi `ss; for `s in ss do fn(s, acc) od; unit } ~
+         { : $ = AstNode.closure `cd; fn(cd.body, acc) } ~
+         { : $ = AstNode.structType `sd; fn(sd.body, acc) } ~
+         { : $ = AstNode.streamGen `sg; fn(sg.body, acc) } ~
+         { : $ = AstNode.forLoop `fl; fn(fl.streamExpr, acc); fn(fl.body, acc) } ~
+         { : $ = AstNode.successTarget `t; fn(t, acc) } ~
+         { : unit }
+       )
+     };
+     collectRefIdsRef := collectRefIds;
+
+     `sciwDefs = local(Map(String, Any), emptyMap);
+     `sciwSetters = local(Map(String, Any), emptyMap);
+     `live = local(FinSet(String), emptyFinSet);
+     `worklist = local List(String) [];
+     `enqueue = { String`nm ~>> Unit :
+       ({ : live.get.has(nm) = Bool.false;
+          live := live.get.add(nm);
+          worklist := listAppend(worklist.get, nm)
+        } ~ { : unit })(unit)
+     };
+
+     for `st in userStmts0.get do
+       `sp = getSpan(st);
+       `inSciw = strContains(sp.file, "/wlib/sciw/");
+       ({ : inSciw = Bool.false;
+          `refs = local(FinSet(String), emptyFinSet);
+          collectRefIds(st, refs);
+          for `r in refs.get.toList do enqueue(r) od
+        } ~
+        { :
+          (`hb, `bn) = bindingNameOpt(st);
+          ({ : hb = Bool.true; sciwDefs := sciwDefs.get.put(bn, st) } ~
+           { :
+             # Check `fooRef := foo;` mutual recursion setter
+             unwrapLevel(st) | (
+               { : $ = AstNode.call `cp;
+                 isOp(st, OP_ASSIGN) = Bool.true;
+                 `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+                 ms.length = 2;
+                 unwrapLevel(ms.at(0)) | (
+                   { : $ = AstNode.ident `lhsNm; sciwSetters := sciwSetters.get.put(lhsNm, st); unit } ~
+                   { : unit }
+                 )
+               } ~ { : unit }
+             )
+           })(unit)
+        })(unit)
+     od;
+
+     `wi = local Nat 0;
+     `wLoop = { :
+       ({ : wi.get >= worklist.get.length; unit } ~
+        { :
+          `nm = worklist.get.at(wi.get);
+          wi +:= 1;
+          ({ : sciwDefs.get.has(nm) = Bool.true;
+             `refs = local(FinSet(String), emptyFinSet);
+             collectRefIds(sciwDefs.get.get(nm), refs);
+             for `r in refs.get.toList do enqueue(r) od
+           } ~ { : unit })(unit);
+          ({ : sciwSetters.get.has(nm) = Bool.true;
+             `refs = local(FinSet(String), emptyFinSet);
+             collectRefIds(sciwSetters.get.get(nm), refs);
+             for `r in refs.get.toList do enqueue(r) od
+           } ~ { : unit })(unit);
+          wLoop()
+        })(unit)
+     };
+     wLoop();
+
+     `kept = local List(Any) [];
+     for `st in userStmts0.get do
+       `sp = getSpan(st);
+       ({ : strContains(sp.file, "/wlib/sciw/") = Bool.false;
+          kept := listAppend(kept.get, st)
+        } ~
+        { :
+          (`hb, `bn) = bindingNameOpt(st);
+          ({ : hb = Bool.true; live.get.has(bn) = Bool.true; kept := listAppend(kept.get, st) } ~
+           { : hb = Bool.false;
+             unwrapLevel(st) | (
+               { : $ = AstNode.call `cp;
+                 isOp(st, OP_ASSIGN) = Bool.true;
+                 `ms = unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `xs; xs } ~ { : [] });
+                 ms.length = 2;
+                 unwrapLevel(ms.at(0)) | (
+                   { : $ = AstNode.ident `lhsNm;
+                     ({ : live.get.has(lhsNm) = Bool.true; kept := listAppend(kept.get, st) } ~ { : unit })(unit)
+                   } ~ { : unit }
+                 )
+               } ~ { : unit }
+             )
+           } ~ { : unit })(unit)
+        })(unit)
+     od;
+     userStmts := kept.get
+   } ~ { : unit })(unit);
 
   # Pre-declare all top-level bindings as C globals
   for `st in userStmts.get do

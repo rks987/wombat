@@ -1,0 +1,698 @@
+# compiler_w/lit.wh -- Self-Hosted Native Literate Wombat4 Engine (`--tex` & `--literate`)
+# Mirrors `src/wlit.py` in pure native Wombat4:
+#   - Parses `#%` LaTeX prose, `@title`, `@author`, `@date`, `@hide`/`@show`,
+#     `@eval`, `@verify`, `@table`, and inline `@{var}` directives.
+#   - Compiles & executes the `.w` program natively to C99 (at full `-O2` speed!)
+#     with an auto-generated JSON/LaTeX capture epilogue.
+#   - Enforces every `@verify` assertion, builds standalone `.tex`, and renders `.pdf`
+#     via `pandoc` + `typst` (with `pdflatex` fallback).
+
+%^package wombat.compiler.lit
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.std.io
+%^import wombat.std.json
+%^import wombat.compiler.ast
+%^import wombat.compiler.lexer
+%^import wombat.compiler.parser
+%^import wombat.compiler.codegen_c
+
+`LitBlock = < :
+  `kind : String;        # "prose" | "code" | "eval" | "verify" | "table"
+  `content : String;
+  `label : String;
+  `varName : String;
+  `headers : List(String);
+  `lineNo : Nat;
+>;
+
+`LitDoc = < :
+  `title : String;
+  `author : String;
+  `date : String;
+  `blocks : List(LitBlock);
+>;
+
+`litEscapeLatexText = { String`s ~>> String :
+  `n = s.length;
+  `ps = local List(String) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `ch = s.charAt(i.get);
+       `rep = ({ : ch = "\\"; "\\textbackslash{}" } ~
+               { : ch = "{"; "\\{" } ~
+               { : ch = "}"; "\\}" } ~
+               { : ch = "$"; "\\$" } ~
+               { : ch = "&"; "\\&" } ~
+               { : ch = "%"; "\\%" } ~
+               { : ch = "#"; "\\#" } ~
+               { : ch = "_"; "\\_" } ~
+               { : ch = "^"; "\\^{}" } ~
+               { : ch = "~"; "\\~{}" } ~
+               { : ch })(unit);
+       ps := listAppend(ps.get, rep);
+       i +:= 1; loop()
+     })(unit)
+  };
+  loop();
+  strJoin("", ps.get)
+};
+
+`litLstrip = { String`s ~>> String :
+  `n = s.length;
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `ch = s.charAt(i.get);
+       ({ : ({ : ch = " "; Bool.true } ~ { : ch = "\t"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+          i +:= 1; loop()
+        } ~ { : unit })(unit)
+     })(unit)
+  };
+  loop();
+  strSlice(s, i.get, n)
+};
+
+`litLastIndexOf = { String`s * String`needle ~>> Int :
+  `found = local(Int, 0 - 1);
+  `pos = local Nat 0;
+  `loop = { :
+    `idx = indexOf(s, needle, pos.get);
+    ({ : idx < 0; unit } ~
+     { : found := idx; pos := idx + 1; loop() })(unit)
+  };
+  loop();
+  found.get
+};
+
+`isIdentCharLit = { String`ch =>> Bool :
+  `c = charCode(ch);
+  ({ : 65 <= c <= 90; Bool.true } ~
+   { : 97 <= c <= 122; Bool.true } ~
+   { : 48 <= c <= 57; Bool.true } ~
+   { : c = 95; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`isIdentStartLit = { String`ch =>> Bool :
+  `c = charCode(ch);
+  ({ : 65 <= c <= 90; Bool.true } ~
+   { : 97 <= c <= 122; Bool.true } ~
+   { : c = 95; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+# --- 1. Literate Source Parser ---
+
+`parseLiterateSource = { String`src * String`defaultTitle ~>> LitDoc :
+  `titleRef = local(String, defaultTitle);
+  `authorRef = local String "";
+  `dateRef = local String "";
+  `blocksRef = local List(LitBlock) [];
+  `hiddenRef = local(Bool, Bool.false);
+  `codeBuf = local List(String) [];
+  `proseBuf = local List(String) [];
+
+  `flushCode = { Unit _ ~>> Unit :
+    `xs = local(List(String), codeBuf.get);
+    `trimStart = { :
+      ({ : xs.get.length > 0; strTrim(xs.get.at(0)).length = 0;
+         xs := listSlice(xs.get, 1, xs.get.length); trimStart()
+       } ~ { : unit })(unit)
+    };
+    trimStart();
+    `trimEnd = { :
+      ({ : xs.get.length > 0; strTrim(xs.get.at(xs.get.length - 1)).length = 0;
+         xs := listSlice(xs.get, 0, xs.get.length - 1); trimEnd()
+       } ~ { : unit })(unit)
+    };
+    trimEnd();
+    ({ : xs.get.length > 0;
+       blocksRef := listAppend(blocksRef.get, @<LitBlock :
+         kind = "code"; content = strJoin("\n", xs.get); label = ""; varName = ""; headers = []; lineNo = 0;
+       >)
+     } ~ { : unit })(unit);
+    codeBuf := [];
+    unit
+  };
+
+  `flushProse = { Unit _ ~>> Unit :
+    ({ : proseBuf.get.length > 0;
+       blocksRef := listAppend(blocksRef.get, @<LitBlock :
+         kind = "prose"; content = strJoin("\n", proseBuf.get); label = ""; varName = ""; headers = []; lineNo = 0;
+       >)
+     } ~ { : unit })(unit);
+    proseBuf := [];
+    unit
+  };
+
+  `lines = strSplit(src, "\n");
+  `lineNo = local Nat 0;
+  for `rawLine in lines do
+    lineNo +:= 1;
+    `stripped = litLstrip(rawLine);
+    ({ : startsWith(stripped, "#%") = Bool.true;
+       flushCode(unit);
+       `body0 = strSlice(stripped, 2, stripped.length);
+       `body = ({ : startsWith(body0, " ") = Bool.true; strSlice(body0, 1, body0.length) } ~ { : body0 })(unit);
+       `cmd = strTrim(body);
+       ({ : startsWith(cmd, "@title ") = Bool.true;
+          flushProse(unit);
+          titleRef := strTrim(strSlice(cmd, 7, cmd.length))
+        } ~
+        { : startsWith(cmd, "@author ") = Bool.true;
+          flushProse(unit);
+          authorRef := strTrim(strSlice(cmd, 8, cmd.length))
+        } ~
+        { : startsWith(cmd, "@date ") = Bool.true;
+          flushProse(unit);
+          dateRef := strTrim(strSlice(cmd, 6, cmd.length))
+        } ~
+        { : cmd = "@hide";
+          flushProse(unit);
+          hiddenRef := Bool.true
+        } ~
+        { : cmd = "@show";
+          flushProse(unit);
+          hiddenRef := Bool.false
+        } ~
+        { : startsWith(cmd, "@eval ") = Bool.true;
+          flushProse(unit);
+          `spec = strTrim(strSlice(cmd, 6, cmd.length));
+          `eqPos = litLastIndexOf(spec, "=");
+          (`lbl, `vnm) = ({ : eqPos >= 0;
+                            (strTrim(strSlice(spec, 0, eqPos)), strTrim(strSlice(spec, eqPos + 1, spec.length)))
+                          } ~
+                          { : ("\\mathrm{" + litEscapeLatexText(spec) + "}", spec) })(unit);
+          blocksRef := listAppend(blocksRef.get, @<LitBlock :
+            kind = "eval"; content = ""; label = lbl; varName = vnm; headers = []; lineNo = lineNo.get;
+          >)
+        } ~
+        { : startsWith(cmd, "@verify ") = Bool.true;
+          flushProse(unit);
+          `spec = strTrim(strSlice(cmd, 8, cmd.length));
+          `colPos = litLastIndexOf(spec, ":");
+          (`lbl, `vnm) = ({ : colPos >= 0;
+                            (strTrim(strSlice(spec, 0, colPos)), strTrim(strSlice(spec, colPos + 1, spec.length)))
+                          } ~
+                          { : ("\\mathrm{" + litEscapeLatexText(spec) + "}", spec) })(unit);
+          blocksRef := listAppend(blocksRef.get, @<LitBlock :
+            kind = "verify"; content = ""; label = lbl; varName = vnm; headers = []; lineNo = lineNo.get;
+          >)
+        } ~
+        { : startsWith(cmd, "@table ") = Bool.true;
+          flushProse(unit);
+          `spec = strTrim(strSlice(cmd, 7, cmd.length));
+          `colPos = litLastIndexOf(spec, ":");
+          (`hdrs, `vnm) = ({ : colPos >= 0;
+                             `hp = strSlice(spec, 0, colPos);
+                             `rawHs = strSplit(hp, "|");
+                             `cleanHs = local List(String) [];
+                             for `h in rawHs do
+                               `th = strTrim(h);
+                               ({ : th.length > 0; cleanHs := listAppend(cleanHs.get, th) } ~ { : unit })(unit)
+                             od;
+                             (cleanHs.get, strTrim(strSlice(spec, colPos + 1, spec.length)))
+                           } ~
+                           { : ([], spec) })(unit);
+          blocksRef := listAppend(blocksRef.get, @<LitBlock :
+            kind = "table"; content = ""; label = ""; varName = vnm; headers = hdrs; lineNo = lineNo.get;
+          >)
+        } ~
+        { : proseBuf := listAppend(proseBuf.get, body) })(unit)
+     } ~
+     { :
+       flushProse(unit);
+       ({ : hiddenRef.get = Bool.false; codeBuf := listAppend(codeBuf.get, rawLine) } ~ { : unit })(unit)
+     })(unit)
+  od;
+
+  flushProse(unit);
+  flushCode(unit);
+  @<LitDoc : title = titleRef.get; author = authorRef.get; date = dateRef.get; blocks = blocksRef.get;>
+};
+
+# Extract all inline `@{varName}` names from prose text
+`extractInlineVars = { String`text ~>> List(String) :
+  `n = text.length;
+  `out = local List(String) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       ({ : i.get + 2 < n; text.charAt(i.get) = "@"; text.charAt(i.get + 1) = "{";
+            isIdentStartLit(text.charAt(i.get + 2)) = Bool.true;
+          `j = local(Nat, i.get + 2);
+          `scan = { :
+            ({ : j.get < n; isIdentCharLit(text.charAt(j.get)) = Bool.true; j +:= 1; scan() } ~ { : unit })(unit)
+          };
+          scan();
+          ({ : j.get < n; text.charAt(j.get) = "}";
+             out := listAppend(out.get, strSlice(text, i.get + 2, j.get));
+             i := j.get + 1
+           } ~ { : i +:= 1 })(unit)
+        } ~ { : i +:= 1 })(unit);
+       loop()
+     })(unit)
+  };
+  loop();
+  out.get
+};
+
+`interpolateProse = { String`text * Map(String, String)`valsMap ~>> String :
+  `n = text.length;
+  `parts = local List(String) [];
+  `segStart = local Nat 0;
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       ({ : i.get + 2 < n; text.charAt(i.get) = "@"; text.charAt(i.get + 1) = "{";
+            isIdentStartLit(text.charAt(i.get + 2)) = Bool.true;
+          `j = local(Nat, i.get + 2);
+          `scan = { :
+            ({ : j.get < n; isIdentCharLit(text.charAt(j.get)) = Bool.true; j +:= 1; scan() } ~ { : unit })(unit)
+          };
+          scan();
+          ({ : j.get < n; text.charAt(j.get) = "}";
+             `vnm = strSlice(text, i.get + 2, j.get);
+             ({ : i.get > segStart.get; parts := listAppend(parts.get, strSlice(text, segStart.get, i.get)) } ~ { : unit })(unit);
+             `rep = ({ : valsMap.has(vnm) = Bool.true; valsMap.get(vnm) } ~ { : "\\text{?" + vnm + "}" })(unit);
+             parts := listAppend(parts.get, rep);
+             i := j.get + 1;
+             segStart := i.get
+           } ~ { : i +:= 1 })(unit)
+        } ~ { : i +:= 1 })(unit);
+       loop()
+     })(unit)
+  };
+  loop();
+  ({ : segStart.get < n; parts := listAppend(parts.get, strSlice(text, segStart.get, n)) } ~ { : unit })(unit);
+  strJoin("", parts.get)
+};
+
+# --- 2. Pandoc -> Typst Math Normalizer (matches `_fix_pandoc_typst_math` in `src/wlit.py`) ---
+
+`fixPandocTypstMath = { String`typ ~>> String :
+  `n = typ.length;
+  `out = local List(String) [];
+  `inCode = local(Bool, Bool.false);
+  `inMath = local(Bool, Bool.false);
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `p = i.get;
+       ({ : inMath.get = Bool.false; p + 3 <= n; strSlice(typ, p, p + 3) = "```";
+          inCode := ({ : inCode.get = Bool.true; Bool.false } ~ { : Bool.true })(unit);
+          out := listAppend(out.get, "```");
+          i +:= 3
+        } ~
+        { : inCode.get = Bool.true;
+          out := listAppend(out.get, typ.charAt(p));
+          i +:= 1
+        } ~
+        { : p + 1 < n; typ.charAt(p) = "\\"; typ.charAt(p + 1) = "$";
+          out := listAppend(out.get, "\\$");
+          i +:= 2
+        } ~
+        { : typ.charAt(p) = "$";
+          inMath := ({ : inMath.get = Bool.true; Bool.false } ~ { : Bool.true })(unit);
+          out := listAppend(out.get, "$");
+          i +:= 1
+        } ~
+        { : inMath.get = Bool.true; p + 1 < n; typ.charAt(p) = "\\";
+            `nx = typ.charAt(p + 1);
+            ({ : nx = "("; Bool.true } ~ { : nx = ")"; Bool.true } ~
+             { : nx = "["; Bool.true } ~ { : nx = "]"; Bool.true } ~
+             { : nx = ","; Bool.true } ~ { : nx = "|"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+          out := listAppend(out.get, nx);
+          i +:= 2
+        } ~
+        { : inMath.get = Bool.true; p + 12 <= n; strSlice(typ, p, p + 12) = "times.circle";
+          out := listAppend(out.get, "times.o");
+          i +:= 12
+        } ~
+        { : inMath.get = Bool.true; p + 11 <= n; strSlice(typ, p, p + 11) = "plus.circle";
+          out := listAppend(out.get, "plus.o");
+          i +:= 11
+        } ~
+        { : inMath.get = Bool.true; p + 7 <= n; strSlice(typ, p, p + 7) = "angle.l";
+          out := listAppend(out.get, "chevron.l");
+          i +:= 7
+        } ~
+        { : inMath.get = Bool.true; p + 7 <= n; strSlice(typ, p, p + 7) = "angle.r";
+          out := listAppend(out.get, "chevron.r");
+          i +:= 7
+        } ~
+        { :
+          out := listAppend(out.get, typ.charAt(p));
+          i +:= 1
+        })(unit);
+       loop()
+     })(unit)
+  };
+  loop();
+  strJoin("", out.get)
+};
+
+`litQuoteWombatStr = { String`s ~>> String :
+  `s1 = strReplace(s, "\\", "\\\\");
+  `s2 = strReplace(s1, "\"", "\\\"");
+  `s3 = strReplace(s2, "\n", "\\n");
+  "\"" + s3 + "\""
+};
+
+# Check whether the last non-empty non-comment line of `src` ends with `;`
+`srcEndsWithSemi = { String`src ~>> Bool :
+  `lines = strSplit(src, "\n");
+  `res = local(Bool, Bool.false);
+  `found = local(Bool, Bool.false);
+  `i = local(Int, lines.length - 1);
+  `loop = { :
+    ({ : i.get < 0; unit } ~
+     { : found.get = Bool.true; unit } ~
+     { :
+       `t = strTrim(lines.at(i.get));
+       ({ : t.length = 0; unit } ~
+        { : startsWith(t, "#") = Bool.true; unit } ~
+        { :
+          found := Bool.true;
+          res := endsWith(t, ";")
+        })(unit);
+       i := i.get - 1; loop()
+     })(unit)
+  };
+  loop();
+  res.get
+};
+
+# --- 3. Full Native Compile, Execute, LaTeX Emit & PDF Build ---
+
+`renderLiterateFile = { String`wlibDir * String`rtDir * String`srcPath * String`outTexPath * String`outPdfPath ~>> Bool :
+  `absSrc = pathAbs(srcPath);
+  ({ : fileExists(absSrc) = Bool.false;
+     eprint("[literate] source file not found: " + srcPath);
+     Bool.false
+   } ~
+   { :
+     `src = readFile(absSrc);
+     # Default title from filename stem
+     `partsP = strSplit(absSrc, "/");
+     `baseNm = partsP.at(partsP.length - 1);
+     `stemNm = ({ : endsWith(baseNm, ".w") = Bool.true; strSlice(baseNm, 0, baseNm.length - 2) } ~ { : baseNm })(unit);
+     `defTitle = strReplace(stemNm, "_", " ");
+     `doc = parseLiterateSource(src, defTitle);
+
+     # Collect all referenced variables (`@eval`, `@verify`, `@table`, inline `@{var}`)
+     `evalVars = local List(String) [];
+     `evalSeen = local(FinSet(String), emptyFinSet);
+     `verifyVars = local List(String) [];
+     `verifySeen = local(FinSet(String), emptyFinSet);
+     `tableSpecs = local List(Any) [];
+     `tabIdx = local Nat 0;
+
+     `addEvalVar = { String`v ~>> Unit :
+       ({ : evalSeen.get.has(v) = Bool.false;
+          evalSeen := evalSeen.get.add(v);
+          evalVars := listAppend(evalVars.get, v)
+        } ~ { : unit })(unit)
+     };
+
+     for `blk in doc.blocks do
+       ({ : blk.kind = "eval"; addEvalVar(blk.varName) } ~
+        { : blk.kind = "verify";
+          ({ : verifySeen.get.has(blk.varName) = Bool.false;
+             verifySeen := verifySeen.get.add(blk.varName);
+             verifyVars := listAppend(verifyVars.get, blk.varName)
+           } ~ { : unit })(unit)
+        } ~
+        { : blk.kind = "table";
+          tableSpecs := listAppend(tableSpecs.get, ("t" + toString(tabIdx.get), blk.varName, blk.headers));
+          tabIdx +:= 1
+        } ~
+        { : blk.kind = "prose";
+          for `iv in extractInlineVars(blk.content) do addEvalVar(iv) od
+        } ~
+        { : unit })(unit)
+     od;
+
+     # Build unique temp paths using PID
+     `pidStr = toString(getPid(unit));
+     `tmpBase = "/tmp/wlit_" + pidStr;
+     `tmpC = tmpBase + ".c";
+     `tmpBin = tmpBase + ".bin";
+     `tmpJson = tmpBase + ".json";
+
+     # Build instrumented source: prepend std/json + sciw/latex (before sciw overrides!), append capture epilogue
+     `absWlib = pathAbs(wlibDir);
+     `prefix = strJoin("\n", [
+       "%/include " + pathJoin(absWlib, "wombat.wh"),
+       "%/include " + pathJoin(absWlib, "std/json.wh"),
+       "%/include " + pathJoin(absWlib, "sciw/latex.wh")
+     ]) + "\n";
+
+     `epLines = local(List(String), [
+       "`wlitVals__ = local List(Any) [];",
+       "`wlitBools__ = local List(Any) [];",
+       "`wlitIsTrue__ = local List(Any) [];",
+       "`wlitTabs__ = local List(Any) [];"
+     ]);
+     for `v in evalVars.get do
+       epLines := listAppend(epLines.get,
+         "wlitVals__ := listAppend(wlitVals__.get, (" + litQuoteWombatStr(v) + ", JsonVal.jStr(valToLatex(" + v + ", Bool.false))));");
+       epLines := listAppend(epLines.get,
+         "wlitIsTrue__ := listAppend(wlitIsTrue__.get, (" + litQuoteWombatStr(v) + ", JsonVal.jBool(({ : valTag(" + v + ") = \"bool\"; " + v + " = Bool.true; Bool.true } ~ { : Bool.false })(unit))));")
+     od;
+     for `v in verifyVars.get do
+       epLines := listAppend(epLines.get,
+         "wlitBools__ := listAppend(wlitBools__.get, (" + litQuoteWombatStr(v) + ", JsonVal.jBool(({ : valTag(" + v + ") = \"bool\"; " + v + " = Bool.true; Bool.true } ~ { : Bool.false })(unit))));")
+     od;
+     for `ts in tableSpecs.get do
+       (`tk, `tv, `thdrs) = ts;
+       `hq = local List(String) [];
+       for `h in thdrs do hq := listAppend(hq.get, litQuoteWombatStr(h)) od;
+       epLines := listAppend(epLines.get,
+         "wlitTabs__ := listAppend(wlitTabs__.get, (" + litQuoteWombatStr(tk) + ", JsonVal.jStr(renderTableLatex(" + tv + ", [" + strJoin(", ", hq.get) + "]))));")
+     od;
+     epLines := listAppend(epLines.get,
+       "writeFile(" + litQuoteWombatStr(tmpJson) + ", jsonEncode(jObjPairs([(\"vals\", jObjPairs(wlitVals__.get)), (\"isTrue\", jObjPairs(wlitIsTrue__.get)), (\"bools\", jObjPairs(wlitBools__.get)), (\"tables\", jObjPairs(wlitTabs__.get))])));");
+     epLines := listAppend(epLines.get, "unit");
+
+     `sepSemi = ({ : srcEndsWithSemi(src) = Bool.true; "\n" } ~ { : ";\n" })(unit);
+     `instSrc = prefix + src + sepSemi + strJoin("\n", epLines.get) + "\n";
+
+     LEX_AUTO_SCIW := Bool.true;
+     (`pOk, `ast, `pErr) = parseSourceResult(wlibDir, absSrc, instSrc);
+     ({ : pOk = Bool.false;
+        eprint("[literate] parse error at " + pErr.file + ":" + toString(pErr.line) + ":" + toString(pErr.col) + ": " + pErr.msg);
+        Bool.false
+      } ~
+      { :
+        `cSrc = emitProgram(ast);
+        writeFile(tmpC, cSrc);
+        `absRt = pathAbs(rtDir);
+        `ccRc = runCmd([
+          "cc", "-std=c99", "-O2", "-I" + absRt, tmpC, pathJoin(absRt, "wombat_rt.c"), "-lm", "-o", tmpBin
+        ]);
+        removeFile(tmpC);
+        ({ : ccRc ≠ 0;
+           eprint("[literate] C compilation failed (exit " + toString(ccRc) + ")");
+           Bool.false
+         } ~
+         { :
+           `runRc = runCmd([tmpBin]);
+           removeFile(tmpBin);
+           ({ : runRc ≠ 0;
+              removeFile(tmpJson);
+              eprint("[literate] Wombat4 program execution failed (exit " + toString(runRc) + ")");
+              Bool.false
+            } ~
+            { :
+              `rawJson = readFile(tmpJson);
+              removeFile(tmpJson);
+              (`jOk, `jRoot) = jsonParse(rawJson);
+              ({ : jOk = Bool.false;
+                 eprint("[literate] failed to decode captured JSON output");
+                 Bool.false
+               } ~
+               { :
+                 `jVals = jGet(jRoot, "vals");
+                 `jIsTrue = jGet(jRoot, "isTrue");
+                 `jBools = jGet(jRoot, "bools");
+                 `jTabs = jGet(jRoot, "tables");
+
+                 # Build quick Map(String, String) for prose interpolation
+                 `valsMap = local(Map(String, String), emptyMap);
+                 for `v in evalVars.get do
+                   valsMap := valsMap.get.put(v, jAsStr(jGet(jVals, v), ""))
+                 od;
+
+                 # Assemble LaTeX body while enforcing every `@verify`!
+                 `bodyParts = local List(String) [];
+                 `verOk = local(Bool, Bool.true);
+                 `tCursor = local Nat 0;
+                 for `blk in doc.blocks do
+                   ({ : verOk.get = Bool.false; unit } ~
+                    { : blk.kind = "prose";
+                      bodyParts := listAppend(bodyParts.get, interpolateProse(blk.content, valsMap.get))
+                    } ~
+                    { : blk.kind = "code";
+                      bodyParts := listAppend(bodyParts.get, "\\begin{verbatim}\n" + blk.content + "\n\\end{verbatim}")
+                    } ~
+                    { : blk.kind = "eval";
+                      `rhsTex0 = jAsStr(jGet(jVals, blk.varName), "");
+                      `rhsTex = ({ : jAsBool(jGet(jIsTrue, blk.varName), Bool.false) = Bool.true; "\\mathrm{true}\\;\\checkmark" } ~ { : rhsTex0 })(unit);
+                      bodyParts := listAppend(bodyParts.get, "\\[\n" + blk.label + " = " + rhsTex + "\n\\]")
+                    } ~
+                    { : blk.kind = "verify";
+                      `vPass = jAsBool(jGet(jBools, blk.varName), Bool.false);
+                      ({ : vPass = Bool.false;
+                         eprint("[literate] @verify '" + blk.varName + "' (line " + toString(blk.lineNo) + ") FAILED: expected true");
+                         verOk := Bool.false
+                       } ~
+                       { :
+                         bodyParts := listAppend(bodyParts.get, "\\[\n" + blk.label + " \\qquad (\\mathrm{verified}\\;\\checkmark)\n\\]")
+                       })(unit)
+                    } ~
+                    { : blk.kind = "table";
+                      `tk = "t" + toString(tCursor.get);
+                      tCursor +:= 1;
+                      bodyParts := listAppend(bodyParts.get, jAsStr(jGet(jTabs, tk), ""))
+                    } ~ { : unit })(unit)
+                 od;
+
+                 ({ : verOk.get = Bool.false; Bool.false } ~
+                  { :
+                    `nonEmpty = local List(String) [];
+                    for `bp in bodyParts.get do
+                      ({ : strTrim(bp).length > 0; nonEmpty := listAppend(nonEmpty.get, bp) } ~ { : unit })(unit)
+                    od;
+                    `bodyLatex = strJoin("\n\n", nonEmpty.get) + "\n";
+
+                    `pre = local(List(String), [
+                      "\\documentclass[11pt]{article}",
+                      "\\usepackage{amsmath,amssymb,booktabs}",
+                      "\\usepackage[margin=2.2cm]{geometry}",
+                      "\\title{" + doc.title + "}"
+                    ]);
+                    ({ : doc.author.length > 0; pre := listAppend(pre.get, "\\author{" + doc.author + "}") } ~ { : unit })(unit);
+                    ({ : doc.date.length > 0; pre := listAppend(pre.get, "\\date{" + doc.date + "}") } ~
+                     { : pre := listAppend(pre.get, "\\date{}") })(unit);
+                    pre := listAppend(pre.get, "\\begin{document}");
+                    pre := listAppend(pre.get, "\\maketitle");
+                    pre := listAppend(pre.get, "");
+                    pre := listAppend(pre.get, bodyLatex);
+                    pre := listAppend(pre.get, "\\end{document}");
+                    pre := listAppend(pre.get, "");
+                    `standaloneLatex = strJoin("\n", pre.get);
+
+                    ({ : outTexPath.length > 0;
+                       `texAbs = pathAbs(outTexPath);
+                       `tDir = pathDirname(texAbs);
+                       ({ : tDir.length > 0; makeDir(tDir) } ~ { : unit })(unit);
+                       writeFile(texAbs, standaloneLatex);
+                       print("[literate] LaTeX -> " + texAbs)
+                     } ~ { : unit })(unit);
+
+                    ({ : outPdfPath.length = 0; Bool.true } ~
+                     { :
+                       `pdfAbs = pathAbs(outPdfPath);
+                       `pDir = pathDirname(pdfAbs);
+                       ({ : pDir.length > 0; makeDir(pDir) } ~ { : unit })(unit);
+                       `pandocBin = whichBin("pandoc");
+                       `typstBin = whichBin("typst");
+                       `pdflatexBin = whichBin("pdflatex");
+
+                       `texFragToTypst = { String`frag * String`tag ~>> (Bool * String) :
+                         `inF = tmpBase + "_" + tag + ".tex";
+                         `outF = tmpBase + "_" + tag + ".typ";
+                         writeFile(inF, frag);
+                         `rc = runCmd([pandocBin, "-f", "latex", "-t", "typst", inF, "-o", outF]);
+                         removeFile(inF);
+                         ({ : rc ≠ 0;
+                            removeFile(outF);
+                            (Bool.false, "")
+                          } ~
+                          { :
+                            `raw = readFile(outF);
+                            removeFile(outF);
+                            (Bool.true, fixPandocTypstMath(raw))
+                          })(unit)
+                       };
+
+                       ({ : pandocBin.length > 0; typstBin.length > 0;
+                          (`okB, `typBody) = texFragToTypst(bodyLatex, "body");
+                          (`okT, `typTitle0) = ({ : doc.title.length > 0; texFragToTypst(doc.title, "title") } ~ { : (Bool.true, "") })(unit);
+                          (`okA, `typAuthor0) = ({ : doc.author.length > 0; texFragToTypst(doc.author, "author") } ~ { : (Bool.true, "") })(unit);
+                          (`okD, `typDate0) = ({ : doc.date.length > 0; texFragToTypst(doc.date, "date") } ~ { : (Bool.true, "") })(unit);
+                          ({ : okB = Bool.true; okT = Bool.true; okA = Bool.true; okD = Bool.true;
+                             `typTitle = strTrim(typTitle0);
+                             `typAuthor = strTrim(typAuthor0);
+                             `typDate = strTrim(typDate0);
+                             `hdr = local(List(String), [
+                               "#set page(paper: \"a4\", margin: 2.1cm, numbering: \"1\")",
+                               "#set text(font: (\"New Computer Modern\", \"Symbola\"), size: 10.5pt)",
+                               "#set par(justify: true, leading: 0.65em)",
+                               "#set heading(numbering: \"1.1\")",
+                               "#show raw.where(block: true): it => block(fill: luma(246), stroke: 0.5pt + luma(210), inset: 8pt, radius: 4pt, width: 100%, text(font: (\"DejaVu Sans Mono\", \"Symbola\"), size: 8.5pt, it))",
+                               "#show table: set text(size: 9pt)",
+                               "#set table(stroke: (x, y) => (bottom: 0.5pt + luma(180), top: if y == 0 { 1pt + black } else { none }))",
+                               ""
+                             ]);
+                             ({ : typTitle.length > 0;
+                                hdr := listAppend(hdr.get, "#align(center)[");
+                                hdr := listAppend(hdr.get, "  #text(size: 16pt, weight: \"bold\")[" + typTitle + "]");
+                                ({ : typAuthor.length > 0; hdr := listAppend(hdr.get, "  #v(0.35em)\n  #text(size: 11pt)[" + typAuthor + "]") } ~ { : unit })(unit);
+                                ({ : typDate.length > 0; hdr := listAppend(hdr.get, "  #v(0.2em)\n  #text(size: 9.5pt, fill: luma(90))[" + typDate + "]") } ~ { : unit })(unit);
+                                hdr := listAppend(hdr.get, "  #v(0.4em)\n  #text(size: 8.5pt, style: \"italic\", fill: luma(100))[Live-verified by Wombat4]");
+                                hdr := listAppend(hdr.get, "]\n#v(0.8em)\n")
+                              } ~ { : unit })(unit);
+                             `fullTyp = strJoin("\n", hdr.get) + "\n" + typBody;
+                             `typPath = tmpBase + "_doc.typ";
+                             writeFile(typPath, fullTyp);
+                             `trc = runCmd([typstBin, "compile", typPath, pdfAbs]);
+                             removeFile(typPath);
+                             ({ : trc = 0;
+                                print("[literate] PDF (pandoc+typst) -> " + pdfAbs);
+                                Bool.true
+                              } ~
+                              { : eprint("[literate] typst compile failed (exit " + toString(trc) + ")"); Bool.false })(unit)
+                           } ~
+                           { : eprint("[literate] pandoc conversion failed"); Bool.false })(unit)
+                        } ~
+                        { : pdflatexBin.length > 0;
+                          `texTmp = tmpBase + "_pdflatex.tex";
+                          `pdfTmpDir = tmpBase + "_pdflatex_dir";
+                          makeDir(pdfTmpDir);
+                          writeFile(texTmp, standaloneLatex);
+                          `prc = runCmd([pdflatexBin, "-interaction=nonstopmode", "-output-directory", pdfTmpDir, texTmp]);
+                          removeFile(texTmp);
+                          `builtPdf = pathJoin(pdfTmpDir, "wlit_" + pidStr + "_pdflatex.pdf");
+                          ({ : prc = 0; fileExists(builtPdf) = Bool.true;
+                             `cpRc = runCmd(["cp", builtPdf, pdfAbs]);
+                             cpRc = 0;
+                             print("[literate] PDF (pdflatex) -> " + pdfAbs);
+                             Bool.true
+                           } ~
+                           { : eprint("[literate] pdflatex failed (exit " + toString(prc) + ")"); Bool.false })(unit)
+                        } ~
+                        { :
+                          eprint("[literate] neither pandoc+typst nor pdflatex is on PATH; use 'tex' mode");
+                          Bool.false
+                        })(unit)
+                     })(unit)
+                  })(unit)
+               })(unit)
+            })(unit)
+         })(unit)
+      })(unit)
+   })(unit)
+};
+
+%^export all

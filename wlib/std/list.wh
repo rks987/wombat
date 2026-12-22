@@ -14,5 +14,7 @@
 `listSlice = $builtin.listSlice;
 `listZip = $builtin.listZip;
 `listContains = $builtin.listContains;
+`listSetAt = $builtin.listSetAt;
+`sortIntPairs = $builtin.sortIntPairs;
 
 %^export all

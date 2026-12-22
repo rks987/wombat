@@ -14,6 +14,19 @@
 `AstForeachData = < : `bindings : List(Any); `body : Any; >;
 `AstIdListData = < : `ids : List(Any); `typeExpr : Any; >;
 `AstLevelData = < : `inner : Any; `lvl : String; >;
+`AstSpanData = < :
+  `inner : Any;
+  `file : String;
+  `startLine : Nat;
+  `startCol : Nat;
+  `endLine : Nat;
+  `endCol : Nat;
+  `explicitParens : Bool;
+  `callKind : String;
+  `opLine : Nat;
+  `opCol : Nat;
+  `opText : String;
+>;
 
 `AstNode = DisjointUnion(
   .ident -> String,
@@ -34,8 +47,72 @@
   .foreach -> AstForeachData,
   .idListType -> AstIdListData,
   .successTarget -> Any,
-  .withLevel -> AstLevelData
+  .withLevel -> AstLevelData,
+  .withSpan -> AstSpanData
 );
+
+`unwrapSpan = { Any`node =>> Any :
+  node | (
+    { : $ = AstNode.withSpan `ws; unwrapSpan(ws.inner) } ~
+    { : node }
+  )
+};
+
+`unwrapLevel = { Any`node =>> Any :
+  node | (
+    { : $ = AstNode.withSpan `ws; unwrapLevel(ws.inner) } ~
+    { : $ = AstNode.withLevel `wl; unwrapLevel(wl.inner) } ~
+    { : node }
+  )
+};
+
+`hasSpan = { Any`node =>> Bool :
+  node | (
+    { : $ = AstNode.withSpan `ws; ({ : ws.startLine > 0; ws.endLine > 0; Bool.true } ~ { : Bool.false })(unit) } ~
+    { : $ = AstNode.withLevel `wl; hasSpan(wl.inner) } ~
+    { : Bool.false }
+  )
+};
+
+`EMPTY_SPAN = @<AstSpanData :
+  inner = unit; file = ""; startLine = 0; startCol = 0; endLine = 0; endCol = 0;
+  explicitParens = Bool.false; callKind = ""; opLine = 0; opCol = 0; opText = "";
+>;
+
+`getSpan = { Any`node =>> AstSpanData :
+  node | (
+    { : $ = AstNode.withSpan `ws; ws } ~
+    { : $ = AstNode.withLevel `wl; getSpan(wl.inner) } ~
+    { : EMPTY_SPAN }
+  )
+};
+
+`wrapWithSpan = { Any`node * String`file * Nat`sl * Nat`sc * Nat`el * Nat`ec * Bool`expParens * String`callKind * Nat`opLine * Nat`opCol * String`opText =>> Any :
+  ({ : sl = 0; node } ~
+   { : AstNode.withSpan(@<AstSpanData :
+         inner = unwrapSpan(node);
+         file = file;
+         startLine = sl;
+         startCol = sc;
+         endLine = el;
+         endCol = ec;
+         explicitParens = expParens;
+         callKind = callKind;
+         opLine = opLine;
+         opCol = opCol;
+         opText = opText;
+       >) })(unit)
+};
+
+`markExplicitParens = { Any`node * String`file * Nat`sl * Nat`sc * Nat`el * Nat`ec =>> Any :
+  `cur = getSpan(node);
+  `useFile = ({ : file.length > 0; file } ~ { : cur.file })(unit);
+  `useSl = ({ : sl > 0; sl } ~ { : cur.startLine })(unit);
+  `useSc = ({ : sl > 0; sc } ~ { : cur.startCol })(unit);
+  `useEl = ({ : el > 0; el } ~ { : cur.endLine })(unit);
+  `useEc = ({ : el > 0; ec } ~ { : cur.endCol })(unit);
+  wrapWithSpan(node, useFile, useSl, useSc, useEl, useEc, Bool.true, cur.callKind, cur.opLine, cur.opCol, cur.opText)
+};
 
 # Normalize raw universe-level annotation token suffix (`↑+1`, `^^0`, `²`, etc.) to canonical `↑...`
 `normalizeLevelAnnot = { String`raw =>> String :
@@ -74,6 +151,7 @@
 
 `astToStringWithLvl = { Any`n * String`lvl =>> String :
   n | (
+    { : $ = AstNode.withSpan `ws; astToStringWithLvl(ws.inner, lvl) } ~
     { : $ = AstNode.withLevel `wl; astToStringWithLvl(wl.inner, wl.lvl) } ~
     { : $ = AstNode.ident `s; s + lvl } ~
     { : $ = AstNode.newIdent `s; "`" + s + lvl } ~
@@ -121,6 +199,7 @@
 # Extract raw literal text (stripping outer quotes) plus optional level suffix (for closure arrows)
 `astArrowToString = { Any`n =>> String :
   n | (
+    { : $ = AstNode.withSpan `ws; astArrowToString(ws.inner) } ~
     { : $ = AstNode.withLevel `wl; astArrowToString(wl.inner) + wl.lvl } ~
     { : $ = AstNode.literal `s;
       ({ : s.length >= 2; startsWith(s, "\"") = Bool.true; endsWith(s, "\"") = Bool.true;

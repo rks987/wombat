@@ -10,6 +10,7 @@
 #include <regex.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -147,6 +148,14 @@ static inline uint64_t w_str_hash(WStr *s) {
 }
 
 void w_rt_init(int argc, char **argv) {
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_STACK, &rl) == 0) {
+        rlim_t want = (rlim_t)64 * 1024 * 1024;
+        if (rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < want) {
+            rl.rlim_cur = (rl.rlim_max == RLIM_INFINITY || want < rl.rlim_max) ? want : rl.rlim_max;
+            (void)setrlimit(RLIMIT_STACK, &rl);
+        }
+    }
     g_argc = argc;
     g_argv = argv;
     w_init_str_tables();
@@ -659,10 +668,49 @@ WRes w_deref(WVal v) {
 static bool w_hamt_eq_map(const WHamtNode *a, WVal b_map);
 static bool w_hamt_eq_set(const WHamtNode *a, WVal b_set);
 
+static bool w_unwrap_alg_scalar(WVal v, WVal *out) {
+    if (v.tag != W_STRUCT || !v.as.st || !v.as.st->type_name) return false;
+    const char *tn = v.as.st->type_name;
+    bool is_mv = (strcmp(tn, "ExactMV") == 0);
+    bool is_sym = (strcmp(tn, "OscExpr") == 0 || strcmp(tn, "VirExpr") == 0);
+    if (!is_mv && !is_sym) return false;
+    for (size_t i = 0; i < v.as.st->len; i++) {
+        if (strcmp(v.as.st->fields[i].name, "terms") == 0) {
+            WVal tl = v.as.st->fields[i].val;
+            if (tl.tag != W_LIST) return false;
+            if (tl.as.list->len == 0) {
+                *out = w_int(0);
+                return true;
+            }
+            if (tl.as.list->len == 1) {
+                WVal entry = w_list_get_unchecked(tl.as.list, 0);
+                if (entry.tag != W_TUPLE || entry.as.tup->len != 2) return false;
+                WVal key = entry.as.tup->items[0];
+                WVal coeff = entry.as.tup->items[1];
+                if (is_mv && key.tag == W_INT && key.as.i == 0) {
+                    *out = coeff;
+                    return true;
+                }
+                if (is_sym && key.tag == W_LIST && key.as.list->len == 0) {
+                    *out = coeff;
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
 bool w_eq(WVal a, WVal b) {
     if (a.tag == W_INT && b.tag == W_FLOAT) return (double)a.as.i == b.as.f;
     if (a.tag == W_FLOAT && b.tag == W_INT) return a.as.f == (double)b.as.i;
-    if (a.tag != b.tag) return false;
+    if (a.tag != b.tag) {
+        WVal sa, sb;
+        if (w_unwrap_alg_scalar(a, &sa)) return w_eq(sa, b);
+        if (w_unwrap_alg_scalar(b, &sb)) return w_eq(a, sb);
+        return false;
+    }
     switch (a.tag) {
         case W_UNIT: return true;
         case W_BOOL: return a.as.b == b.as.b;
@@ -1477,9 +1525,32 @@ WRes w_str_char_code(WVal s) {
 WRes w_str_from_char_code(WVal n) {
     WRes dn = w_deref(n);
     if (!dn.ok) return dn;
-    if (dn.val.tag != W_INT || dn.val.as.i < 0 || dn.val.as.i > 127) return w_fail("fromCharCode out of ASCII range");
-    char c = (char)dn.val.as.i;
-    return w_ok(w_str_new(&c, 1));
+    if (dn.val.tag != W_INT || dn.val.as.i < 0 || dn.val.as.i > 0x10FFFF) {
+        return w_fail("fromCharCode out of Unicode range");
+    }
+    uint32_t cp = (uint32_t)dn.val.as.i;
+    char buf[4];
+    size_t len = 0;
+    if (cp <= 0x7F) {
+        buf[0] = (char)cp;
+        len = 1;
+    } else if (cp <= 0x7FF) {
+        buf[0] = (char)(0xC0 | (cp >> 6));
+        buf[1] = (char)(0x80 | (cp & 0x3F));
+        len = 2;
+    } else if (cp <= 0xFFFF) {
+        buf[0] = (char)(0xE0 | (cp >> 12));
+        buf[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        buf[2] = (char)(0x80 | (cp & 0x3F));
+        len = 3;
+    } else {
+        buf[0] = (char)(0xF0 | (cp >> 18));
+        buf[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        buf[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        buf[3] = (char)(0x80 | (cp & 0x3F));
+        len = 4;
+    }
+    return w_ok(w_str_new(buf, len));
 }
 
 WRes w_to_string(WVal v) {
@@ -1685,6 +1756,47 @@ WRes w_list_contains(WVal xs, WVal item) {
         if (w_eq(w_list_get_unchecked(dx.val.as.list, i), di.val)) return w_ok(w_bool(true));
     }
     return w_ok(w_bool(false));
+}
+
+WRes w_list_set_at(WVal xs, WVal idx, WVal val) {
+    WRes dx = w_deref(xs), di = w_deref(idx), dv = w_deref(val);
+    if (!dx.ok) return dx;
+    if (!di.ok) return di;
+    if (!dv.ok) return dv;
+    if (dx.val.tag != W_LIST || di.val.tag != W_INT) return w_fail("listSetAt type error");
+    WList *l = dx.val.as.list;
+    int64_t i = di.val.as.i;
+    if (i < 0 || (size_t)i >= l->len) return w_fail("listSetAt index out of bounds");
+    size_t n = l->len;
+    WVal *buf = (WVal *)w_xmalloc(n * sizeof(WVal));
+    memcpy(buf, l->buf->items + l->offset, n * sizeof(WVal));
+    buf[i] = dv.val;
+    WVal r = w_list_new(n, buf);
+    free(buf);
+    return w_ok(r);
+}
+
+static int w_cmp_int_pair(const void *pa, const void *pb) {
+    const WVal *a = (const WVal *)pa;
+    const WVal *b = (const WVal *)pb;
+    int64_t ka = (a->tag == W_TUPLE && a->as.tup->len >= 1 && a->as.tup->items[0].tag == W_INT) ? a->as.tup->items[0].as.i : 0;
+    int64_t kb = (b->tag == W_TUPLE && b->as.tup->len >= 1 && b->as.tup->items[0].tag == W_INT) ? b->as.tup->items[0].as.i : 0;
+    return (ka < kb) ? -1 : ((ka > kb) ? 1 : 0);
+}
+
+WRes w_sort_int_pairs(WVal xs) {
+    WRes dx = w_deref(xs);
+    if (!dx.ok) return dx;
+    if (dx.val.tag != W_LIST) return w_fail("sortIntPairs expects List");
+    WList *l = dx.val.as.list;
+    size_t n = l->len;
+    if (n <= 1) return w_ok(dx.val);
+    WVal *buf = (WVal *)w_xmalloc(n * sizeof(WVal));
+    memcpy(buf, l->buf->items + l->offset, n * sizeof(WVal));
+    qsort(buf, n, sizeof(WVal), w_cmp_int_pair);
+    WVal r = w_list_new(n, buf);
+    free(buf);
+    return w_ok(r);
 }
 
 WRes w_list_at(WVal xs, WVal idx) {
@@ -2478,6 +2590,396 @@ WRes w_io_run_cmd(WVal argv_list) {
     if (waitpid(pid, &status, 0) < 0) return w_fail("runCmd: waitpid failed");
     int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     return w_ok(w_int(code));
+}
+
+WRes w_io_read_stdin_line(WVal unit_arg) {
+    (void)unit_arg;
+    size_t cap = 256, len = 0;
+    char *buf = (char *)w_xmalloc(cap);
+    int c;
+    while ((c = fgetc(stdin)) != EOF) {
+        if (len + 1 >= cap) {
+            cap *= 2;
+            buf = (char *)realloc(buf, cap);
+            if (!buf) { fprintf(stderr, "wombat OOM\n"); exit(1); }
+        }
+        buf[len++] = (char)c;
+        if (c == '\n') break;
+    }
+    WVal r = w_str_new(buf, len);
+    free(buf);
+    return w_ok(r);
+}
+
+WRes w_io_read_stdin_bytes(WVal n_val) {
+    WRes dn = w_deref(n_val);
+    if (!dn.ok) return dn;
+    if (dn.val.tag != W_INT || dn.val.as.i < 0) return w_fail("readStdinBytes expects Nat");
+    size_t want = (size_t)dn.val.as.i;
+    char *buf = (char *)w_xmalloc(want + 1);
+    size_t got = 0;
+    while (got < want) {
+        size_t r = fread(buf + got, 1, want - got, stdin);
+        if (r == 0) break;
+        got += r;
+    }
+    WVal res = w_str_new(buf, got);
+    free(buf);
+    return w_ok(res);
+}
+
+WRes w_io_write_stdout(WVal s_val) {
+    WRes ds = w_deref(s_val);
+    if (!ds.ok) return ds;
+    if (ds.val.tag != W_STR) return w_fail("writeStdout expects String");
+    if (ds.val.as.str->len > 0) {
+        if (fwrite(ds.val.as.str->data, 1, ds.val.as.str->len, stdout) != ds.val.as.str->len) {
+            return w_fail("writeStdout: write failed");
+        }
+    }
+    fflush(stdout);
+    return w_ok(w_unit());
+}
+
+WRes w_io_make_dir(WVal p) {
+    WRes dp = w_deref(p);
+    if (!dp.ok) return dp;
+    if (dp.val.tag != W_STR) return w_fail("makeDir expects String");
+    size_t len = dp.val.as.str->len;
+    if (len == 0) return w_ok(w_unit());
+    char *tmp = (char *)w_xmalloc(len + 1);
+    memcpy(tmp, dp.val.as.str->data, len + 1);
+    for (size_t i = 1; i < len; i++) {
+        if (tmp[i] == '/') {
+            tmp[i] = '\0';
+            (void)mkdir(tmp, 0755);
+            tmp[i] = '/';
+        }
+    }
+    (void)mkdir(tmp, 0755);
+    free(tmp);
+    return w_ok(w_unit());
+}
+
+WRes w_io_remove_file(WVal p) {
+    WRes dp = w_deref(p);
+    if (!dp.ok) return dp;
+    if (dp.val.tag != W_STR) return w_fail("removeFile expects String");
+    (void)unlink(dp.val.as.str->data);
+    return w_ok(w_unit());
+}
+
+WRes w_io_get_pid(WVal unit_arg) {
+    (void)unit_arg;
+    return w_ok(w_int((int64_t)getpid()));
+}
+
+WRes w_io_which(WVal name) {
+    WRes dn = w_deref(name);
+    if (!dn.ok) return dn;
+    if (dn.val.tag != W_STR) return w_fail("whichBin expects String");
+    const char *prog = dn.val.as.str->data;
+    if (!prog || !prog[0]) return w_ok(w_str_cstr(""));
+    if (strchr(prog, '/')) {
+        return w_ok(w_str_cstr(access(prog, X_OK) == 0 ? prog : ""));
+    }
+    const char *path_env = getenv("PATH");
+    if (!path_env) return w_ok(w_str_cstr(""));
+    const char *p = path_env;
+    while (*p) {
+        const char *sep = strchr(p, ':');
+        size_t dlen = sep ? (size_t)(sep - p) : strlen(p);
+        size_t plen = strlen(prog);
+        char *cand = (char *)w_xmalloc(dlen + plen + 2);
+        if (dlen > 0) {
+            memcpy(cand, p, dlen);
+            cand[dlen] = '/';
+            memcpy(cand + dlen + 1, prog, plen + 1);
+        } else {
+            memcpy(cand, prog, plen + 1);
+        }
+        if (access(cand, X_OK) == 0) {
+            WVal r = w_str_cstr(cand);
+            free(cand);
+            return w_ok(r);
+        }
+        free(cand);
+        if (!sep) break;
+        p = sep + 1;
+    }
+    return w_ok(w_str_cstr(""));
+}
+
+/* -------------------------------------------------------------------------
+ * Pure Math, Bitwise & Introspection Primitives
+ * ------------------------------------------------------------------------- */
+
+static bool w_as_double(WVal v, double *out) {
+    if (v.tag == W_FLOAT) { *out = v.as.f; return true; }
+    if (v.tag == W_INT) { *out = (double)v.as.i; return true; }
+    return false;
+}
+
+WRes w_math_sqrt(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathSqrt expects number");
+    return w_ok(w_float(sqrt(d)));
+}
+
+WRes w_math_sin(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathSin expects number");
+    return w_ok(w_float(sin(d)));
+}
+
+WRes w_math_cos(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathCos expects number");
+    return w_ok(w_float(cos(d)));
+}
+
+WRes w_math_tan(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathTan expects number");
+    return w_ok(w_float(tan(d)));
+}
+
+WRes w_math_exp(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathExp expects number");
+    return w_ok(w_float(exp(d)));
+}
+
+WRes w_math_log(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathLog expects number");
+    return w_ok(w_float(log(d)));
+}
+
+WRes w_math_abs(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    if (dx.val.tag == W_INT) return w_ok(w_int(dx.val.as.i < 0 ? -dx.val.as.i : dx.val.as.i));
+    if (dx.val.tag == W_FLOAT) return w_ok(w_float(fabs(dx.val.as.f)));
+    return w_fail("mathAbs expects number");
+}
+
+WRes w_math_atan2(WVal y, WVal x) {
+    WRes dy = w_deref(y), dx = w_deref(x);
+    if (!dy.ok) return dy;
+    if (!dx.ok) return dx;
+    double fy, fx;
+    if (!w_as_double(dy.val, &fy) || !w_as_double(dx.val, &fx)) return w_fail("mathAtan2 expects numbers");
+    return w_ok(w_float(atan2(fy, fx)));
+}
+
+WRes w_math_pow(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    double fa, fb;
+    if (!w_as_double(da.val, &fa) || !w_as_double(db.val, &fb)) return w_fail("mathPow expects numbers");
+    return w_ok(w_float(pow(fa, fb)));
+}
+
+WRes w_math_floor(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathFloor expects number");
+    return w_ok(w_int((int64_t)floor(d)));
+}
+
+WRes w_math_round(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathRound expects number");
+    return w_ok(w_int((int64_t)llround(d)));
+}
+
+WRes w_int_to_float(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("intToFloat expects number");
+    return w_ok(w_float(d));
+}
+
+WRes w_float_to_int(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    if (dx.val.tag == W_INT) return w_ok(dx.val);
+    if (dx.val.tag == W_FLOAT) return w_ok(w_int((int64_t)dx.val.as.f));
+    return w_fail("floatToInt expects number");
+}
+
+WRes w_float_div(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    double fa, fb;
+    if (!w_as_double(da.val, &fa) || !w_as_double(db.val, &fb)) return w_fail("floatDiv expects numbers");
+    if (fb == 0.0) return w_fail("division by zero");
+    return w_ok(w_float(fa / fb));
+}
+
+WRes w_float_format(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d;
+    if (!w_as_double(dx.val, &d)) return w_fail("floatFormat expects number");
+    if (isnan(d)) return w_ok(w_str_cstr("\\mathrm{NaN}"));
+    if (isinf(d)) return w_ok(w_str_cstr(d > 0 ? "+\\infty" : "-\\infty"));
+    if (fabs(d) < 1e-15) return w_ok(w_str_cstr("0"));
+    double r = (double)llround(d);
+    if (fabs(d - r) < 1e-12 && fabs(d) < 1e12) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%lld", (long long)llround(d));
+        return w_ok(w_str_cstr(buf));
+    }
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%.6g", d);
+    return w_ok(w_str_cstr(buf));
+}
+
+WRes w_int_mod(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_INT || db.val.tag != W_INT) return w_fail("intMod expects Ints");
+    if (db.val.as.i == 0) return w_fail("modulo by zero");
+    return w_ok(w_int(da.val.as.i % db.val.as.i));
+}
+
+WRes w_bit_and(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_INT || db.val.tag != W_INT) return w_fail("bitAnd expects Ints");
+    return w_ok(w_int((int64_t)((uint64_t)da.val.as.i & (uint64_t)db.val.as.i)));
+}
+
+WRes w_bit_or(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_INT || db.val.tag != W_INT) return w_fail("bitOr expects Ints");
+    return w_ok(w_int((int64_t)((uint64_t)da.val.as.i | (uint64_t)db.val.as.i)));
+}
+
+WRes w_bit_xor(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_INT || db.val.tag != W_INT) return w_fail("bitXor expects Ints");
+    return w_ok(w_int((int64_t)((uint64_t)da.val.as.i ^ (uint64_t)db.val.as.i)));
+}
+
+WRes w_bit_shl(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_INT || db.val.tag != W_INT) return w_fail("bitShl expects Ints");
+    uint64_t sh = (uint64_t)db.val.as.i;
+    if (sh >= 64) return w_ok(w_int(0));
+    return w_ok(w_int((int64_t)((uint64_t)da.val.as.i << sh)));
+}
+
+WRes w_bit_shr(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_INT || db.val.tag != W_INT) return w_fail("bitShr expects Ints");
+    uint64_t sh = (uint64_t)db.val.as.i;
+    if (sh >= 64) return w_ok(w_int(0));
+    return w_ok(w_int((int64_t)((uint64_t)da.val.as.i >> sh)));
+}
+
+WRes w_bit_popcount(WVal a) {
+    WRes da = w_deref(a); if (!da.ok) return da;
+    if (da.val.tag != W_INT) return w_fail("bitPopcount expects Int");
+    uint64_t x = (uint64_t)da.val.as.i;
+    int64_t cnt = 0;
+    while (x) { x &= (x - 1); cnt++; }
+    return w_ok(w_int(cnt));
+}
+
+WRes w_val_tag(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    WVal v = dx.val;
+    switch (v.tag) {
+        case W_UNIT: return w_ok(w_str_cstr("unit"));
+        case W_BOOL: return w_ok(w_str_cstr("bool"));
+        case W_INT: return w_ok(w_str_cstr("int"));
+        case W_FLOAT: return w_ok(w_str_cstr("float"));
+        case W_ATOM: return w_ok(w_str_cstr("atom"));
+        case W_STR: return w_ok(w_str_cstr("str"));
+        case W_TUPLE: return w_ok(w_str_cstr("tuple"));
+        case W_LIST: return w_ok(w_str_cstr("list"));
+        case W_MAP: return w_ok(w_str_cstr("map"));
+        case W_FINSET: return w_ok(w_str_cstr("finset"));
+        case W_CLOSURE: return w_ok(w_str_cstr("closure"));
+        case W_STREAM: return w_ok(w_str_cstr("stream"));
+        case W_STRUCT: {
+            const char *tn = (v.as.st && v.as.st->type_name) ? v.as.st->type_name : "Record";
+            size_t len = 7 + strlen(tn);
+            char *buf = (char *)w_xmalloc(len + 1);
+            memcpy(buf, "struct:", 7);
+            memcpy(buf + 7, tn, strlen(tn) + 1);
+            WVal r = w_str_new(buf, len);
+            free(buf);
+            return w_ok(r);
+        }
+        case W_VARIANT: {
+            const char *un = (v.as.var && v.as.var->union_name) ? v.as.var->union_name : "";
+            const char *tg = (v.as.var && v.as.var->tag) ? v.as.var->tag : "";
+            size_t len = 8 + strlen(un) + strlen(tg);
+            char *buf = (char *)w_xmalloc(len + 1);
+            snprintf(buf, len + 1, "variant:%s%s", un, tg);
+            WVal r = w_str_new(buf, strlen(buf));
+            free(buf);
+            return w_ok(r);
+        }
+        case W_TYPE: {
+            const char *tn = v.as.type_name ? v.as.type_name : "";
+            size_t len = 5 + strlen(tn);
+            char *buf = (char *)w_xmalloc(len + 1);
+            memcpy(buf, "type:", 5);
+            memcpy(buf + 5, tn, strlen(tn) + 1);
+            WVal r = w_str_new(buf, len);
+            free(buf);
+            return w_ok(r);
+        }
+        default: return w_ok(w_str_cstr("other"));
+    }
+}
+
+WRes w_tuple_to_list(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    if (dx.val.tag == W_TUPLE) {
+        return w_ok(w_list_new(dx.val.as.tup->len, dx.val.as.tup->items));
+    }
+    if (dx.val.tag == W_UNIT) {
+        return w_ok(w_list_empty());
+    }
+    return w_ok(w_list_new(1, &dx.val));
+}
+
+WRes w_struct_fields(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    if (dx.val.tag != W_STRUCT) return w_ok(w_list_empty());
+    size_t n = dx.val.as.st->len;
+    WVal *items = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
+    for (size_t i = 0; i < n; i++) {
+        items[i] = w_pair(w_str_cstr(dx.val.as.st->fields[i].name), dx.val.as.st->fields[i].val);
+    }
+    WVal r = w_list_new(n, items);
+    free(items);
+    return w_ok(r);
+}
+
+static WRes w_combined_plus_fn(WVal *env, WVal arg) {
+    return w_combine_plus(env[0], env[1], arg);
+}
+
+WRes w_combine_closures(WVal f, WVal g) {
+    WRes df = w_deref(f), dg = w_deref(g);
+    if (!df.ok) return df;
+    if (!dg.ok) return dg;
+    WVal env[2] = { df.val, dg.val };
+    return w_ok(w_closure_new(w_combined_plus_fn, 2, env, "combined+"));
 }
 
 /* -------------------------------------------------------------------------

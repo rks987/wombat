@@ -1,17 +1,31 @@
 %/include ../wlib/wombat.wh
+%/include ../wlib/std/json.wh
 %/include ast.wh
 %/include lexer.wh
 %/include operator.wh
 %/include parser.wh
 %/include codegen_c.wh
 %/include typecheck.wh
+%/include lint.wh
+%/include proof_core.wh
+%/include proof.wh
+%/include tla.wh
+%/include lsp.wh
+%/include lit.wh
 
-# compiler_w/wombat_c.w -- Self-Hosted Wombat4 Native Compiler (Stage 1 / Stage 2 / Stage 3)
+# compiler_w/wombat_c.w -- Self-Hosted Wombat4 Native Compiler, Prover, Model Checker, LSP & Literate PDF
 #
 # Usage:
-#   wombat_c check   <wlib_dir> <input.w>
-#   wombat_c emit-c  <wlib_dir> <input.w> <output.c>
-#   wombat_c build-c <wlib_dir> <runtime_dir> <input.w> <output_bin>
+#   wombat_c check         <wlib_dir> <input.w>
+#   wombat_c lint          <wlib_dir> <input.w>
+#   wombat_c check-proofs  <wlib_dir> <input.w>
+#   wombat_c strict-proofs <wlib_dir> <input.w>
+#   wombat_c check-tla     <wlib_dir> <input.w>
+#   wombat_c lsp           [wlib_dir]
+#   wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>
+#   wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]
+#   wombat_c emit-c        <wlib_dir> <input.w> <output.c>
+#   wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>
 #
 # Bootstrap fixed-point sequence:
 #   Stage 0 (Python): python3 src/wombat.py compiler_w/wombat_c.w --build-c -o stage1
@@ -32,27 +46,153 @@
   rep
 };
 
+`parseCliSource = { String`wlibDir * String`inFile * String`src ~>> (Bool * Any) :
+  (`ok, `ast, `err) = parseSourceResult(wlibDir, inFile, src);
+  ({ : ok = Bool.true; (Bool.true, ast) } ~
+   { :
+     `loc = ({ : err.file.length > 0; err.file + ":" + toString(err.line) + ":" + toString(err.col) } ~
+             { : inFile + ":" + toString(err.line) + ":" + toString(err.col) })(unit);
+     eprint("[wombat-c] syntax error at " + loc + ": " + err.msg);
+     (Bool.false, unit)
+   })(unit)
+};
+
+`parseCliFile = { String`wlibDir * String`inFile ~>> (Bool * Any) :
+  `abs = pathAbs(inFile);
+  ({ : fileExists(abs) = Bool.false;
+     eprint("[wombat-c] file not found: " + inFile);
+     (Bool.false, unit)
+   } ~
+   { : parseCliSource(wlibDir, abs, readFile(abs)) })(unit)
+};
+
 `ok = ({ : mode = "check"; args.length >= 3;
    `wlibDir = args.at(1);
    `inFile = args.at(2);
-   `ast = parseFile(wlibDir, inFile);
-   `rep = runStaticCheck(ast);
-   ({ : rep.ok = Bool.true;
-      `promStr = ({ : rep.promotedPure.length > 0; " | promoted-pure: " + strJoin(", ", rep.promotedPure) } ~ { : "" })(unit);
-      print("[wombat-c] check OK (" + toString(rep.universeCount) + " universe vars" + promStr + ")");
-      Bool.true
+   (`pOk, `ast) = parseCliFile(wlibDir, inFile);
+   ({ : pOk = Bool.true;
+      `rep = runStaticCheck(ast);
+      ({ : rep.ok = Bool.true;
+         `promStr = ({ : rep.promotedPure.length > 0; " | promoted-pure: " + strJoin(", ", rep.promotedPure) } ~ { : "" })(unit);
+         print("[wombat-c] check OK (" + toString(rep.universeCount) + " universe vars" + promStr + ")");
+         Bool.true
+       } ~ { : Bool.false })(unit)
     } ~ { : Bool.false })(unit)
+ } ~
+ { : mode = "lint"; args.length >= 3;
+   `wlibDir = args.at(1);
+   `inFile = args.at(2);
+   `abs = pathAbs(inFile);
+   ({ : fileExists(abs) = Bool.false; eprint("[wombat-c] file not found: " + inFile); Bool.false } ~
+    { :
+      `src = readFile(abs);
+      (`pOk, `ast) = parseCliSource(wlibDir, abs, src);
+      ({ : pOk = Bool.true;
+         `diags = lintAst(ast, abs, src);
+         ({ : diags.length = 0;
+            print("[lint] OK (0 precedence/bracketing warnings)");
+            Bool.true
+          } ~
+          { :
+            for `d in diags do
+              print(lintDiagDisplay(d))
+            od;
+            Bool.false
+          })(unit)
+       } ~ { : Bool.false })(unit)
+    })(unit)
+ } ~
+ { : ({ : mode = "check-proofs"; Bool.true } ~ { : mode = "strict-proofs"; Bool.true } ~ { : Bool.false })(unit) = Bool.true; args.length >= 3;
+   `wlibDir = args.at(1);
+   `inFile = args.at(2);
+   (`pOk, `ast) = parseCliFile(wlibDir, inFile);
+   ({ : pOk = Bool.true;
+      `rep = checkAstProofs(ast);
+      `nTotal = rep.theorems.length;
+      `nComp = local Nat 0;
+      for `t in rep.theorems do
+        ({ : t.complete = Bool.true; nComp +:= 1 } ~ { : unit })(unit)
+      od;
+      ({ : rep.ok = Bool.false;
+         for `e in rep.errors do
+           eprint("[proofs] ERROR: " + e)
+         od;
+         Bool.false
+       } ~
+       { :
+         print("[proofs] OK (" + toString(nComp.get) + "/" + toString(nTotal) + " theorems complete, " + toString(rep.holes.length) + " $TBS hole(s))");
+         ({ : mode = "strict-proofs"; rep.holes.length > 0;
+            for `h in rep.holes do
+              eprint("[proofs] HOLE in " + h.theorem + " (" + h.location + "): " + h.expected)
+            od;
+            Bool.false
+          } ~ { : Bool.true })(unit)
+       })(unit)
+    } ~ { : Bool.false })(unit)
+ } ~
+ { : mode = "check-tla"; args.length >= 3;
+   `wlibDir = args.at(1);
+   `inFile = args.at(2);
+   (`pOk, `ast) = parseCliFile(wlibDir, inFile);
+   ({ : pOk = Bool.true;
+      `rep = checkTlaAst(ast, 20000);
+      for `e in rep.errors do
+        eprint("[tla] ERROR: " + e)
+      od;
+      for `r in rep.results do
+        ({ : r.ok = Bool.true;
+           print("[tla] OK " + r.propertyName + " : " + r.formula + " — " + r.message)
+         } ~
+         { :
+           eprint("[tla] FAIL " + r.propertyName + " : " + r.formula + " — " + r.message);
+           ({ : r.counterexampleStem.length > 0;
+              `stemParts = local List(String) [];
+              for `st in r.counterexampleStem do stemParts := listAppend(stemParts.get, tlaStateDisplay(st)) od;
+              eprint("  stem:  " + strJoin(" -> ", stemParts.get))
+            } ~ { : unit })(unit);
+           ({ : r.counterexampleCycle.length > 0;
+              `cycParts = local List(String) [];
+              for `st in r.counterexampleCycle do cycParts := listAppend(cycParts.get, tlaStateDisplay(st)) od;
+              eprint("  cycle: " + strJoin(" -> ", cycParts.get))
+            } ~ { : unit })(unit)
+         })(unit)
+      od;
+      rep.ok
+    } ~ { : Bool.false })(unit)
+ } ~
+ { : mode = "lsp";
+   `wlibDir = ({ : args.length >= 2; args.at(1) } ~ { : "wlib" })(unit);
+   runLspServer(wlibDir);
+   Bool.true
+ } ~
+ { : mode = "tex"; args.length >= 5;
+   `wlibDir = args.at(1);
+   `rtDir = args.at(2);
+   `inFile = args.at(3);
+   `outTex = args.at(4);
+   renderLiterateFile(wlibDir, rtDir, inFile, outTex, "")
+ } ~
+ { : mode = "literate"; args.length >= 5;
+   `wlibDir = args.at(1);
+   `rtDir = args.at(2);
+   `inFile = args.at(3);
+   `outPdf = args.at(4);
+   `outTex = ({ : args.length >= 6; args.at(5) } ~ { : "" })(unit);
+   renderLiterateFile(wlibDir, rtDir, inFile, outTex, outPdf)
  } ~
  { : mode = "emit-c"; args.length >= 4;
    `wlibDir = args.at(1);
    `inFile = args.at(2);
    `outC = args.at(3);
-   `ast = parseFile(wlibDir, inFile);
-   `rep = runStaticCheck(ast);
-   ({ : rep.ok = Bool.true;
-      `cSrc = emitProgram(ast);
-      writeFile(outC, cSrc);
-      Bool.true
+   LEX_AUTO_SCIW := Bool.true;
+   (`pOk, `ast) = parseCliFile(wlibDir, inFile);
+   ({ : pOk = Bool.true;
+      `rep = runStaticCheck(ast);
+      ({ : rep.ok = Bool.true;
+         `cSrc = emitProgram(ast);
+         writeFile(outC, cSrc);
+         Bool.true
+       } ~ { : Bool.false })(unit)
     } ~ { : Bool.false })(unit)
  } ~
  { : mode = "build-c"; args.length >= 5;
@@ -61,21 +201,24 @@
    `inFile = args.at(3);
    `outBin = args.at(4);
    `outC = outBin + ".c";
-   `ast = parseFile(wlibDir, inFile);
-   `rep = runStaticCheck(ast);
-   ({ : rep.ok = Bool.true;
-      `cSrc = emitProgram(ast);
-      writeFile(outC, cSrc);
-      `rc = runCmd([
-        "cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-        "-I" + rtDir, outC, pathJoin(rtDir, "wombat_rt.c"), "-lm", "-o", outBin
-      ]);
-      ({ : rc = 0; print("[wombat-c] OK -> " + outBin); Bool.true } ~
-       { : eprint("[wombat-c] C compilation failed with exit code " + toString(rc)); Bool.false })(unit)
+   LEX_AUTO_SCIW := Bool.true;
+   (`pOk, `ast) = parseCliFile(wlibDir, inFile);
+   ({ : pOk = Bool.true;
+      `rep = runStaticCheck(ast);
+      ({ : rep.ok = Bool.true;
+         `cSrc = emitProgram(ast);
+         writeFile(outC, cSrc);
+         `rc = runCmd([
+           "cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+           "-I" + rtDir, outC, pathJoin(rtDir, "wombat_rt.c"), "-lm", "-o", outBin
+         ]);
+         ({ : rc = 0; print("[wombat-c] OK -> " + outBin); Bool.true } ~
+          { : eprint("[wombat-c] C compilation failed with exit code " + toString(rc)); Bool.false })(unit)
+       } ~ { : Bool.false })(unit)
     } ~ { : Bool.false })(unit)
  } ~
  { :
-   eprint("Usage:\n  wombat_c check   <wlib_dir> <input.w>\n  wombat_c emit-c  <wlib_dir> <input.w> <output.c>\n  wombat_c build-c <wlib_dir> <runtime_dir> <input.w> <output_bin>");
+   eprint("Usage:\n  wombat_c check         <wlib_dir> <input.w>\n  wombat_c lint          <wlib_dir> <input.w>\n  wombat_c check-proofs  <wlib_dir> <input.w>\n  wombat_c strict-proofs <wlib_dir> <input.w>\n  wombat_c check-tla     <wlib_dir> <input.w>\n  wombat_c lsp           [wlib_dir]\n  wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>\n  wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]\n  wombat_c emit-c        <wlib_dir> <input.w> <output.c>\n  wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>");
    Bool.false
  })(unit);
 

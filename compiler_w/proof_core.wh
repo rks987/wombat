@@ -1,0 +1,1110 @@
+# compiler_w/proof_core.wh -- Symbolic Term/Formula Kernel for Self-Hosted Proof Checker
+# Mirrors the PTerm, PFormula, ProofContext, substitution, normalization, and
+# alpha-equivalence kernel of `src/wproof.py` using pure persistent HAMT Maps.
+
+%^package wombat.compiler.proof_core
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.compiler.ast
+
+# --- Report Data Structures ---
+
+`ProofHole = < :
+  `theorem : String;
+  `expected : String;
+  `location : String;
+>;
+
+`VerifiedTheorem = < :
+  `name : String;
+  `proposition : String;
+  `complete : Bool;
+>;
+
+`ProofReport = < :
+  `ok : Bool;
+  `complete : Bool;
+  `theorems : List(VerifiedTheorem);
+  `holes : List(ProofHole);
+  `errors : List(String);
+>;
+
+# --- Symbolic Term Language (`PTerm`) ---
+
+`PAppData = < : `fn : Any; `arg : Any; >;
+`PFieldData = < : `obj : Any; `name : String; >;
+`PLamData = < : `params : List(String); `isFormula : Bool; `body : Any; >;
+`PStructField = < : `name : String; `val : Any; >;
+`PStructValData = < : `hasType : Bool; `structType : Any; `fields : List(PStructField); >;
+`PSubsetData = < : `base : Any; `pred : Any; >;
+`PArrowData = < : `dom : Any; `cod : Any; `kind : String; >;
+
+`PTerm = DisjointUnion(
+  .var -> String,
+  .constT -> String,
+  .tuple -> List(Any),
+  .app -> PAppData,
+  .field -> PFieldData,
+  .lam -> PLamData,
+  .structVal -> PStructValData,
+  .subsetType -> PSubsetData,
+  .arrowType -> PArrowData,
+  .pickIt -> Any
+);
+
+# --- Symbolic Proposition Language (`PFormula`) ---
+
+`PBinder = < : `name : String; `typeTerm : Any; >;
+`PQuantData = < : `binders : List(PBinder); `body : Any; >;
+`PBinFData = < : `left : Any; `right : Any; >;
+`PUntilData = < : `left : Any; `right : Any; `weak : Bool; >;
+`PStepData = < : `action : Any; `vars : Any; >;
+`PFairData = < : `kind : String; `vars : Any; `action : Any; >;
+
+`PFormula = DisjointUnion(
+  .top -> Unit,
+  .bottom -> Unit,
+  .eq -> PBinFData,
+  .notF -> Any,
+  .andF -> PBinFData,
+  .orF -> PBinFData,
+  .impliesF -> PBinFData,
+  .iffF -> PBinFData,
+  .forallF -> PQuantData,
+  .existsF -> PQuantData,
+  .existsUniqueF -> PQuantData,
+  .alwaysF -> Any,
+  .eventuallyF -> Any,
+  .eventuallyAlwaysF -> Any,
+  .alwaysEventuallyF -> Any,
+  .leadsToF -> PBinFData,
+  .untilF -> PUntilData,
+  .stepStutter -> PStepData,
+  .stepStrict -> PStepData,
+  .fairness -> PFairData,
+  .atomProp -> Any,
+  .unknownProp -> String
+);
+
+# --- Structure Schema & Persistent Proof Context ---
+
+`SchemaField = < : `name : String; `typeNode : Any; `isProp : Bool; >;
+`StructSchema = < :
+  `name : String;
+  `params : List(String);
+  `hasParent : Bool;
+  `parentName : String;
+  `parentArgs : List(Any);
+  `fields : List(SchemaField);
+>;
+
+`EqPair = < : `lhs : Any; `rhs : Any; >;
+
+`ProofCtx = < :
+  `termDefs : Map(String, Any);
+  `formulaDefs : Map(String, Any);
+  `varTypes : Map(String, Any);
+  `hyps : Map(String, Any);
+  `structSchemas : Map(String, StructSchema);
+  `subsetDefs : Map(String, PSubsetData);
+  `knownEqs : List(EqPair);
+>;
+
+`emptyProofCtx = { Unit _ =>> ProofCtx :
+  @<ProofCtx :
+    termDefs = emptyMap;
+    formulaDefs = emptyMap;
+    varTypes = emptyMap;
+    hyps = emptyMap;
+    structSchemas = emptyMap;
+    subsetDefs = emptyMap;
+    knownEqs = [];
+  >
+};
+
+`ctxWithTermDef = { ProofCtx`c * String`k * Any`v =>> ProofCtx :
+  @<ProofCtx :
+    termDefs = c.termDefs.put(k, v);
+    formulaDefs = c.formulaDefs;
+    varTypes = c.varTypes;
+    hyps = c.hyps;
+    structSchemas = c.structSchemas;
+    subsetDefs = c.subsetDefs;
+    knownEqs = c.knownEqs;
+  >
+};
+
+`ctxWithFormulaDef = { ProofCtx`c * String`k * Any`v =>> ProofCtx :
+  @<ProofCtx :
+    termDefs = c.termDefs;
+    formulaDefs = c.formulaDefs.put(k, v);
+    varTypes = c.varTypes;
+    hyps = c.hyps;
+    structSchemas = c.structSchemas;
+    subsetDefs = c.subsetDefs;
+    knownEqs = c.knownEqs;
+  >
+};
+
+`ctxWithVarType = { ProofCtx`c * String`k * Any`v =>> ProofCtx :
+  @<ProofCtx :
+    termDefs = c.termDefs;
+    formulaDefs = c.formulaDefs;
+    varTypes = c.varTypes.put(k, v);
+    hyps = c.hyps;
+    structSchemas = c.structSchemas;
+    subsetDefs = c.subsetDefs;
+    knownEqs = c.knownEqs;
+  >
+};
+
+`ctxWithHyp = { ProofCtx`c * String`k * Any`f =>> ProofCtx :
+  `eqs2 = f | (
+    { : $ = PFormula.eq `p; listAppend(c.knownEqs, @<EqPair : lhs = p.left; rhs = p.right;>) } ~
+    { : c.knownEqs }
+  );
+  @<ProofCtx :
+    termDefs = c.termDefs;
+    formulaDefs = c.formulaDefs;
+    varTypes = c.varTypes;
+    hyps = c.hyps.put(k, f);
+    structSchemas = c.structSchemas;
+    subsetDefs = c.subsetDefs;
+    knownEqs = eqs2;
+  >
+};
+
+`ctxWithSchema = { ProofCtx`c * String`k * StructSchema`s =>> ProofCtx :
+  @<ProofCtx :
+    termDefs = c.termDefs;
+    formulaDefs = c.formulaDefs;
+    varTypes = c.varTypes;
+    hyps = c.hyps;
+    structSchemas = c.structSchemas.put(k, s);
+    subsetDefs = c.subsetDefs;
+    knownEqs = c.knownEqs;
+  >
+};
+
+`ctxWithSubset = { ProofCtx`c * String`k * PSubsetData`s =>> ProofCtx :
+  @<ProofCtx :
+    termDefs = c.termDefs;
+    formulaDefs = c.formulaDefs;
+    varTypes = c.varTypes;
+    hyps = c.hyps;
+    structSchemas = c.structSchemas;
+    subsetDefs = c.subsetDefs.put(k, s);
+    knownEqs = c.knownEqs;
+  >
+};
+
+# --- Display Functions (mutual via static ref) ---
+
+`pformulaDisplayRef = static(Any, unit);
+
+`ptermDisplay = { Any`t =>> String :
+  t | (
+    { : $ = PTerm.var `nm; nm } ~
+    { : $ = PTerm.constT `r; r } ~
+    { : $ = PTerm.tuple `xs;
+      ({ : xs.length = 0; "()" } ~
+       { : "(" + strJoin(", ", listMap({ Any`x =>> String : ptermDisplay(x) }, xs)) + ")" })(unit)
+    } ~
+    { : $ = PTerm.app `a; ptermDisplay(a.fn) + "(" + ptermDisplay(a.arg) + ")" } ~
+    { : $ = PTerm.field `fd; ptermDisplay(fd.obj) + "." + fd.name } ~
+    { : $ = PTerm.lam `ld;
+      `fDisp = pformulaDisplayRef.get;
+      `bs = ({ : ld.isFormula = Bool.true; fDisp(ld.body) } ~ { : ptermDisplay(ld.body) })(unit);
+      "(\\" + strJoin(", ", ld.params) + " => " + bs + ")"
+    } ~
+    { : $ = PTerm.structVal `sv;
+      `tS = ({ : sv.hasType = Bool.true; ptermDisplay(sv.structType) } ~ { : "" })(unit);
+      `fS = strJoin("; ", listMap({ PStructField`sf =>> String : sf.name + "=" + ptermDisplay(sf.val) }, sv.fields));
+      "@<" + tS + " : " + fS + ">"
+    } ~
+    { : $ = PTerm.subsetType `sd; "(" + ptermDisplay(sd.base) + " // " + ptermDisplay(sd.pred) + ")" } ~
+    { : $ = PTerm.arrowType `ad; "(" + ptermDisplay(ad.dom) + " " + ad.kind + " " + ptermDisplay(ad.cod) + ")" } ~
+    { : $ = PTerm.pickIt `src; ptermDisplay(src) + ".pickIt" } ~
+    { : "<term>" }
+  )
+};
+
+`formatBinders = { List(PBinder)`bs =>> String :
+  strJoin(" * ", listMap({ PBinder`b =>> String : ptermDisplay(b.typeTerm) + "`" + b.name }, bs))
+};
+
+`pformulaDisplay = { Any`f =>> String :
+  f | (
+    { : $ = PFormula.top _; "⊤" } ~
+    { : $ = PFormula.bottom _; "⊥" } ~
+    { : $ = PFormula.eq `p; "(" + ptermDisplay(p.left) + " =% " + ptermDisplay(p.right) + ")" } ~
+    { : $ = PFormula.notF `i; "Not%(" + pformulaDisplay(i) + ")" } ~
+    { : $ = PFormula.andF `p; "(" + pformulaDisplay(p.left) + " And% " + pformulaDisplay(p.right) + ")" } ~
+    { : $ = PFormula.orF `p; "(" + pformulaDisplay(p.left) + " Or% " + pformulaDisplay(p.right) + ")" } ~
+    { : $ = PFormula.impliesF `p; "(" + pformulaDisplay(p.left) + " Implies% " + pformulaDisplay(p.right) + ")" } ~
+    { : $ = PFormula.iffF `p; "(" + pformulaDisplay(p.left) + " Iff% " + pformulaDisplay(p.right) + ")" } ~
+    { : $ = PFormula.forallF `q; "∀%{" + formatBinders(q.binders) + " : " + pformulaDisplay(q.body) + "}" } ~
+    { : $ = PFormula.existsF `q; "∃%{" + formatBinders(q.binders) + " : " + pformulaDisplay(q.body) + "}" } ~
+    { : $ = PFormula.existsUniqueF `q; "∃!%{" + formatBinders(q.binders) + " : " + pformulaDisplay(q.body) + "}" } ~
+    { : $ = PFormula.alwaysF `i; "□%(" + pformulaDisplay(i) + ")" } ~
+    { : $ = PFormula.eventuallyF `i; "◇%(" + pformulaDisplay(i) + ")" } ~
+    { : $ = PFormula.eventuallyAlwaysF `i; "◇□%(" + pformulaDisplay(i) + ")" } ~
+    { : $ = PFormula.alwaysEventuallyF `i; "□◇%(" + pformulaDisplay(i) + ")" } ~
+    { : $ = PFormula.leadsToF `p; "(" + pformulaDisplay(p.left) + " ↝% " + pformulaDisplay(p.right) + ")" } ~
+    { : $ = PFormula.untilF `u;
+      `op = ({ : u.weak = Bool.true; "WeakUntil%" } ~ { : "Until%" })(unit);
+      "(" + pformulaDisplay(u.left) + " " + op + " " + pformulaDisplay(u.right) + ")"
+    } ~
+    { : $ = PFormula.stepStutter `s; "[" + ptermDisplay(s.action) + "]_" + ptermDisplay(s.vars) } ~
+    { : $ = PFormula.stepStrict `s; "⟨" + ptermDisplay(s.action) + "⟩_" + ptermDisplay(s.vars) } ~
+    { : $ = PFormula.fairness `fd; fd.kind + "(" + ptermDisplay(fd.vars) + ", " + ptermDisplay(fd.action) + ")" } ~
+    { : $ = PFormula.atomProp `t; ptermDisplay(t) } ~
+    { : $ = PFormula.unknownProp `lbl; lbl } ~
+    { : "<prop>" }
+  )
+};
+
+pformulaDisplayRef := pformulaDisplay;
+
+# --- Helpers for PStructVal lookup, free variables, capture-avoiding substitution ---
+
+`structValGetField = { PStructValData`sv * String`nm =>> (Bool * Any) :
+  `found = local(Bool, Bool.false);
+  `val = local Any unit;
+  for `sf in sv.fields do
+    ({ : found.get = Bool.false; sf.name = nm; found := Bool.true; val := sf.val } ~ { : unit })(unit)
+  od;
+  (found.get, val.get)
+};
+
+`isPVarNamed = { Any`t * String`nm =>> Bool :
+  t | (
+    { : $ = PTerm.var `vn; ({ : vn = nm; Bool.true } ~ { : Bool.false })(unit) } ~
+    { : Bool.false }
+  )
+};
+
+`isPFieldNamed = { Any`t * String`objName * String`fieldName =>> Bool :
+  t | (
+    { : $ = PTerm.field `fd;
+      ({ : fd.name = fieldName; isPVarNamed(fd.obj, objName) } ~ { : Bool.false })(unit)
+    } ~
+    { : Bool.false }
+  )
+};
+
+`freeVarsFormulaRef = static(Any, unit);
+
+`freeVarsTerm = { Any`t ~>> FinSet(String) :
+  t | (
+    { : $ = PTerm.var `nm; emptyFinSet.add(nm) } ~
+    { : $ = PTerm.constT _; emptyFinSet } ~
+    { : $ = PTerm.tuple `xs;
+      `acc = local FinSet(String) emptyFinSet;
+      for `x in xs do
+        for `v in freeVarsTerm(x).toList do acc := acc.get.add(v) od
+      od;
+      acc.get
+    } ~
+    { : $ = PTerm.app `a;
+      `acc = local(FinSet(String), freeVarsTerm(a.fn));
+      for `v in freeVarsTerm(a.arg).toList do acc := acc.get.add(v) od;
+      acc.get
+    } ~
+    { : $ = PTerm.field `fd; freeVarsTerm(fd.obj) } ~
+    { : $ = PTerm.lam `ld;
+      `fvf = freeVarsFormulaRef.get;
+      `fv = ({ : ld.isFormula = Bool.true; fvf(ld.body) } ~ { : freeVarsTerm(ld.body) })(unit);
+      `bound = finSetFromList(ld.params);
+      `out = local FinSet(String) emptyFinSet;
+      for `v in fv.toList do
+        ({ : bound.has(v) = Bool.false; out := out.get.add(v) } ~ { : unit })(unit)
+      od;
+      out.get
+    } ~
+    { : $ = PTerm.structVal `sv;
+      `acc = local(FinSet(String), ({ : sv.hasType = Bool.true; freeVarsTerm(sv.structType) } ~ { : emptyFinSet })(unit));
+      for `sf in sv.fields do
+        for `v in freeVarsTerm(sf.val).toList do acc := acc.get.add(v) od
+      od;
+      acc.get
+    } ~
+    { : $ = PTerm.subsetType `sd;
+      `acc = local(FinSet(String), freeVarsTerm(sd.base));
+      for `v in freeVarsTerm(sd.pred).toList do acc := acc.get.add(v) od;
+      acc.get
+    } ~
+    { : $ = PTerm.arrowType `ad;
+      `acc = local(FinSet(String), freeVarsTerm(ad.dom));
+      for `v in freeVarsTerm(ad.cod).toList do acc := acc.get.add(v) od;
+      acc.get
+    } ~
+    { : $ = PTerm.pickIt `s; freeVarsTerm(s) } ~
+    { : emptyFinSet }
+  )
+};
+
+`freeVarsQuant = { PQuantData`q ~>> FinSet(String) :
+  `fvf = freeVarsFormulaRef.get;
+  `bound = local FinSet(String) emptyFinSet;
+  for `b in q.binders do bound := bound.get.add(b.name) od;
+  `out = local FinSet(String) emptyFinSet;
+  for `v in fvf(q.body).toList do
+    ({ : bound.get.has(v) = Bool.false; out := out.get.add(v) } ~ { : unit })(unit)
+  od;
+  for `b in q.binders do
+    for `v in freeVarsTerm(b.typeTerm).toList do out := out.get.add(v) od
+  od;
+  out.get
+};
+
+`freeVarsFormula = { Any`f ~>> FinSet(String) :
+  `unionF = { Any`a * Any`b ~>> FinSet(String) :
+    `acc = local(FinSet(String), freeVarsFormula(a));
+    for `v in freeVarsFormula(b).toList do acc := acc.get.add(v) od;
+    acc.get
+  };
+  `unionT = { Any`a * Any`b ~>> FinSet(String) :
+    `acc = local(FinSet(String), freeVarsTerm(a));
+    for `v in freeVarsTerm(b).toList do acc := acc.get.add(v) od;
+    acc.get
+  };
+  f | (
+    { : $ = PFormula.top _; emptyFinSet } ~
+    { : $ = PFormula.bottom _; emptyFinSet } ~
+    { : $ = PFormula.unknownProp _; emptyFinSet } ~
+    { : $ = PFormula.eq `p; unionT(p.left, p.right) } ~
+    { : $ = PFormula.notF `i; freeVarsFormula(i) } ~
+    { : $ = PFormula.andF `p; unionF(p.left, p.right) } ~
+    { : $ = PFormula.orF `p; unionF(p.left, p.right) } ~
+    { : $ = PFormula.impliesF `p; unionF(p.left, p.right) } ~
+    { : $ = PFormula.iffF `p; unionF(p.left, p.right) } ~
+    { : $ = PFormula.alwaysF `i; freeVarsFormula(i) } ~
+    { : $ = PFormula.eventuallyF `i; freeVarsFormula(i) } ~
+    { : $ = PFormula.eventuallyAlwaysF `i; freeVarsFormula(i) } ~
+    { : $ = PFormula.alwaysEventuallyF `i; freeVarsFormula(i) } ~
+    { : $ = PFormula.leadsToF `p; unionF(p.left, p.right) } ~
+    { : $ = PFormula.untilF `u; unionF(u.left, u.right) } ~
+    { : $ = PFormula.stepStutter `s; unionT(s.action, s.vars) } ~
+    { : $ = PFormula.stepStrict `s; unionT(s.action, s.vars) } ~
+    { : $ = PFormula.fairness `fd; unionT(fd.action, fd.vars) } ~
+    { : $ = PFormula.atomProp `t; freeVarsTerm(t) } ~
+    { : $ = PFormula.forallF `q; freeVarsQuant(q) } ~
+    { : $ = PFormula.existsF `q; freeVarsQuant(q) } ~
+    { : $ = PFormula.existsUniqueF `q; freeVarsQuant(q) } ~
+    { : emptyFinSet }
+  )
+};
+
+freeVarsFormulaRef := freeVarsFormula;
+
+`CA_COUNTER = static(Nat, 0);
+
+`nextCaId = { Unit _ ~>> Nat :
+  CA_COUNTER +:= 1;
+  CA_COUNTER.get
+};
+
+`filterOutEnv = { Map(String, Any)`env * List(String)`names ~>> Map(String, Any) :
+  `bound = finSetFromList(names);
+  `out = local Map(String, Any) emptyMap;
+  for `k in env.keys do
+    ({ : bound.has(k) = Bool.false; out := out.get.put(k, env.get(k)) } ~ { : unit })(unit)
+  od;
+  out.get
+};
+
+`substFormulaRef = static(Any, unit);
+
+`substTerm = { Any`t * Map(String, Any)`env ~>> Any :
+  ({ : env.size = 0; t } ~
+   { :
+     t | (
+       { : $ = PTerm.var `nm; ({ : env.has(nm) = Bool.true; env.get(nm) } ~ { : t })(unit) } ~
+       { : $ = PTerm.constT _; t } ~
+       { : $ = PTerm.tuple `xs;
+         `ys = local List(Any) [];
+         for `x in xs do ys := listAppend(ys.get, substTerm(x, env)) od;
+         PTerm.tuple(ys.get)
+       } ~
+       { : $ = PTerm.app `a; PTerm.app(@<PAppData : fn = substTerm(a.fn, env); arg = substTerm(a.arg, env);>) } ~
+       { : $ = PTerm.field `fd; PTerm.field(@<PFieldData : obj = substTerm(fd.obj, env); name = fd.name;>) } ~
+       { : $ = PTerm.lam `ld;
+         `inner = filterOutEnv(env, ld.params);
+         `sfFn = substFormulaRef.get;
+         `nb = ({ : ld.isFormula = Bool.true; sfFn(ld.body, inner) } ~ { : substTerm(ld.body, inner) })(unit);
+         PTerm.lam(@<PLamData : params = ld.params; isFormula = ld.isFormula; body = nb;>)
+       } ~
+       { : $ = PTerm.structVal `sv;
+         `nst = ({ : sv.hasType = Bool.true; substTerm(sv.structType, env) } ~ { : unit })(unit);
+         `nfs = local List(PStructField) [];
+         for `sf in sv.fields do
+           nfs := listAppend(nfs.get, @<PStructField : name = sf.name; val = substTerm(sf.val, env);>)
+         od;
+         PTerm.structVal(@<PStructValData : hasType = sv.hasType; structType = nst; fields = nfs.get;>)
+       } ~
+       { : $ = PTerm.subsetType `sd;
+         PTerm.subsetType(@<PSubsetData : base = substTerm(sd.base, env); pred = substTerm(sd.pred, env);>)
+       } ~
+       { : $ = PTerm.arrowType `ad;
+         PTerm.arrowType(@<PArrowData : dom = substTerm(ad.dom, env); cod = substTerm(ad.cod, env); kind = ad.kind;>)
+       } ~
+       { : $ = PTerm.pickIt `s; PTerm.pickIt(substTerm(s, env)) } ~
+       { : t }
+     )
+   })(unit)
+};
+
+`substQuant = { PQuantData`q * Map(String, Any)`env ~>> PQuantData :
+  `bNames = local List(String) [];
+  for `b in q.binders do bNames := listAppend(bNames.get, b.name) od;
+  `inner = filterOutEnv(env, bNames.get);
+  `rhsFvs = local FinSet(String) emptyFinSet;
+  for `k in inner.keys do
+    for `v in freeVarsTerm(inner.get(k)).toList do rhsFvs := rhsFvs.get.add(v) od
+  od;
+  `newBs = local List(PBinder) [];
+  `ren = local Map(String, Any) emptyMap;
+  for `b in q.binders do
+    `nbt = substTerm(b.typeTerm, env);
+    ({ : rhsFvs.get.has(b.name) = Bool.true;
+       `fn = b.name + "$ca" + toString(nextCaId(unit));
+       ren := ren.get.put(b.name, PTerm.var(fn));
+       newBs := listAppend(newBs.get, @<PBinder : name = fn; typeTerm = nbt;>)
+     } ~
+     { :
+       newBs := listAppend(newBs.get, @<PBinder : name = b.name; typeTerm = nbt;>)
+     })(unit)
+  od;
+  `sfFn = substFormulaRef.get;
+  `b0 = ({ : ren.get.size > 0; sfFn(q.body, ren.get) } ~ { : q.body })(unit);
+  @<PQuantData : binders = newBs.get; body = sfFn(b0, inner);>
+};
+
+`substFormula = { Any`f * Map(String, Any)`env ~>> Any :
+  ({ : env.size = 0; f } ~
+   { :
+     f | (
+       { : $ = PFormula.top _; f } ~
+       { : $ = PFormula.bottom _; f } ~
+       { : $ = PFormula.unknownProp _; f } ~
+       { : $ = PFormula.eq `p; PFormula.eq(@<PBinFData : left = substTerm(p.left, env); right = substTerm(p.right, env);>) } ~
+       { : $ = PFormula.notF `i; PFormula.notF(substFormula(i, env)) } ~
+       { : $ = PFormula.andF `p; PFormula.andF(@<PBinFData : left = substFormula(p.left, env); right = substFormula(p.right, env);>) } ~
+       { : $ = PFormula.orF `p; PFormula.orF(@<PBinFData : left = substFormula(p.left, env); right = substFormula(p.right, env);>) } ~
+       { : $ = PFormula.impliesF `p; PFormula.impliesF(@<PBinFData : left = substFormula(p.left, env); right = substFormula(p.right, env);>) } ~
+       { : $ = PFormula.iffF `p; PFormula.iffF(@<PBinFData : left = substFormula(p.left, env); right = substFormula(p.right, env);>) } ~
+       { : $ = PFormula.forallF `q; PFormula.forallF(substQuant(q, env)) } ~
+       { : $ = PFormula.existsF `q; PFormula.existsF(substQuant(q, env)) } ~
+       { : $ = PFormula.existsUniqueF `q; PFormula.existsUniqueF(substQuant(q, env)) } ~
+       { : $ = PFormula.alwaysF `i; PFormula.alwaysF(substFormula(i, env)) } ~
+       { : $ = PFormula.eventuallyF `i; PFormula.eventuallyF(substFormula(i, env)) } ~
+       { : $ = PFormula.eventuallyAlwaysF `i; PFormula.eventuallyAlwaysF(substFormula(i, env)) } ~
+       { : $ = PFormula.alwaysEventuallyF `i; PFormula.alwaysEventuallyF(substFormula(i, env)) } ~
+       { : $ = PFormula.leadsToF `p; PFormula.leadsToF(@<PBinFData : left = substFormula(p.left, env); right = substFormula(p.right, env);>) } ~
+       { : $ = PFormula.untilF `u; PFormula.untilF(@<PUntilData : left = substFormula(u.left, env); right = substFormula(u.right, env); weak = u.weak;>) } ~
+       { : $ = PFormula.stepStutter `s; PFormula.stepStutter(@<PStepData : action = substTerm(s.action, env); vars = substTerm(s.vars, env);>) } ~
+       { : $ = PFormula.stepStrict `s; PFormula.stepStrict(@<PStepData : action = substTerm(s.action, env); vars = substTerm(s.vars, env);>) } ~
+       { : $ = PFormula.fairness `fd; PFormula.fairness(@<PFairData : kind = fd.kind; vars = substTerm(fd.vars, env); action = substTerm(fd.action, env);>) } ~
+       { : $ = PFormula.atomProp `t; PFormula.atomProp(substTerm(t, env)) } ~
+       { : f }
+     )
+   })(unit)
+};
+
+substFormulaRef := substFormula;
+
+# --- Beta Reduction ---
+
+`unpackTermArgs = { Any`arg * Nat`n =>> List(Any) :
+  ({ : n = 1; [arg] } ~
+   { :
+     arg | (
+       { : $ = PTerm.tuple `xs; ({ : xs.length = n; xs } ~ { : [arg] })(unit) } ~
+       { : [arg] }
+     )
+   })(unit)
+};
+
+`zipEnv = { List(String)`ks * List(Any)`vs ~>> Map(String, Any) :
+  `m = local Map(String, Any) emptyMap;
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get < ks.length; i.get < vs.length;
+       m := m.get.put(ks.at(i.get), vs.at(i.get));
+       i +:= 1;
+       loop()
+     } ~ { : unit })(unit)
+  };
+  loop();
+  m.get
+};
+
+`applyTermBetaFlag = { Any`fn * Any`arg ~>> (Bool * Any) :
+  fn | (
+    { : $ = PTerm.lam `ld;
+      ({ : ld.isFormula = Bool.false;
+         `vals = unpackTermArgs(arg, ld.params.length);
+         ({ : vals.length = ld.params.length;
+            (Bool.true, substTerm(ld.body, zipEnv(ld.params, vals)))
+          } ~ { : (Bool.false, PTerm.app(@<PAppData : fn = fn; arg = arg;>)) })(unit)
+       } ~ { : (Bool.false, PTerm.app(@<PAppData : fn = fn; arg = arg;>)) })(unit)
+    } ~
+    { : (Bool.false, PTerm.app(@<PAppData : fn = fn; arg = arg;>)) }
+  )
+};
+
+`applyTermBeta = { Any`fn * Any`arg ~>> Any :
+  (_, `r) = applyTermBetaFlag(fn, arg);
+  r
+};
+
+`applyPredBetaFlag = { Any`pred * Any`arg ~>> (Bool * Any) :
+  pred | (
+    { : $ = PTerm.lam `ld;
+      ({ : ld.isFormula = Bool.true;
+         `vals = unpackTermArgs(arg, ld.params.length);
+         ({ : vals.length = ld.params.length;
+            (Bool.true, substFormula(ld.body, zipEnv(ld.params, vals)))
+          } ~ { : (Bool.false, PFormula.atomProp(PTerm.app(@<PAppData : fn = pred; arg = arg;>))) })(unit)
+       } ~ { : (Bool.false, PFormula.atomProp(PTerm.app(@<PAppData : fn = pred; arg = arg;>))) })(unit)
+    } ~
+    { : (Bool.false, PFormula.atomProp(PTerm.app(@<PAppData : fn = pred; arg = arg;>))) }
+  )
+};
+
+`applyPredBeta = { Any`pred * Any`arg ~>> Any :
+  (_, `r) = applyPredBetaFlag(pred, arg);
+  r
+};
+
+# --- Normalization ---
+
+`OP_STEP_STUTTER_P = "{[\"[\"] () [\"]_\"](95)}";
+`OP_STEP_STRICT_P = "{[\"⟨\"] () [\"⟩_\"](95)}";
+`normalizeFormulaRef = static(Any, unit);
+
+`normalizeTerm = { Any`t * ProofCtx`ctx * Bool`unfoldDefs * Nat`depth ~>> Any :
+  ({ : depth > 24; t } ~
+   { :
+     `d1 = depth + 1;
+     t | (
+       { : $ = PTerm.var `nm;
+         ({ : unfoldDefs = Bool.true; ctx.termDefs.has(nm) = Bool.true;
+            `d = ctx.termDefs.get(nm);
+            ({ : isPVarNamed(d, nm) = Bool.false; normalizeTerm(d, ctx, Bool.true, d1) } ~ { : t })(unit)
+          } ~ { : t })(unit)
+       } ~
+       { : $ = PTerm.tuple `xs;
+         `ys = local List(Any) [];
+         for `x in xs do ys := listAppend(ys.get, normalizeTerm(x, ctx, unfoldDefs, d1)) od;
+         PTerm.tuple(ys.get)
+       } ~
+       { : $ = PTerm.field `fd;
+         `obj = normalizeTerm(fd.obj, ctx, unfoldDefs, d1);
+         obj | (
+           { : $ = PTerm.structVal `sv;
+             (`okF, `fv) = structValGetField(sv, fd.name);
+             ({ : okF = Bool.true; normalizeTerm(fv, ctx, unfoldDefs, d1) } ~
+              { : PTerm.field(@<PFieldData : obj = obj; name = fd.name;>) })(unit)
+           } ~
+           { : PTerm.field(@<PFieldData : obj = obj; name = fd.name;>) }
+         )
+       } ~
+       { : $ = PTerm.app `a;
+         `fn = normalizeTerm(a.fn, ctx, unfoldDefs, d1);
+         `arg = normalizeTerm(a.arg, ctx, unfoldDefs, d1);
+         (`didRed, `red) = applyTermBetaFlag(fn, arg);
+         ({ : didRed = Bool.true; normalizeTerm(red, ctx, unfoldDefs, d1) } ~
+          { :
+            # `(A <<=>> B).to(f)` or `(A <=>> B).to(f)` -> `f`
+            `isArrowTo = fn | (
+              { : $ = PTerm.field `fd;
+                ({ : fd.name = "to";
+                   normalizeTerm(fd.obj, ctx, unfoldDefs, d1) | (
+                     { : $ = PTerm.arrowType `ad;
+                       ({ : ad.kind = "<=>>"; Bool.true } ~ { : ad.kind = "<<=>>"; Bool.true } ~ { : Bool.false })(unit)
+                     } ~ { : Bool.false }
+                   )
+                 } ~ { : Bool.false })(unit)
+              } ~ { : Bool.false }
+            );
+            ({ : isArrowTo = Bool.true; arg } ~
+             { :
+               # `Nat.addNat(Nat.zero, n) -> n`, `Nat.addNat(Nat.succ(k), n) -> Nat.succ(Nat.addNat(k, n))`
+               ({ : isPFieldNamed(fn, "Nat", "addNat") = Bool.true;
+                  arg | (
+                    { : $ = PTerm.tuple `ms;
+                      ({ : ms.length = 2;
+                         `m = ms.at(0);
+                         `n = ms.at(1);
+                         ({ : isPFieldNamed(m, "Nat", "zero") = Bool.true; n } ~
+                          { :
+                            m | (
+                              { : $ = PTerm.app `ma;
+                                ({ : isPFieldNamed(ma.fn, "Nat", "succ") = Bool.true;
+                                   PTerm.app(@<PAppData :
+                                     fn = PTerm.field(@<PFieldData : obj = PTerm.var("Nat"); name = "succ";>);
+                                     arg = PTerm.app(@<PAppData : fn = fn; arg = PTerm.tuple([ma.arg, n]);>);
+                                   >)
+                                 } ~ { : PTerm.app(@<PAppData : fn = fn; arg = arg;>) })(unit)
+                              } ~ { : PTerm.app(@<PAppData : fn = fn; arg = arg;>) }
+                            )
+                          })(unit)
+                       } ~ { : PTerm.app(@<PAppData : fn = fn; arg = arg;>) })(unit)
+                    } ~ { : PTerm.app(@<PAppData : fn = fn; arg = arg;>) }
+                  )
+                } ~ { : PTerm.app(@<PAppData : fn = fn; arg = arg;>) })(unit)
+             })(unit)
+          })(unit)
+       } ~
+       { : $ = PTerm.lam `ld;
+         `subRef = local ProofCtx ctx;
+         for `p in ld.params do subRef := ctxWithTermDef(subRef.get, p, PTerm.var(p)) od;
+         `nfFn = normalizeFormulaRef.get;
+         `nb = ({ : ld.isFormula = Bool.true; nfFn(ld.body, subRef.get, d1) } ~
+                { : normalizeTerm(ld.body, subRef.get, unfoldDefs, d1) })(unit);
+         PTerm.lam(@<PLamData : params = ld.params; isFormula = ld.isFormula; body = nb;>)
+       } ~
+       { : $ = PTerm.structVal `sv;
+         `nst = ({ : sv.hasType = Bool.true; normalizeTerm(sv.structType, ctx, unfoldDefs, d1) } ~ { : unit })(unit);
+         `nfs = local List(PStructField) [];
+         for `sf in sv.fields do
+           nfs := listAppend(nfs.get, @<PStructField : name = sf.name; val = normalizeTerm(sf.val, ctx, unfoldDefs, d1);>)
+         od;
+         PTerm.structVal(@<PStructValData : hasType = sv.hasType; structType = nst; fields = nfs.get;>)
+       } ~
+       { : $ = PTerm.subsetType `sd;
+         PTerm.subsetType(@<PSubsetData : base = normalizeTerm(sd.base, ctx, unfoldDefs, d1); pred = normalizeTerm(sd.pred, ctx, unfoldDefs, d1);>)
+       } ~
+       { : $ = PTerm.arrowType `ad;
+         PTerm.arrowType(@<PArrowData : dom = normalizeTerm(ad.dom, ctx, unfoldDefs, d1); cod = normalizeTerm(ad.cod, ctx, unfoldDefs, d1); kind = ad.kind;>)
+       } ~
+       { : $ = PTerm.pickIt `s; PTerm.pickIt(normalizeTerm(s, ctx, unfoldDefs, d1)) } ~
+       { : t }
+     )
+   })(unit)
+};
+
+`normalizeQuant = { PQuantData`q * ProofCtx`ctx * Nat`d1 ~>> PQuantData :
+  `nfFn = normalizeFormulaRef.get;
+  `subRef = local ProofCtx ctx;
+  `nbs = local List(PBinder) [];
+  for `b in q.binders do
+    `nt = normalizeTerm(b.typeTerm, subRef.get, Bool.true, 0);
+    nbs := listAppend(nbs.get, @<PBinder : name = b.name; typeTerm = nt;>);
+    subRef := ctxWithTermDef(subRef.get, b.name, PTerm.var(b.name))
+  od;
+  @<PQuantData : binders = nbs.get; body = nfFn(q.body, subRef.get, d1);>
+};
+
+`unpackTupleTerm = { Any`t =>> List(Any) :
+  t | (
+    { : $ = PTerm.tuple `xs; xs } ~
+    { : [t] }
+  )
+};
+
+`normalizeFormula = { Any`f * ProofCtx`ctx * Nat`depth ~>> Any :
+  ({ : depth > 24; f } ~
+   { :
+     `d1 = depth + 1;
+     f | (
+       { : $ = PFormula.top _; f } ~
+       { : $ = PFormula.bottom _; f } ~
+       { : $ = PFormula.unknownProp _; f } ~
+       { : $ = PFormula.eq `p; PFormula.eq(@<PBinFData : left = normalizeTerm(p.left, ctx, Bool.true, 0); right = normalizeTerm(p.right, ctx, Bool.true, 0);>) } ~
+       { : $ = PFormula.notF `i; PFormula.notF(normalizeFormula(i, ctx, d1)) } ~
+       { : $ = PFormula.andF `p; PFormula.andF(@<PBinFData : left = normalizeFormula(p.left, ctx, d1); right = normalizeFormula(p.right, ctx, d1);>) } ~
+       { : $ = PFormula.orF `p; PFormula.orF(@<PBinFData : left = normalizeFormula(p.left, ctx, d1); right = normalizeFormula(p.right, ctx, d1);>) } ~
+       { : $ = PFormula.impliesF `p; PFormula.impliesF(@<PBinFData : left = normalizeFormula(p.left, ctx, d1); right = normalizeFormula(p.right, ctx, d1);>) } ~
+       { : $ = PFormula.iffF `p; PFormula.iffF(@<PBinFData : left = normalizeFormula(p.left, ctx, d1); right = normalizeFormula(p.right, ctx, d1);>) } ~
+       { : $ = PFormula.forallF `q; PFormula.forallF(normalizeQuant(q, ctx, d1)) } ~
+       { : $ = PFormula.existsF `q; PFormula.existsF(normalizeQuant(q, ctx, d1)) } ~
+       { : $ = PFormula.existsUniqueF `q; PFormula.existsUniqueF(normalizeQuant(q, ctx, d1)) } ~
+       { : $ = PFormula.alwaysF `i; PFormula.alwaysF(normalizeFormula(i, ctx, d1)) } ~
+       { : $ = PFormula.eventuallyF `i; PFormula.eventuallyF(normalizeFormula(i, ctx, d1)) } ~
+       { : $ = PFormula.eventuallyAlwaysF `i; PFormula.eventuallyAlwaysF(normalizeFormula(i, ctx, d1)) } ~
+       { : $ = PFormula.alwaysEventuallyF `i; PFormula.alwaysEventuallyF(normalizeFormula(i, ctx, d1)) } ~
+       { : $ = PFormula.leadsToF `p; PFormula.leadsToF(@<PBinFData : left = normalizeFormula(p.left, ctx, d1); right = normalizeFormula(p.right, ctx, d1);>) } ~
+       { : $ = PFormula.untilF `u; PFormula.untilF(@<PUntilData : left = normalizeFormula(u.left, ctx, d1); right = normalizeFormula(u.right, ctx, d1); weak = u.weak;>) } ~
+       { : $ = PFormula.stepStutter `s; PFormula.stepStutter(@<PStepData : action = normalizeTerm(s.action, ctx, Bool.true, 0); vars = normalizeTerm(s.vars, ctx, Bool.true, 0);>) } ~
+       { : $ = PFormula.stepStrict `s; PFormula.stepStrict(@<PStepData : action = normalizeTerm(s.action, ctx, Bool.true, 0); vars = normalizeTerm(s.vars, ctx, Bool.true, 0);>) } ~
+       { : $ = PFormula.fairness `fd; PFormula.fairness(@<PFairData : kind = fd.kind; vars = normalizeTerm(fd.vars, ctx, Bool.true, 0); action = normalizeTerm(fd.action, ctx, Bool.true, 0);>) } ~
+       { : $ = PFormula.atomProp `t;
+         t | (
+           { : $ = PTerm.app `a;
+             # Unfold StepStutter(A, v)(s, s') and StepStrict(A, v)(s, s')
+             `stKind = a.fn | (
+               { : $ = PTerm.app `outer;
+                 outer.fn | (
+                   { : $ = PTerm.var `nm;
+                     ({ : nm = "StepStutter"; "stutter" } ~
+                      { : nm = OP_STEP_STUTTER_P; "stutter" } ~
+                      { : nm = "StepStrict"; "strict" } ~
+                      { : nm = OP_STEP_STRICT_P; "strict" } ~
+                      { : "" })(unit)
+                   } ~ { : "" }
+                 )
+               } ~ { : "" }
+             );
+             ({ : stKind.length > 0;
+                `stArgs = a.fn | ({ : $ = PTerm.app `outer; unpackTupleTerm(outer.arg) } ~ { : [] });
+                `pair = unpackTupleTerm(a.arg);
+                ({ : stArgs.length = 2; pair.length = 2;
+                   `actT = normalizeTerm(stArgs.at(0), ctx, Bool.true, 0);
+                   `varT = normalizeTerm(stArgs.at(1), ctx, Bool.true, 0);
+                   `sT = normalizeTerm(pair.at(0), ctx, Bool.true, 0);
+                   `spT = normalizeTerm(pair.at(1), ctx, Bool.true, 0);
+                   `actCall = applyPredBeta(actT, PTerm.tuple([sT, spT]));
+                   `eqVars = PFormula.eq(@<PBinFData : left = applyTermBeta(varT, spT); right = applyTermBeta(varT, sT);>);
+                   `unfolded = ({ : stKind = "stutter";
+                                  PFormula.orF(@<PBinFData : left = actCall; right = eqVars;>)
+                                } ~
+                                { :
+                                  PFormula.andF(@<PBinFData : left = actCall; right = PFormula.notF(eqVars);>)
+                                })(unit);
+                   normalizeFormula(unfolded, ctx, d1)
+                 } ~ { : f })(unit)
+              } ~
+              { :
+                `fn = normalizeTerm(a.fn, ctx, Bool.true, 0);
+                `arg = normalizeTerm(a.arg, ctx, Bool.true, 0);
+                (`didRed, `unfolded) = applyPredBetaFlag(fn, arg);
+                ({ : didRed = Bool.true; normalizeFormula(unfolded, ctx, d1) } ~
+                 { : PFormula.atomProp(PTerm.app(@<PAppData : fn = fn; arg = arg;>)) })(unit)
+              })(unit)
+           } ~
+           { : $ = PTerm.var `nm;
+             ({ : ctx.formulaDefs.has(nm) = Bool.true;
+                normalizeFormula(ctx.formulaDefs.get(nm), ctx, d1)
+              } ~
+              { :
+                `nt = normalizeTerm(t, ctx, Bool.true, 0);
+                ({ : isPVarNamed(nt, "$Top") = Bool.true; PFormula.top(unit) } ~
+                 { : isPVarNamed(nt, "⊤") = Bool.true; PFormula.top(unit) } ~
+                 { : isPVarNamed(nt, "$Bottom") = Bool.true; PFormula.bottom(unit) } ~
+                 { : isPVarNamed(nt, "⊥") = Bool.true; PFormula.bottom(unit) } ~
+                 { : PFormula.atomProp(nt) })(unit)
+              })(unit)
+           } ~
+           { :
+             `nt = normalizeTerm(t, ctx, Bool.true, 0);
+             ({ : isPVarNamed(nt, "$Top") = Bool.true; PFormula.top(unit) } ~
+              { : isPVarNamed(nt, "⊤") = Bool.true; PFormula.top(unit) } ~
+              { : isPVarNamed(nt, "$Bottom") = Bool.true; PFormula.bottom(unit) } ~
+              { : isPVarNamed(nt, "⊥") = Bool.true; PFormula.bottom(unit) } ~
+              { : PFormula.atomProp(nt) })(unit)
+           }
+         )
+       } ~
+       { : f }
+     )
+   })(unit)
+};
+
+normalizeFormulaRef := normalizeFormula;
+
+# --- Alpha Equivalence (including eta-equivalence, ∃! expansion & funext) ---
+
+`expandExistsUnique = { PQuantData`q ~>> Any :
+  `primed = local List(PBinder) [];
+  `sub = local Map(String, Any) emptyMap;
+  `lhsVs = local List(Any) [];
+  `rhsVs = local List(Any) [];
+  for `b in q.binders do
+    `pn = b.name + "'";
+    primed := listAppend(primed.get, @<PBinder : name = pn; typeTerm = b.typeTerm;>);
+    sub := sub.get.put(b.name, PTerm.var(pn));
+    lhsVs := listAppend(lhsVs.get, PTerm.var(pn));
+    rhsVs := listAppend(rhsVs.get, PTerm.var(b.name))
+  od;
+  `bPrimed = substFormula(q.body, sub.get);
+  `lhsT = ({ : lhsVs.get.length = 1; lhsVs.get.at(0) } ~ { : PTerm.tuple(lhsVs.get) })(unit);
+  `rhsT = ({ : rhsVs.get.length = 1; rhsVs.get.at(0) } ~ { : PTerm.tuple(rhsVs.get) })(unit);
+  `only = PFormula.forallF(@<PQuantData :
+    binders = primed.get;
+    body = PFormula.impliesF(@<PBinFData : left = bPrimed; right = PFormula.eq(@<PBinFData : left = lhsT; right = rhsT;>);>);
+  >);
+  PFormula.existsF(@<PQuantData :
+    binders = q.binders;
+    body = PFormula.andF(@<PBinFData : left = q.body; right = only;>);
+  >)
+};
+
+`etaInner = { Any`t =>> (Bool * Any) :
+  t | (
+    { : $ = PTerm.lam `ld;
+      ({ : ld.isFormula = Bool.false; ld.params.length = 1;
+         ld.body | (
+           { : $ = PTerm.app `a;
+             ({ : isPVarNamed(a.arg, ld.params.at(0)) = Bool.true; (Bool.true, a.fn) } ~
+              { : (Bool.false, unit) })(unit)
+           } ~ { : (Bool.false, unit) }
+         )
+       } ~ { : (Bool.false, unit) })(unit)
+    } ~ { : (Bool.false, unit) }
+  )
+};
+
+`formulasAlphaEquivRef = static(Any, unit);
+
+`termsAlphaEquiv = { Any`a * Any`b * ProofCtx`ctx * Map(String, String)`rm ~>> Bool :
+  `sameTag = a | (
+    { : $ = PTerm.var `an;
+      b | (
+        { : $ = PTerm.var `bn;
+          `mapped = ({ : rm.has(an) = Bool.true; rm.get(an) } ~ { : an })(unit);
+          ({ : mapped = bn; Bool.true } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = PTerm.constT `ac;
+      b | ({ : $ = PTerm.constT `bc; ({ : ac = bc; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+    } ~
+    { : $ = PTerm.tuple `ax;
+      b | (
+        { : $ = PTerm.tuple `bx;
+          ({ : ax.length = bx.length;
+             `ok = local(Bool, Bool.true);
+             `i = local Nat 0;
+             `loop = { :
+               ({ : i.get < ax.length; ok.get = Bool.true;
+                  ({ : termsAlphaEquiv(ax.at(i.get), bx.at(i.get), ctx, rm) = Bool.false; ok := Bool.false } ~ { : unit })(unit);
+                  i +:= 1; loop()
+                } ~ { : unit })(unit)
+             };
+             loop();
+             ok.get
+           } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = PTerm.app `aa;
+      b | (
+        { : $ = PTerm.app `ba;
+          ({ : termsAlphaEquiv(aa.fn, ba.fn, ctx, rm) = Bool.true;
+               termsAlphaEquiv(aa.arg, ba.arg, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = PTerm.field `af;
+      b | (
+        { : $ = PTerm.field `bf;
+          ({ : af.name = bf.name; termsAlphaEquiv(af.obj, bf.obj, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = PTerm.lam `al;
+      b | (
+        { : $ = PTerm.lam `bl;
+          ({ : al.params.length = bl.params.length; al.isFormula = bl.isFormula;
+             `nrm = local Map(String, String) rm;
+             `i = local Nat 0;
+             `loop = { :
+               ({ : i.get < al.params.length;
+                  nrm := nrm.get.put(al.params.at(i.get), bl.params.at(i.get));
+                  i +:= 1; loop()
+                } ~ { : unit })(unit)
+             };
+             loop();
+             `faeFn = formulasAlphaEquivRef.get;
+             ({ : al.isFormula = Bool.true; faeFn(al.body, bl.body, ctx, nrm.get) } ~
+              { : termsAlphaEquiv(al.body, bl.body, ctx, nrm.get) })(unit)
+           } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = PTerm.structVal `asv;
+      b | (
+        { : $ = PTerm.structVal `bsv;
+          ({ : asv.fields.length = bsv.fields.length;
+             `ok = local(Bool, Bool.true);
+             `i = local Nat 0;
+             `loop = { :
+               ({ : i.get < asv.fields.length; ok.get = Bool.true;
+                  `fa = asv.fields.at(i.get);
+                  `fb = bsv.fields.at(i.get);
+                  ({ : fa.name = fb.name; termsAlphaEquiv(fa.val, fb.val, ctx, rm) = Bool.true; unit } ~
+                   { : ok := Bool.false })(unit);
+                  i +:= 1; loop()
+                } ~ { : unit })(unit)
+             };
+             loop();
+             ok.get
+           } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = PTerm.subsetType `asub;
+      b | (
+        { : $ = PTerm.subsetType `bsub;
+          ({ : termsAlphaEquiv(asub.base, bsub.base, ctx, rm) = Bool.true;
+               termsAlphaEquiv(asub.pred, bsub.pred, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = PTerm.arrowType `aar;
+      b | (
+        { : $ = PTerm.arrowType `bar;
+          ({ : aar.kind = bar.kind;
+               termsAlphaEquiv(aar.dom, bar.dom, ctx, rm) = Bool.true;
+               termsAlphaEquiv(aar.cod, bar.cod, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+        } ~ { : Bool.false }
+      )
+    } ~
+    { : $ = PTerm.pickIt `ap;
+      b | ({ : $ = PTerm.pickIt `bp; termsAlphaEquiv(ap, bp, ctx, rm) } ~ { : Bool.false })
+    } ~
+    { : Bool.false }
+  );
+  ({ : sameTag = Bool.true; Bool.true } ~
+   { :
+     (`eaOk, `eaFn) = etaInner(a);
+     ({ : eaOk = Bool.true; termsAlphaEquiv(eaFn, b, ctx, rm) } ~
+      { :
+        (`ebOk, `ebFn) = etaInner(b);
+        ({ : ebOk = Bool.true; termsAlphaEquiv(a, ebFn, ctx, rm) } ~ { : Bool.false })(unit)
+      })(unit)
+   })(unit)
+};
+
+`quantAlphaEquiv = { PQuantData`qa * PQuantData`qb * ProofCtx`ctx * Map(String, String)`rm ~>> Bool :
+  ({ : qa.binders.length = qb.binders.length;
+     `nrm = local Map(String, String) rm;
+     `ok = local(Bool, Bool.true);
+     `i = local Nat 0;
+     `loop = { :
+       ({ : i.get < qa.binders.length; ok.get = Bool.true;
+          `ba = qa.binders.at(i.get);
+          `bb = qb.binders.at(i.get);
+          ({ : termsAlphaEquiv(ba.typeTerm, bb.typeTerm, ctx, nrm.get) = Bool.false; ok := Bool.false } ~
+           { : nrm := nrm.get.put(ba.name, bb.name) })(unit);
+          i +:= 1; loop()
+        } ~ { : unit })(unit)
+     };
+     loop();
+     `faeFn = formulasAlphaEquivRef.get;
+     ({ : ok.get = Bool.true; faeFn(qa.body, qb.body, ctx, nrm.get) } ~ { : Bool.false })(unit)
+   } ~ { : Bool.false })(unit)
+};
+
+`formulasAlphaEquiv = { Any`a * Any`b * ProofCtx`ctx * Map(String, String)`rm ~>> Bool :
+  `na = ({ : rm.size = 0; normalizeFormula(a, ctx, 0) } ~ { : a })(unit);
+  `nb = ({ : rm.size = 0; normalizeFormula(b, ctx, 0) } ~ { : b })(unit);
+
+  `isUnkA = na | ({ : $ = PFormula.unknownProp _; Bool.true } ~ { : Bool.false });
+  `isUnkB = nb | ({ : $ = PFormula.unknownProp _; Bool.true } ~ { : Bool.false });
+  `isBotA = na | ({ : $ = PFormula.bottom _; Bool.true } ~ { : Bool.false });
+
+  ({ : isUnkA = Bool.true; Bool.true } ~
+   { : isUnkB = Bool.true; Bool.true } ~
+   { : isBotA = Bool.true; Bool.true } ~
+   { :
+     na | (
+       { : $ = PFormula.top _; nb | ({ : $ = PFormula.top _; Bool.true } ~ { : Bool.false }) } ~
+       { : $ = PFormula.eq `pa;
+         nb | (
+           { : $ = PFormula.eq `pb;
+             ({ : termsAlphaEquiv(pa.left, pb.left, ctx, rm) = Bool.true;
+                  termsAlphaEquiv(pa.right, pb.right, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+           } ~ { : Bool.false }
+         )
+       } ~
+       { : $ = PFormula.notF `ia; nb | ({ : $ = PFormula.notF `ib; formulasAlphaEquiv(ia, ib, ctx, rm) } ~ { : Bool.false }) } ~
+       { : $ = PFormula.andF `pa;
+         nb | ({ : $ = PFormula.andF `pb; ({ : formulasAlphaEquiv(pa.left, pb.left, ctx, rm) = Bool.true; formulasAlphaEquiv(pa.right, pb.right, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.orF `pa;
+         nb | ({ : $ = PFormula.orF `pb; ({ : formulasAlphaEquiv(pa.left, pb.left, ctx, rm) = Bool.true; formulasAlphaEquiv(pa.right, pb.right, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.impliesF `pa;
+         nb | ({ : $ = PFormula.impliesF `pb; ({ : formulasAlphaEquiv(pa.left, pb.left, ctx, rm) = Bool.true; formulasAlphaEquiv(pa.right, pb.right, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.iffF `pa;
+         nb | ({ : $ = PFormula.iffF `pb; ({ : formulasAlphaEquiv(pa.left, pb.left, ctx, rm) = Bool.true; formulasAlphaEquiv(pa.right, pb.right, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.alwaysF `ia; nb | ({ : $ = PFormula.alwaysF `ib; formulasAlphaEquiv(ia, ib, ctx, rm) } ~ { : Bool.false }) } ~
+       { : $ = PFormula.eventuallyF `ia; nb | ({ : $ = PFormula.eventuallyF `ib; formulasAlphaEquiv(ia, ib, ctx, rm) } ~ { : Bool.false }) } ~
+       { : $ = PFormula.eventuallyAlwaysF `ia; nb | ({ : $ = PFormula.eventuallyAlwaysF `ib; formulasAlphaEquiv(ia, ib, ctx, rm) } ~ { : Bool.false }) } ~
+       { : $ = PFormula.alwaysEventuallyF `ia; nb | ({ : $ = PFormula.alwaysEventuallyF `ib; formulasAlphaEquiv(ia, ib, ctx, rm) } ~ { : Bool.false }) } ~
+       { : $ = PFormula.leadsToF `pa;
+         nb | ({ : $ = PFormula.leadsToF `pb; ({ : formulasAlphaEquiv(pa.left, pb.left, ctx, rm) = Bool.true; formulasAlphaEquiv(pa.right, pb.right, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.untilF `ua;
+         nb | ({ : $ = PFormula.untilF `ub; ({ : ua.weak = ub.weak; formulasAlphaEquiv(ua.left, ub.left, ctx, rm) = Bool.true; formulasAlphaEquiv(ua.right, ub.right, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.stepStutter `sa;
+         nb | ({ : $ = PFormula.stepStutter `sb; ({ : termsAlphaEquiv(sa.action, sb.action, ctx, rm) = Bool.true; termsAlphaEquiv(sa.vars, sb.vars, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.stepStrict `sa;
+         nb | ({ : $ = PFormula.stepStrict `sb; ({ : termsAlphaEquiv(sa.action, sb.action, ctx, rm) = Bool.true; termsAlphaEquiv(sa.vars, sb.vars, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.fairness `fa;
+         nb | ({ : $ = PFormula.fairness `fb; ({ : fa.kind = fb.kind; termsAlphaEquiv(fa.vars, fb.vars, ctx, rm) = Bool.true; termsAlphaEquiv(fa.action, fb.action, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.atomProp `ta;
+         nb | ({ : $ = PFormula.atomProp `tb; termsAlphaEquiv(ta, tb, ctx, rm) } ~ { : Bool.false })
+       } ~
+       { : $ = PFormula.forallF `qa;
+         nb | (
+           { : $ = PFormula.forallF `qb; quantAlphaEquiv(qa, qb, ctx, rm) } ~
+           { : $ = PFormula.eq `eqb;
+             # Function extensionality: `∀ x1, x2, (x1 =% x2) => (f(x1) =% g(x2))` == `f =% g`
+             ({ : qa.binders.length = 2;
+                `x1 = qa.binders.at(0).name;
+                `x2 = qa.binders.at(1).name;
+                qa.body | (
+                  { : $ = PFormula.impliesF `imp;
+                    imp.left | (
+                      { : $ = PFormula.eq `aeq;
+                        ({ : isPVarNamed(aeq.left, x1) = Bool.true; isPVarNamed(aeq.right, x2) = Bool.true;
+                           imp.right | (
+                             { : $ = PFormula.eq `ceq;
+                               ceq.left | (
+                                 { : $ = PTerm.app `cl;
+                                   ceq.right | (
+                                     { : $ = PTerm.app `cr;
+                                       ({ : isPVarNamed(cl.arg, x1) = Bool.true; isPVarNamed(cr.arg, x2) = Bool.true;
+                                            termsAlphaEquiv(cl.fn, eqb.left, ctx, rm) = Bool.true;
+                                            termsAlphaEquiv(cr.fn, eqb.right, ctx, rm) = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+                                     } ~ { : Bool.false }
+                                   )
+                                 } ~ { : Bool.false }
+                               )
+                             } ~ { : Bool.false }
+                           )
+                         } ~ { : Bool.false })(unit)
+                      } ~ { : Bool.false }
+                    )
+                  } ~ { : Bool.false }
+                )
+              } ~ { : Bool.false })(unit)
+           } ~
+           { : Bool.false }
+         )
+       } ~
+       { : $ = PFormula.existsF `qa;
+         nb | (
+           { : $ = PFormula.existsF `qb; quantAlphaEquiv(qa, qb, ctx, rm) } ~
+           { : $ = PFormula.existsUniqueF `qub; formulasAlphaEquiv(na, expandExistsUnique(qub), ctx, rm) } ~
+           { : Bool.false }
+         )
+       } ~
+       { : $ = PFormula.existsUniqueF `qa;
+         nb | (
+           { : $ = PFormula.existsUniqueF `qb; quantAlphaEquiv(qa, qb, ctx, rm) } ~
+           { : $ = PFormula.existsF _; formulasAlphaEquiv(expandExistsUnique(qa), nb, ctx, rm) } ~
+           { : Bool.false }
+         )
+       } ~
+       { : Bool.false }
+     )
+   })(unit)
+};
+
+formulasAlphaEquivRef := formulasAlphaEquiv;
+
+%^export all

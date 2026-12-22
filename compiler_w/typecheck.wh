@@ -51,7 +51,9 @@
 # Known external OS/IO side-effecting actions from `wlib/std/io.wh`
 `IO_ACTION_NAMES = finSetFromList([
   "readFile", "writeFile", "fileExists", "pathAbs",
-  "print", "eprint", "cliArgs", "runCmd"
+  "print", "eprint", "cliArgs", "runCmd",
+  "readStdinLine", "readStdinBytes", "writeStdout",
+  "makeDir", "removeFile", "getPid", "whichBin"
 ]);
 
 `ACTION_BUILTIN_OPS = finSetFromList([
@@ -824,6 +826,7 @@
   `visit = { Any`node * Map(String, Nat)`scope * String`annotRaw ~>> (Nat * Map(String, Nat)) :
     `vfn = visitRef.get;
     node | (
+      { : $ = AstNode.withSpan `ws; vfn(ws.inner, scope, annotRaw) } ~
       { : $ = AstNode.withLevel `wl; vfn(wl.inner, scope, wl.lvl) } ~
       { : $ = AstNode.literal _; (0, scope) } ~
       { : $ = AstNode.clParam _; (0, scope) } ~

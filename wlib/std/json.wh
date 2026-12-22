@@ -1,0 +1,345 @@
+# wlib/std/json.wh -- Pure Wombat4 RFC 8259 JSON Parser & Encoder
+# Used by the self-hosted LSP server (`compiler_w/lsp.wh`) and general tools.
+
+%^package wombat.std.json
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+
+`JsonVal = DisjointUnion(
+  .jNull -> Unit,
+  .jBool -> Bool,
+  .jInt -> Int,
+  .jStr -> String,
+  .jArr -> List(Any),
+  .jObj -> Map(String, Any)
+);
+
+`jNullVal = JsonVal.jNull(unit);
+
+`jObjPairs = { List(Any)`ps ~>> JsonVal :
+  `m = local Map(String, Any) emptyMap;
+  for `p in ps do
+    (`k, `v) = p;
+    m := m.get.put(k, v)
+  od;
+  JsonVal.jObj(m.get)
+};
+
+# --- Accessors ---
+
+`jHas = { JsonVal`v * String`k =>> Bool :
+  v | ({ : $ = JsonVal.jObj `m; m.has(k) } ~ { : Bool.false })
+};
+
+`jGet = { JsonVal`v * String`k =>> JsonVal :
+  v | ({ : $ = JsonVal.jObj `m; ({ : m.has(k) = Bool.true; m.get(k) } ~ { : jNullVal })(unit) } ~ { : jNullVal })
+};
+
+`jAsStr = { JsonVal`v * String`def =>> String :
+  v | ({ : $ = JsonVal.jStr `s; s } ~ { : def })
+};
+
+`jAsInt = { JsonVal`v * Int`def =>> Int :
+  v | ({ : $ = JsonVal.jInt `n; n } ~ { : def })
+};
+
+`jAsBool = { JsonVal`v * Bool`def =>> Bool :
+  v | ({ : $ = JsonVal.jBool `b; b } ~ { : def })
+};
+
+`jAsArr = { JsonVal`v =>> List(Any) :
+  v | ({ : $ = JsonVal.jArr `xs; xs } ~ { : [] })
+};
+
+# --- Encoder ---
+
+`hexDigit = { Nat`n =>> String :
+  `digits = "0123456789abcdef";
+  digits.charAt(n)
+};
+
+`jsonEscapeStr = { String`s ~>> String :
+  `n = s.length;
+  `parts = local List(String) [];
+  `segStart = local Nat 0;
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `p = i.get;
+       `c = charCode(s.charAt(p));
+       `esc = ({ : c = 34; "\\\"" } ~
+               { : c = 92; "\\\\" } ~
+               { : c = 10; "\\n" } ~
+               { : c = 13; "\\r" } ~
+               { : c = 9; "\\t" } ~
+               { : c = 8; "\\b" } ~
+               { : c = 12; "\\f" } ~
+               { : c < 32;
+                 `hi = c / 16;
+                 `lo = c - hi × 16;
+                 "\\u00" + hexDigit(hi) + hexDigit(lo)
+               } ~ { : "" })(unit);
+       ({ : esc.length > 0;
+          ({ : p > segStart.get; parts := listAppend(parts.get, strSlice(s, segStart.get, p)) } ~ { : unit })(unit);
+          parts := listAppend(parts.get, esc);
+          segStart := p + 1
+        } ~ { : unit })(unit);
+       i +:= 1;
+       loop()
+     })(unit)
+  };
+  loop();
+  ({ : segStart.get < n; parts := listAppend(parts.get, strSlice(s, segStart.get, n)) } ~ { : unit })(unit);
+  "\"" + strJoin("", parts.get) + "\""
+};
+
+`jsonEncode = { JsonVal`v ~>> String :
+  v | (
+    { : $ = JsonVal.jNull _; "null" } ~
+    { : $ = JsonVal.jBool `b; ({ : b = Bool.true; "true" } ~ { : "false" })(unit) } ~
+    { : $ = JsonVal.jInt `n; toString(n) } ~
+    { : $ = JsonVal.jStr `s; jsonEscapeStr(s) } ~
+    { : $ = JsonVal.jArr `xs;
+      `parts = local List(String) [];
+      for `x in xs do parts := listAppend(parts.get, jsonEncode(x)) od;
+      "[" + strJoin(",", parts.get) + "]"
+    } ~
+    { : $ = JsonVal.jObj `m;
+      `parts = local List(String) [];
+      for `k in m.keys do
+        parts := listAppend(parts.get, jsonEscapeStr(k) + ":" + jsonEncode(m.get(k)))
+      od;
+      "{" + strJoin(",", parts.get) + "}"
+    } ~
+    { : "null" }
+  )
+};
+
+# --- Parser ---
+
+`hexVal = { Nat`c =>> Int :
+  ({ : 48 <= c <= 57; c - 48 } ~
+   { : 65 <= c <= 70; c - 55 } ~
+   { : 97 <= c <= 102; c - 87 } ~
+   { : 0 - 1 })(unit)
+};
+
+`parseHex4 = { String`s * Nat`pos ~>> (Bool * Nat) :
+  ({ : pos + 4 > s.length; (Bool.false, 0) } ~
+   { :
+     `h0 = hexVal(charCode(s.charAt(pos)));
+     `h1 = hexVal(charCode(s.charAt(pos + 1)));
+     `h2 = hexVal(charCode(s.charAt(pos + 2)));
+     `h3 = hexVal(charCode(s.charAt(pos + 3)));
+     ({ : h0 >= 0; h1 >= 0; h2 >= 0; h3 >= 0;
+        (Bool.true, ((h0 × 16 + h1) × 16 + h2) × 16 + h3)
+      } ~ { : (Bool.false, 0) })(unit)
+   })(unit)
+};
+
+`jsonParse = { String`src ~>> (Bool * JsonVal) :
+  `n = src.length;
+  `pos = local Nat 0;
+
+  `skipWs = { Unit _ ~>> Unit :
+    `wLoop = { :
+      ({ : pos.get < n;
+         `c = charCode(src.charAt(pos.get));
+         ({ : c = 32; Bool.true } ~ { : c = 9; Bool.true } ~ { : c = 10; Bool.true } ~ { : c = 13; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+         pos +:= 1; wLoop()
+       } ~ { : unit })(unit)
+    };
+    wLoop();
+    unit
+  };
+
+  `parseString = { Unit _ ~>> (Bool * String) :
+    ({ : pos.get >= n; (Bool.false, "") } ~
+     { : src.charAt(pos.get) ≠ "\""; (Bool.false, "") } ~
+     { :
+       pos +:= 1;
+       `parts = local List(String) [];
+       `segStart = local(Nat, pos.get);
+       `ok = local(Bool, Bool.false);
+       `done = local(Bool, Bool.false);
+       `sLoop = { :
+         ({ : done.get = Bool.true; unit } ~
+          { : pos.get >= n; done := Bool.true } ~
+          { :
+            `p = pos.get;
+            `ch = src.charAt(p);
+            ({ : ch = "\"";
+               ({ : p > segStart.get; parts := listAppend(parts.get, strSlice(src, segStart.get, p)) } ~ { : unit })(unit);
+               pos := p + 1;
+               ok := Bool.true;
+               done := Bool.true
+             } ~
+             { : ch = "\\";
+               ({ : p > segStart.get; parts := listAppend(parts.get, strSlice(src, segStart.get, p)) } ~ { : unit })(unit);
+               ({ : p + 1 >= n; done := Bool.true } ~
+                { :
+                  `ec = src.charAt(p + 1);
+                  ({ : ec = "\""; parts := listAppend(parts.get, "\""); pos := p + 2; segStart := p + 2; sLoop() } ~
+                   { : ec = "\\"; parts := listAppend(parts.get, "\\"); pos := p + 2; segStart := p + 2; sLoop() } ~
+                   { : ec = "/"; parts := listAppend(parts.get, "/"); pos := p + 2; segStart := p + 2; sLoop() } ~
+                   { : ec = "n"; parts := listAppend(parts.get, "\n"); pos := p + 2; segStart := p + 2; sLoop() } ~
+                   { : ec = "r"; parts := listAppend(parts.get, "\r"); pos := p + 2; segStart := p + 2; sLoop() } ~
+                   { : ec = "t"; parts := listAppend(parts.get, "\t"); pos := p + 2; segStart := p + 2; sLoop() } ~
+                   { : ec = "b"; parts := listAppend(parts.get, fromCharCode(8)); pos := p + 2; segStart := p + 2; sLoop() } ~
+                   { : ec = "f"; parts := listAppend(parts.get, fromCharCode(12)); pos := p + 2; segStart := p + 2; sLoop() } ~
+                   { : ec = "u";
+                     (`okH, `cp) = parseHex4(src, p + 2);
+                     ({ : okH = Bool.false; done := Bool.true } ~
+                      { :
+                        # Handle UTF-16 surrogate pair `\uD800..\uDBFF` + `\uDC00..\uDFFF`
+                        ({ : 55296 <= cp <= 56319; p + 12 <= n; strSlice(src, p + 6, p + 8) = "\\u";
+                           (`okL, `cp2) = parseHex4(src, p + 8);
+                           ({ : okL = Bool.true; 56320 <= cp2 <= 57343;
+                              `fullCp = 65536 + (cp - 55296) × 1024 + (cp2 - 56320);
+                              parts := listAppend(parts.get, fromCharCode(fullCp));
+                              pos := p + 12; segStart := p + 12; sLoop()
+                            } ~
+                            { :
+                              parts := listAppend(parts.get, fromCharCode(cp));
+                              pos := p + 6; segStart := p + 6; sLoop()
+                            })(unit)
+                         } ~
+                         { :
+                           parts := listAppend(parts.get, fromCharCode(cp));
+                           pos := p + 6; segStart := p + 6; sLoop()
+                         })(unit)
+                      })(unit)
+                   } ~ { : done := Bool.true })(unit)
+                })(unit)
+             } ~
+             { : pos := p + 1; sLoop() })(unit)
+          })(unit)
+       };
+       sLoop();
+       ({ : ok.get = Bool.true; (Bool.true, strJoin("", parts.get)) } ~ { : (Bool.false, "") })(unit)
+     })(unit)
+  };
+
+  `parseValRef = local Any unit;
+
+  `parseVal = { Unit _ ~>> (Bool * JsonVal) :
+    `pv = parseValRef.get;
+    skipWs(unit);
+    ({ : pos.get >= n; (Bool.false, jNullVal) } ~
+     { :
+       `p = pos.get;
+       `ch = src.charAt(p);
+       ({ : ch = "\"";
+          (`okS, `s) = parseString(unit);
+          ({ : okS = Bool.true; (Bool.true, JsonVal.jStr(s)) } ~ { : (Bool.false, jNullVal) })(unit)
+        } ~
+        { : ch = "{";
+          pos +:= 1;
+          skipWs(unit);
+          ({ : pos.get < n; src.charAt(pos.get) = "}";
+             pos +:= 1; (Bool.true, JsonVal.jObj(emptyMap))
+           } ~
+           { :
+             `m = local Map(String, Any) emptyMap;
+             `ok = local(Bool, Bool.true);
+             `done = local(Bool, Bool.false);
+             `oLoop = { :
+               ({ : done.get = Bool.true; unit } ~
+                { :
+                  skipWs(unit);
+                  (`okK, `k) = parseString(unit);
+                  ({ : okK = Bool.false; ok := Bool.false; done := Bool.true } ~
+                   { :
+                     skipWs(unit);
+                     ({ : pos.get < n; src.charAt(pos.get) = ":";
+                        pos +:= 1;
+                        (`okV, `v) = pv(unit);
+                        ({ : okV = Bool.false; ok := Bool.false; done := Bool.true } ~
+                         { :
+                           m := m.get.put(k, v);
+                           skipWs(unit);
+                           ({ : pos.get < n; src.charAt(pos.get) = ","; pos +:= 1; oLoop() } ~
+                            { : pos.get < n; src.charAt(pos.get) = "}"; pos +:= 1; done := Bool.true } ~
+                            { : ok := Bool.false; done := Bool.true })(unit)
+                         })(unit)
+                      } ~ { : ok := Bool.false; done := Bool.true })(unit)
+                   })(unit)
+                })(unit)
+             };
+             oLoop();
+             ({ : ok.get = Bool.true; (Bool.true, JsonVal.jObj(m.get)) } ~ { : (Bool.false, jNullVal) })(unit)
+           })(unit)
+        } ~
+        { : ch = "[";
+          pos +:= 1;
+          skipWs(unit);
+          ({ : pos.get < n; src.charAt(pos.get) = "]";
+             pos +:= 1; (Bool.true, JsonVal.jArr([]))
+           } ~
+           { :
+             `xs = local List(Any) [];
+             `ok = local(Bool, Bool.true);
+             `done = local(Bool, Bool.false);
+             `aLoop = { :
+               ({ : done.get = Bool.true; unit } ~
+                { :
+                  (`okV, `v) = pv(unit);
+                  ({ : okV = Bool.false; ok := Bool.false; done := Bool.true } ~
+                   { :
+                     xs := listAppend(xs.get, v);
+                     skipWs(unit);
+                     ({ : pos.get < n; src.charAt(pos.get) = ","; pos +:= 1; aLoop() } ~
+                      { : pos.get < n; src.charAt(pos.get) = "]"; pos +:= 1; done := Bool.true } ~
+                      { : ok := Bool.false; done := Bool.true })(unit)
+                   })(unit)
+                })(unit)
+             };
+             aLoop();
+             ({ : ok.get = Bool.true; (Bool.true, JsonVal.jArr(xs.get)) } ~ { : (Bool.false, jNullVal) })(unit)
+           })(unit)
+        } ~
+        { : p + 4 <= n; strSlice(src, p, p + 4) = "true"; pos := p + 4; (Bool.true, JsonVal.jBool(Bool.true)) } ~
+        { : p + 5 <= n; strSlice(src, p, p + 5) = "false"; pos := p + 5; (Bool.true, JsonVal.jBool(Bool.false)) } ~
+        { : p + 4 <= n; strSlice(src, p, p + 4) = "null"; pos := p + 4; (Bool.true, jNullVal) } ~
+        { :
+          # Number (integer part + skip optional fraction/exponent)
+          `neg = ({ : ch = "-"; pos +:= 1; Bool.true } ~ { : Bool.false })(unit);
+          `acc = local Int 0;
+          `hasDig = local(Bool, Bool.false);
+          `dLoop = { :
+            ({ : pos.get < n;
+               `dc = charCode(src.charAt(pos.get));
+               48 <= dc <= 57;
+               acc := acc.get × 10 + (dc - 48);
+               hasDig := Bool.true;
+               pos +:= 1;
+               dLoop()
+             } ~ { : unit })(unit)
+          };
+          dLoop();
+          # Skip optional .frac / e+-exp
+          ({ : pos.get < n; src.charAt(pos.get) = ".";
+             pos +:= 1;
+             `fLoop = { : ({ : pos.get < n; `dc = charCode(src.charAt(pos.get)); 48 <= dc <= 57; pos +:= 1; fLoop() } ~ { : unit })(unit) };
+             fLoop()
+           } ~ { : unit })(unit);
+          ({ : pos.get < n; ({ : src.charAt(pos.get) = "e"; Bool.true } ~ { : src.charAt(pos.get) = "E"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+             pos +:= 1;
+             ({ : pos.get < n; ({ : src.charAt(pos.get) = "+"; Bool.true } ~ { : src.charAt(pos.get) = "-"; Bool.true } ~ { : Bool.false })(unit) = Bool.true; pos +:= 1 } ~ { : unit })(unit);
+             `eLoop = { : ({ : pos.get < n; `dc = charCode(src.charAt(pos.get)); 48 <= dc <= 57; pos +:= 1; eLoop() } ~ { : unit })(unit) };
+             eLoop()
+           } ~ { : unit })(unit);
+          `iv = ({ : neg = Bool.true; 0 - acc.get } ~ { : acc.get })(unit);
+          ({ : hasDig.get = Bool.true; (Bool.true, JsonVal.jInt(iv)) } ~ { : (Bool.false, jNullVal) })(unit)
+        })(unit)
+     })(unit)
+  };
+
+  parseValRef := parseVal;
+  parseVal(unit)
+};
+
+%^export all

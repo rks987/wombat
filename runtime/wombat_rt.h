@@ -327,6 +327,8 @@ WRes w_list_reverse(WVal xs);
 WRes w_list_slice(WVal xs, WVal a, WVal b);
 WRes w_list_zip(WVal a, WVal b);
 WRes w_list_contains(WVal xs, WVal item);
+WRes w_list_set_at(WVal xs, WVal idx, WVal val);
+WRes w_sort_int_pairs(WVal xs);
 WRes w_list_at(WVal xs, WVal idx);
 WRes w_list_length(WVal xs);
 WRes w_list_range(WVal n);
@@ -369,6 +371,43 @@ WRes w_io_print(WVal v);
 WRes w_io_eprint(WVal v);
 WRes w_io_cli_args(WVal unit_arg);
 WRes w_io_run_cmd(WVal argv_list);
+WRes w_io_read_stdin_line(WVal unit_arg);
+WRes w_io_read_stdin_bytes(WVal n_val);
+WRes w_io_write_stdout(WVal s_val);
+WRes w_io_make_dir(WVal p);
+WRes w_io_remove_file(WVal p);
+WRes w_io_get_pid(WVal unit_arg);
+WRes w_io_which(WVal name);
+
+/* --- Pure Math, Bitwise & Introspection Primitives (for sciw & lit) --- */
+WRes w_math_sqrt(WVal x);
+WRes w_math_sin(WVal x);
+WRes w_math_cos(WVal x);
+WRes w_math_tan(WVal x);
+WRes w_math_exp(WVal x);
+WRes w_math_log(WVal x);
+WRes w_math_abs(WVal x);
+WRes w_math_atan2(WVal y, WVal x);
+WRes w_math_pow(WVal a, WVal b);
+WRes w_math_floor(WVal x);
+WRes w_math_round(WVal x);
+WRes w_int_to_float(WVal x);
+WRes w_float_to_int(WVal x);
+WRes w_float_div(WVal a, WVal b);
+WRes w_float_format(WVal x);
+WRes w_int_mod(WVal a, WVal b);
+
+WRes w_bit_and(WVal a, WVal b);
+WRes w_bit_or(WVal a, WVal b);
+WRes w_bit_xor(WVal a, WVal b);
+WRes w_bit_shl(WVal a, WVal b);
+WRes w_bit_shr(WVal a, WVal b);
+WRes w_bit_popcount(WVal a);
+
+WRes w_val_tag(WVal x);
+WRes w_tuple_to_list(WVal x);
+WRes w_struct_fields(WVal x);
+WRes w_combine_closures(WVal f, WVal g);
 
 /* --- Display --- */
 void w_fprint_val(FILE *fp, WVal v);

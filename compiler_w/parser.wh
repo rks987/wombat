@@ -31,11 +31,86 @@
 
 # --- Small helpers ---
 
-`unwrapLevel = { Any`node =>> Any :
-  node | (
-    { : $ = AstNode.withLevel `wl; unwrapLevel(wl.inner) } ~
-    { : node }
-  )
+`isSyntheticTok = { Token`t =>> Bool :
+  ({ : t.line = 0; Bool.true } ~
+   { : t.text = " "; Bool.true } ~
+   { : t.text = "!!SOF"; Bool.true } ~
+   { : t.text = "!!EOF"; Bool.true } ~
+   { : t.text = "!!defaultOperand"; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`posLt = { Nat`l1 * Nat`c1 * Nat`l2 * Nat`c2 =>> Bool :
+  ({ : l1 < l2; Bool.true } ~
+   { : l1 = l2; c1 < c2; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`posGt = { Nat`l1 * Nat`c1 * Nat`l2 * Nat`c2 =>> Bool :
+  ({ : l1 > l2; Bool.true } ~
+   { : l1 = l2; c1 > c2; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`computeOpSpan = { OpInfo`oi * List(SlotVal)`pAstL * Bool`hasLeft * Any`leftAst * Token`firstTok * Token`lastTok ~>> AstSpanData :
+  `fileRef = local String "";
+  `slRef = local Nat 0;
+  `scRef = local Nat 0;
+  `elRef = local Nat 0;
+  `ecRef = local Nat 0;
+
+  `absorb = { String`f * Nat`sl * Nat`sc * Nat`el * Nat`ec ~>> Unit :
+    ({ : sl = 0; unit } ~
+     { : el = 0; unit } ~
+     { : fileRef.get.length = 0;
+       fileRef := f; slRef := sl; scRef := sc; elRef := el; ecRef := ec
+     } ~
+     { : f = fileRef.get;
+       ({ : posLt(sl, sc, slRef.get, scRef.get) = Bool.true; slRef := sl; scRef := sc } ~ { : unit })(unit);
+       ({ : posGt(el, ec, elRef.get, ecRef.get) = Bool.true; elRef := el; ecRef := ec } ~ { : unit })(unit)
+     } ~
+     { : unit })(unit);
+    unit
+  };
+
+  ({ : isSyntheticTok(firstTok) = Bool.false;
+     absorb(firstTok.file, firstTok.line, firstTok.col, firstTok.line, firstTok.endCol)
+   } ~ { : unit })(unit);
+  ({ : isSyntheticTok(lastTok) = Bool.false;
+     absorb(lastTok.file, lastTok.line, lastTok.col, lastTok.line, lastTok.endCol)
+   } ~ { : unit })(unit);
+  ({ : hasLeft = Bool.true; hasSpan(leftAst) = Bool.true;
+     `ls = getSpan(leftAst);
+     absorb(ls.file, ls.startLine, ls.startCol, ls.endLine, ls.endCol)
+   } ~ { : unit })(unit);
+  for `sv in pAstL do
+    sv | (
+      { : $ = SlotVal.node `nd;
+        ({ : hasSpan(nd) = Bool.true;
+           `ns = getSpan(nd);
+           absorb(ns.file, ns.startLine, ns.startCol, ns.endLine, ns.endCol)
+         } ~ { : unit })(unit)
+      } ~
+      { : unit }
+    )
+  od;
+  `ck = ({ : oi.astFunKind = "builtin"; oi.astFunName = "ProcedureCall"; "call" } ~ { : "op" })(unit);
+  `opL = ({ : isSyntheticTok(firstTok) = Bool.false; firstTok.line } ~ { : 0 })(unit);
+  `opC = ({ : isSyntheticTok(firstTok) = Bool.false; firstTok.col } ~ { : 0 })(unit);
+  `opT = ({ : isSyntheticTok(firstTok) = Bool.false; firstTok.text } ~ { : "" })(unit);
+  @<AstSpanData :
+    inner = unit;
+    file = fileRef.get;
+    startLine = slRef.get;
+    startCol = scRef.get;
+    endLine = elRef.get;
+    endCol = ecRef.get;
+    explicitParens = Bool.false;
+    callKind = ck;
+    opLine = opL;
+    opCol = opC;
+    opText = opT;
+  >
 };
 
 `astMatchesKeyword = { Any`node * String`kw =>> Bool :
@@ -282,9 +357,9 @@
    })(unit)
 };
 
-# --- Main parser entry point: `parseTokens(toks : List(Token)) ~>> AstNode` ---
+# --- Main parser entry point: `parseTokensResult(toks : List(Token)) ~>> (Bool * Any * SyntaxErrInfo)` ---
 
-`parseTokens = { List(Token)`toks ~>> Any :
+`parseTokensResult = { List(Token)`toks ~>> (Bool * Any * SyntaxErrInfo) :
   `nToks = toks.length;
   `posRef = local Nat 0;
   `pushRef = local List(Token) [];
@@ -294,6 +369,17 @@
   `tbl3 = doOperatorCmd(tbl2, "None", "[\"!!SOF\"] () [\"!!EOF\"]");
   `opTblRef = local OpTable tbl3;
 
+  `emptyErr = @<SyntaxErrInfo : file = ""; line = 1; col = 0; msg = "";>;
+  `hasErrRef = local(Bool, Bool.false);
+  `errInfoRef = local(SyntaxErrInfo, emptyErr);
+  `failSyntax = { String`f * Nat`l * Nat`c * String`m ~>> Unit :
+    ({ : hasErrRef.get = Bool.false;
+       hasErrRef := Bool.true;
+       errInfoRef := @<SyntaxErrInfo : file = f; line = l; col = c; msg = m;>;
+       recordSyntaxErr(f, l, c, m)
+     } ~ { : unit })(unit)
+  };
+
   `pushBack = { Token`t ~>> Unit :
     pushRef := listAppend(pushRef.get, t);
     unit
@@ -301,7 +387,7 @@
 
   # Returns `(hasTok : Bool, tok : Token)` skipping Comment / MCTcmd / Pragma
   `nextNonComment = { Unit _ ~>> (Bool * Token) :
-    `dummy = mkTok("", "", 0, 0, 0, Bool.false, "");
+    `dummy = mkTok("", "", "", 0, 0, 0, 0, Bool.false, "");
     `resHas = local(Bool, Bool.false);
     `resTok = local Token dummy;
     `done = local(Bool, Bool.false);
@@ -354,7 +440,7 @@
     ({ : needsDef = Bool.true;
        pushBack(tok);
        ({ : noneOK = Bool.true; (Bool.false, tok) } ~
-        { : (Bool.true, mkTok("!!defaultOperand", "OperatorOnly", tok.line, tok.col, 0 - 1, Bool.false, "")) })(unit)
+        { : (Bool.true, mkTok("!!defaultOperand", "OperatorOnly", tok.file, tok.line, tok.col, tok.col, 0 - 1, Bool.false, "")) })(unit)
      } ~
      { : (Bool.true, tok) })(unit)
   };
@@ -366,7 +452,7 @@
                      { : Bool.false })(unit);
     ({ : isInWithLeft = Bool.false;
        pushBack(tok);
-       mkTok(" ", "OperatorOnly", tok.line, tok.col, 0 - 1, Bool.false, "")
+       mkTok(" ", "OperatorOnly", tok.file, tok.line, tok.col, tok.col, 0 - 1, Bool.false, "")
      } ~
      { : tok })(unit)
   };
@@ -375,17 +461,22 @@
   `getExprRef = local Any unit;
   `getSubopsRef = local Any unit;
 
-  # `getSubops(hasUp, upOpCtx, altOpInfos, hasLeft, leftAst)` -> `(OpInfo * List(SlotVal))`
-  `getSubops = { Bool`hasUp * Any`upOpCtx * List(OpInfo)`initOiL * Bool`hasLeft * Any`leftAst ~>> (OpInfo * List(SlotVal)) :
+  # `getSubops(hasUp, upOpCtx, altOpInfos, hasLeft, leftAst)` -> `(OpInfo * List(SlotVal) * Token * Token)`
+  `getSubops = { Bool`hasUp * Any`upOpCtx * List(OpInfo)`initOiL * Bool`hasLeft * Any`leftAst ~>> (OpInfo * List(SlotVal) * Token * Token) :
     (`hasT0, `t0) = nextNonComment(unit);
-    ({ : hasT0 = Bool.true; unit } ~
-     { :
-       eprint("wombat parser error: unexpected EOF in getSubops");
-       @⊥
-     })(unit);
+    `initFail = ({ : hasT0 = Bool.false;
+                   failSyntax("", 1, 0, "unexpected EOF in getSubops");
+                   Bool.true
+                 } ~
+                 { : t0.tType = "SyntaxError";
+                   failSyntax(t0.file, t0.line, t0.col, t0.text);
+                   Bool.true
+                 } ~
+                 { : Bool.false })(unit);
+    `lastConsumedRef = local Token t0;
 
     `oiLRef = local List(OpInfo) initOiL;
-    ({ : hasLeft = Bool.true;
+    ({ : initFail = Bool.false; hasLeft = Bool.true;
        `filt = local List(OpInfo) [];
        for `oi in oiLRef.get do
          ({ : oi.hasLeft = Bool.false; filt := listAppend(filt.get, oi) } ~
@@ -405,44 +496,50 @@
        pAstLRef := setSlotAt(pAstLRef.get, 0, SlotVal.node(leftAst))
      } ~ { : unit })(unit);
 
-    `tokHasRef = local(Bool, Bool.true);
+    `tokHasRef = local(Bool, hasT0);
     `tokRef = local Token t0;
     `indxRef = local Nat 0;
-    `finished = local(Bool, Bool.false);
-    `resultOi = local OpInfo (oiLRef.get.at(0));
+    `finished = local(Bool, initFail);
+    `resultOi = local(OpInfo, initOiL.at(0));
 
     `outerLoop = { :
       ({ : finished.get = Bool.true; unit } ~
+       { : hasErrRef.get = Bool.true; finished := Bool.true } ~
        { :
-         ({ : tokHasRef.get = Bool.true; unit } ~
+         ({ : tokHasRef.get = Bool.false;
+            failSyntax("", 1, 0, "unexpected EOF in getSubops loop");
+            finished := Bool.true
+          } ~
+          { : tokRef.get.tType = "SyntaxError";
+            failSyntax(tokRef.get.file, tokRef.get.line, tokRef.get.col, tokRef.get.text);
+            finished := Bool.true
+          } ~
           { :
-            eprint("wombat parser error: unexpected EOF in getSubops loop");
-            @⊥
-          })(unit);
-         `curIdx = indxRef.get;
-         `text = tokRef.get.text;
-         `nextOiL = local List(OpInfo) [];
-         for `oi in oiLRef.get do
-           `ss = oi.subops.at(curIdx);
-           `matches = ({ : listContains(ss.subop, text) = Bool.true; Bool.true } ~
-                       { : ss.occur ≠ "mandatory"; ss.occur ≠ "repeating1";
-                           ({ : oi.subops.length - 1 = curIdx; Bool.true } ~
-                            { : listContains(ss.nextPossibles, text) = Bool.true; Bool.true } ~
-                            { : Bool.false })(unit)
-                       } ~
-                       { : Bool.false })(unit);
-           ({ : matches = Bool.true; nextOiL := listAppend(nextOiL.get, oi) } ~ { : unit })(unit)
-         od;
-         ({ : nextOiL.get.length > 0; unit } ~
-          { :
-            eprint("wombat parser error at line " + toString(tokRef.get.line) + ": failed to match suboperator '" + text + "'");
-            @⊥
-          })(unit);
-         oiLRef := nextOiL.get;
+            `curIdx = indxRef.get;
+            `text = tokRef.get.text;
+            `nextOiL = local List(OpInfo) [];
+            for `oi in oiLRef.get do
+              `ss = oi.subops.at(curIdx);
+              `matches = ({ : listContains(ss.subop, text) = Bool.true; Bool.true } ~
+                          { : ss.occur ≠ "mandatory"; ss.occur ≠ "repeating1";
+                              ({ : oi.subops.length - 1 = curIdx; Bool.true } ~
+                               { : listContains(ss.nextPossibles, text) = Bool.true; Bool.true } ~
+                               { : Bool.false })(unit)
+                          } ~
+                          { : Bool.false })(unit);
+              ({ : matches = Bool.true; nextOiL := listAppend(nextOiL.get, oi) } ~ { : unit })(unit)
+            od;
+            ({ : nextOiL.get.length = 0;
+               failSyntax(tokRef.get.file, tokRef.get.line, tokRef.get.col, "failed to match suboperator '" + text + "'");
+               finished := Bool.true
+             } ~
+             { :
+               oiLRef := nextOiL.get;
 
          `oi0 = oiLRef.get.at(0);
          `ss0 = oi0.subops.at(curIdx);
          ({ : oi0.subops.length - 1 = curIdx; ss0.hasParam = Bool.false;
+            lastConsumedRef := tokRef.get;
             ({ : ss0.hasChoicePos = Bool.true;
                `lit = attachLevel(AstNode.literal("\"" + tokRef.get.text + "\""), tokRef.get.levelAnnot);
                pAstLRef := setSlotAt(pAstLRef.get, ss0.choicePos, SlotVal.node(lit))
@@ -508,9 +605,15 @@
                        od;
                        oiLRef := onlyNone.get
                      } ~
+                     { : oiLRef.get.length = 0;
+                       failSyntax(tokRef.get.file, tokRef.get.line, tokRef.get.col, "syntax error near '" + tokRef.get.text + "'")
+                     } ~
                      { : hasMand.get = Bool.true;
-                       `pPos = oiLRef.get.at(0).subops.at(curIdx).param.pos;
-                       pAstLRef := setSlotAt(pAstLRef.get, pPos, SlotVal.node(sopPsRef.get.at(0)))
+                       ({ : sLen > 0;
+                          `pPos = oiLRef.get.at(0).subops.at(curIdx).param.pos;
+                          pAstLRef := setSlotAt(pAstLRef.get, pPos, SlotVal.node(sopPsRef.get.at(0)))
+                        } ~
+                        { : failSyntax(tokRef.get.file, tokRef.get.line, tokRef.get.col, "missing operand before '" + tokRef.get.text + "'") })(unit)
                      } ~
                      { : isRep.get = Bool.false;
                        `pPos = oiLRef.get.at(0).subops.at(curIdx).param.pos;
@@ -534,6 +637,7 @@
                     innerDone := Bool.true
                   } ~
                   { :
+                    lastConsumedRef := tokRef.get;
                     # Record choicePos if this subop has multiple alternative tokens
                     `ssCur = oiLRef.get.at(0).subops.at(curIdx);
                     ({ : ssCur.hasChoicePos = Bool.true;
@@ -577,7 +681,9 @@
                              { : Bool.false })(unit) = Bool.true;
                           `idAst = ({ : tId.tType = "NewIdentifier"; AstNode.newIdent(tId.text) } ~
                                     { : AstNode.ident(tId.text) })(unit);
-                          pNode := attachLevel(idAst, tId.levelAnnot);
+                          `idAstL = attachLevel(idAst, tId.levelAnnot);
+                          pNode := wrapWithSpan(idAstL, tId.file, tId.line, tId.col, tId.line, tId.endCol, Bool.false, "", 0, 0, "");
+                          lastConsumedRef := tId;
                           gotP := Bool.true;
                           `fId = local List(OpInfo) [];
                           for `oi in oiLRef.get do
@@ -610,7 +716,8 @@
                     ({ : gotP.get = Bool.false; anyHasParam.get = Bool.true;
                        `callGetExpr = getExprRef.get;
                        (`epHas, `epNode) = callGetExpr(Bool.false, unit, hasPrec, precVal, Bool.true, curCtx, noneOK);
-                       ({ : epHas = Bool.true;
+                       ({ : hasErrRef.get = Bool.true; innerDone := Bool.true } ~
+                        { : epHas = Bool.true;
                           gotP := Bool.true;
                           pNode := epNode;
                           `fKw = local List(OpInfo) [];
@@ -633,7 +740,8 @@
                         })(unit)
                      } ~ { : unit })(unit);
 
-                    ({ : gotP.get = Bool.true;
+                    ({ : hasErrRef.get = Bool.true; innerDone := Bool.true } ~
+                     { : gotP.get = Bool.true;
                        `fP = local List(OpInfo) [];
                        for `oi in oiLRef.get do
                          ({ : oi.subops.at(curIdx).hasParam = Bool.true; fP := listAppend(fP.get, oi) } ~ { : unit })(unit)
@@ -649,38 +757,55 @@
                        oiLRef := fNP.get
                      })(unit);
 
-                    (`ntHas, `ntTok) = nextNonComment(unit);
-                    tokHasRef := ntHas;
-                    tokRef := ntTok;
-                    ({ : ntHas = Bool.false; innerDone := Bool.true } ~ { : innerLoop() })(unit)
+                    ({ : innerDone.get = Bool.true; unit } ~
+                     { :
+                       (`ntHas, `ntTok) = nextNonComment(unit);
+                       tokHasRef := ntHas;
+                       tokRef := ntTok;
+                       ({ : ntHas = Bool.false; innerDone := Bool.true } ~
+                        { : ntTok.tType = "SyntaxError";
+                          failSyntax(ntTok.file, ntTok.line, ntTok.col, ntTok.text);
+                          innerDone := Bool.true
+                        } ~
+                        { : innerLoop() })(unit)
+                     })(unit)
                   })(unit)
                })(unit)
             };
             innerLoop();
 
-            # Convert repeating choiceList into AstNode.tuple
-            `ssDone = oiLRef.get.at(0).subops.at(curIdx);
-            ({ : ssDone.hasChoicePos = Bool.true;
-               pAstLRef.get.at(ssDone.choicePos) | (
-                 { : $ = SlotVal.choiceList `cl;
-                   pAstLRef := setSlotAt(pAstLRef.get, ssDone.choicePos, SlotVal.node(AstNode.tuple(cl)))
-                 } ~
-                 { : unit }
-               )
-             } ~ { : unit })(unit);
-
-            indxRef +:= 1;
-            ({ : indxRef.get = oiLRef.get.at(0).subops.length;
-               ({ : tokHasRef.get = Bool.true; pushBack(tokRef.get) } ~ { : unit })(unit);
-               resultOi := oiLRef.get.at(0);
+            ({ : hasErrRef.get = Bool.true; finished := Bool.true } ~
+             { : oiLRef.get.length = 0;
+               failSyntax(tokRef.get.file, tokRef.get.line, tokRef.get.col, "syntax error near '" + tokRef.get.text + "'");
                finished := Bool.true
              } ~
-             { : outerLoop() })(unit)
+             { :
+               # Convert repeating choiceList into AstNode.tuple
+               `ssDone = oiLRef.get.at(0).subops.at(curIdx);
+               ({ : ssDone.hasChoicePos = Bool.true;
+                  pAstLRef.get.at(ssDone.choicePos) | (
+                    { : $ = SlotVal.choiceList `cl;
+                      pAstLRef := setSlotAt(pAstLRef.get, ssDone.choicePos, SlotVal.node(AstNode.tuple(cl)))
+                    } ~
+                    { : unit }
+                  )
+                } ~ { : unit })(unit);
+
+               indxRef +:= 1;
+               ({ : indxRef.get = oiLRef.get.at(0).subops.length;
+                  ({ : tokHasRef.get = Bool.true; pushBack(tokRef.get) } ~ { : unit })(unit);
+                  resultOi := oiLRef.get.at(0);
+                  finished := Bool.true
+                } ~
+                { : outerLoop() })(unit)
+             })(unit)
           })(unit)
+         })(unit)
+       })(unit)
        })(unit)
     };
     outerLoop();
-    (resultOi.get, pAstLRef.get)
+    (resultOi.get, pAstLRef.get, t0, lastConsumedRef.get)
   };
 
   # `getExpr(hasLeft, leftAst, hasPrio, prio, hasCtx, ctx, noneOK)` -> `(Bool * Any)`
@@ -694,11 +819,16 @@
 
     `eLoop = { :
       ({ : doneRef.get = Bool.true; unit } ~
+       { : hasErrRef.get = Bool.true; doneRef := Bool.true } ~
        { :
          (`hasT, `tok0) = nextNonComment(unit);
          ({ : hasT = Bool.false;
             outHasRef := hasLeftRef.get;
             outAstRef := leftRef.get;
+            doneRef := Bool.true
+          } ~
+          { : tok0.tType = "SyntaxError";
+            failSyntax(tok0.file, tok0.line, tok0.col, tok0.text);
             doneRef := Bool.true
           } ~
           { :
@@ -782,7 +912,7 @@
                           { : Bool.false })(unit);
 
                `ast = ({ : isLeaf = Bool.true;
-                         ({ : tok.tType = "Literal"; AstNode.literal(text) } ~
+                         `rawLeaf = ({ : tok.tType = "Literal"; AstNode.literal(text) } ~
                           { : tok.tType = "NewOperator";
                             (`intId, `newTbl) = registerNewOpToken(opTblRef.get, text);
                             opTblRef := newTbl;
@@ -797,37 +927,62 @@
                           { : tok.tType = "NewIdentifier"; attachLevel(AstNode.newIdent(text), tok.levelAnnot) } ~
                           { : tok.tType = "NewFreeIdentifier"; attachLevel(AstNode.freeIdent(text), tok.levelAnnot) } ~
                           { :
-                            eprint("wombat parser error at line " + toString(tok.line) + ": unexpected token '" + text + "' (" + tok.tType + ")");
-                            @⊥
-                          })(unit)
+                            failSyntax(tok.file, tok.line, tok.col, "unexpected token '" + text + "' (" + tok.tType + ")");
+                            doneRef := Bool.true;
+                            AstNode.underscore(unit)
+                          })(unit);
+                         wrapWithSpan(rawLeaf, tok.file, tok.line, tok.col, tok.line, tok.endCol, Bool.false, "", 0, 0, "")
                        } ~
                        { :
                          `useOiL = ({ : hasOiL.get = Bool.true; oiLRef.get } ~
                                     { : getMatchingOpInfos(opMap, text) })(unit);
                          pushBack(tok);
                          `callGetSubops = getSubopsRef.get;
-                         (`matchedOi, `pAstL) = callGetSubops(hasCtx, ctx, useOiL, hasLeftRef.get, leftRef.get);
-                         attachLevel(opFunL(matchedOi, pAstL), tok.levelAnnot)
+                         (`matchedOi, `pAstL, `firstTok, `lastTok) = callGetSubops(hasCtx, ctx, useOiL, hasLeftRef.get, leftRef.get);
+                         ({ : hasErrRef.get = Bool.true;
+                            doneRef := Bool.true;
+                            AstNode.underscore(unit)
+                          } ~
+                          { :
+                            `built = attachLevel(opFunL(matchedOi, pAstL), tok.levelAnnot);
+                            ({ : matchedOi.astFunKind = "none"; firstTok.text = "("; lastTok.text = ")";
+                               markExplicitParens(built, firstTok.file, firstTok.line, firstTok.col, lastTok.line, lastTok.endCol)
+                             } ~
+                             { : matchedOi.astFunKind = "none";
+                               built
+                             } ~
+                             { :
+                               `sp = computeOpSpan(matchedOi, pAstL, hasLeftRef.get, leftRef.get, firstTok, lastTok);
+                               wrapWithSpan(built, sp.file, sp.startLine, sp.startCol, sp.endLine, sp.endCol, Bool.false, sp.callKind, sp.opLine, sp.opCol, sp.opText)
+                             })(unit)
+                          })(unit)
                        })(unit);
 
-               (`hasNxt, `nxtTok) = nextNonComment(unit);
-               ({ : hasNxt = Bool.false;
-                  outHasRef := Bool.true;
-                  outAstRef := ast;
-                  doneRef := Bool.true
-                } ~
-                { : posSubop(nxtTok, hasCtx, ctx) = Bool.true;
-                  pushBack(nxtTok);
-                  outHasRef := Bool.true;
-                  outAstRef := ast;
-                  doneRef := Bool.true
-                } ~
+               ({ : hasErrRef.get = Bool.true; doneRef := Bool.true } ~
                 { :
-                  pushBack(nxtTok);
-                  hasLeftRef := Bool.true;
-                  leftRef := ast;
-                  noneOKRef := Bool.false;
-                  eLoop()
+                  (`hasNxt, `nxtTok) = nextNonComment(unit);
+                  ({ : hasNxt = Bool.false;
+                     outHasRef := Bool.true;
+                     outAstRef := ast;
+                     doneRef := Bool.true
+                   } ~
+                   { : nxtTok.tType = "SyntaxError";
+                     failSyntax(nxtTok.file, nxtTok.line, nxtTok.col, nxtTok.text);
+                     doneRef := Bool.true
+                   } ~
+                   { : posSubop(nxtTok, hasCtx, ctx) = Bool.true;
+                     pushBack(nxtTok);
+                     outHasRef := Bool.true;
+                     outAstRef := ast;
+                     doneRef := Bool.true
+                   } ~
+                   { :
+                     pushBack(nxtTok);
+                     hasLeftRef := Bool.true;
+                     leftRef := ast;
+                     noneOKRef := Bool.false;
+                     eLoop()
+                   })(unit)
                 })(unit)
              })(unit)
           })(unit)
@@ -841,23 +996,51 @@
   getSubopsRef := getSubops;
 
   (`okRoot, `rootExpr) = getExpr(Bool.false, unit, Bool.false, 0, Bool.false, unit, Bool.false);
-  ({ : okRoot = Bool.true;
-     AstNode.closure(@<AstClosureData :
-       hasDomain = Bool.false; domain = unit;
-       hasArrow = Bool.false; arrow = "";
-       hasCodomain = Bool.false; codomain = unit;
-       body = rootExpr;
-     >)
+  ({ : hasErrRef.get = Bool.true;
+     (Bool.false, unit, errInfoRef.get)
+   } ~
+   { : okRoot = Bool.true;
+     (Bool.true,
+      AstNode.closure(@<AstClosureData :
+        hasDomain = Bool.false; domain = unit;
+        hasArrow = Bool.false; arrow = "";
+        hasCodomain = Bool.false; codomain = unit;
+        body = rootExpr;
+      >),
+      emptyErr)
    } ~
    { :
-     eprint("wombat parser error: empty root expression");
-     @⊥
+     failSyntax("", 1, 0, "empty root expression");
+     (Bool.false, unit, errInfoRef.get)
    })(unit)
 };
 
-`parseFile = { String`wlibDir * String`filePath ~>> Any :
+`parseTokens = { List(Token)`toks ~>> Any :
+  (`ok, `ast, `err) = parseTokensResult(toks);
+  ok = Bool.true;
+  ast
+};
+
+`parseSourceResult = { String`wlibDir * String`filePath * String`src ~>> (Bool * Any * SyntaxErrInfo) :
+  `toks = lexSource(wlibDir, filePath, src);
+  parseTokensResult(toks)
+};
+
+`parseSource = { String`wlibDir * String`filePath * String`src ~>> Any :
+  (`ok, `ast, `err) = parseSourceResult(wlibDir, filePath, src);
+  ok = Bool.true;
+  ast
+};
+
+`parseFileResult = { String`wlibDir * String`filePath ~>> (Bool * Any * SyntaxErrInfo) :
   `toks = lexFile(wlibDir, filePath);
-  parseTokens(toks)
+  parseTokensResult(toks)
+};
+
+`parseFile = { String`wlibDir * String`filePath ~>> Any :
+  (`ok, `ast, `err) = parseFileResult(wlibDir, filePath);
+  ok = Bool.true;
+  ast
 };
 
 %^export all

@@ -17,18 +17,34 @@
 %^import wombat.std.map
 %^import wombat.std.io
 
+`SyntaxErrInfo = < : `file : String; `line : Nat; `col : Nat; `msg : String; >;
+`LAST_SYNTAX_ERR = static(SyntaxErrInfo, @<SyntaxErrInfo : file = ""; line = 1; col = 0; msg = "";>);
+`LEX_AUTO_SCIW = static(Bool, Bool.false);
+
+`clearSyntaxErr = { Unit _ ~>> Unit :
+  LAST_SYNTAX_ERR := @<SyntaxErrInfo : file = ""; line = 1; col = 0; msg = "";>;
+  unit
+};
+
+`recordSyntaxErr = { String`file * Nat`line * Nat`col * String`msg ~>> Unit :
+  LAST_SYNTAX_ERR := @<SyntaxErrInfo : file = file; line = line; col = col; msg = msg;>;
+  unit
+};
+
 `Token = < :
   `text : String;
   `tType : String;
+  `file : String;
   `line : Nat;
   `col : Nat;
+  `endCol : Nat;
   `indent : Int;
   `whiteB4 : Bool;
   `levelAnnot : String;
 >;
 
-`mkTok = { String`text * String`tType * Nat`line * Nat`col * Int`indent * Bool`whiteB4 * String`lvl =>> Token :
-  @<Token : text = text; tType = tType; line = line; col = col; indent = indent; whiteB4 = whiteB4; levelAnnot = lvl;>
+`mkTok = { String`text * String`tType * String`file * Nat`line * Nat`col * Nat`endCol * Int`indent * Bool`whiteB4 * String`lvl =>> Token :
+  @<Token : text = text; tType = tType; file = file; line = line; col = col; endCol = endCol; indent = indent; whiteB4 = whiteB4; levelAnnot = lvl;>
 };
 
 # --- Character classification helpers (ASCII + UTF-8 Greek/Unicode support) ---
@@ -310,26 +326,38 @@
    { : "" })(unit)
 };
 
-# Core recursive file lexer (returns List(Token) matching `src/lexer.py`!)
-`lexFileWithState = { String`wlibDir * String`filePath * Bool`isTop * Assignable(FinSet(String))`seenRef * Assignable(List(String))`opsRef * Assignable(List(Token))`outRef ~>> Unit :
+# Core recursive file/source lexer (returns List(Token) matching `src/lexer.py`!)
+`lexSourceWithState = { String`wlibDir * String`filePath * String`src * Bool`isTop * Assignable(FinSet(String))`seenRef * Assignable(List(String))`opsRef * Assignable(List(Token))`outRef ~>> Unit :
   `absPath = pathAbs(filePath);
   seenRef := seenRef.get.add(absPath);
-  `src = readFile(absPath);
+
+  # Auto-load pure-Wombat4 scientific engines before `wlib/sciw.wh` overrides `+ - * / ^` (when enabled for native compilation)
+  ({ : LEX_AUTO_SCIW.get = Bool.true; endsWith(absPath, "/sciw.wh") = Bool.true;
+     `allPath = pathJoin(pathDirname(absPath), "sciw/all.wh");
+     fileExists(allPath) = Bool.true;
+     `allAbs = pathAbs(allPath);
+     seenRef.get.has(allAbs) = Bool.false;
+     `allSrc = readFile(allAbs);
+     lexSourceWithState(wlibDir, allAbs, allSrc, Bool.false, seenRef, opsRef, outRef)
+   } ~ { : unit })(unit);
+
   `lines = strSplit(src, "\n");
 
   ({ : isTop = Bool.true;
-     outRef := listAppend(outRef.get, mkTok("!!SOF", "OperatorOnly", 0, 0, 0, Bool.false, ""))
+     outRef := listAppend(outRef.get, mkTok("!!SOF", "OperatorOnly", absPath, 0, 0, 0, 0, Bool.false, ""))
    } ~ { : unit })(unit);
 
   `lineNum = local Nat 0;
+  `lexErr = local(Bool, Bool.false);
   for `line in lines do
     lineNum +:= 1;
     `n = line.length;
     `indent0 = scanSpacesEnd(line, 0);
     `rest0 = strSlice(line, indent0, n);
 
-    # Skip empty lines and `#%` literate comments
-    ({ : indent0 >= n; unit } ~
+    # Skip remaining lines if a lex error already occurred, or empty lines and `#%` literate comments
+    ({ : lexErr.get = Bool.true; unit } ~
+     { : indent0 >= n; unit } ~
      { : startsWith(rest0, "#%") = Bool.true; unit } ~
      { : startsWith(rest0, "#") = Bool.true; unit } ~
 
@@ -339,8 +367,8 @@
        `pkg = strSplit(rawPkg, " ").at(0);
        `resolved = resolveImportPkg(pkg, wlibDir, absPath);
        ({ : resolved.length > 0; seenRef.get.has(resolved) = Bool.false;
-          lexFileWithState(wlibDir, resolved, Bool.false, seenRef, opsRef, outRef);
-          outRef := listAppend(outRef.get, mkTok(";", "OperatorOnly", 0, 0, 0, Bool.true, ""))
+          lexSourceWithState(wlibDir, resolved, readFile(resolved), Bool.false, seenRef, opsRef, outRef);
+          outRef := listAppend(outRef.get, mkTok(";", "OperatorOnly", absPath, 0, 0, 0, 0, Bool.true, ""))
         } ~ { : unit })(unit)
      } ~
 
@@ -351,7 +379,7 @@
                    { : pathJoin(pathDirname(absPath), incRel) })(unit);
        `incAbs = pathAbs(incPath);
        ({ : seenRef.get.has(incAbs) = Bool.false;
-          lexFileWithState(wlibDir, incAbs, Bool.false, seenRef, opsRef, outRef)
+          lexSourceWithState(wlibDir, incAbs, readFile(incAbs), Bool.false, seenRef, opsRef, outRef)
         } ~ { : unit })(unit)
      } ~
      { : startsWith(rest0, "%/token ") = Bool.true; unit } ~
@@ -379,7 +407,7 @@
                ({ : startsWith(cmdText, "operator ") = Bool.true;
                   opsRef := extractQuotedSubops(cmdText, opsRef.get)
                 } ~ { : unit })(unit);
-               outRef := listAppend(outRef.get, mkTok(cmdText, "MCTcmd", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               outRef := listAppend(outRef.get, mkTok(cmdText, "MCTcmd", absPath, lineNum.get, p, n, curIndent.get, whiteB4.get, ""));
                pos := n
              } ~
 
@@ -388,7 +416,7 @@
                `endIdx = indexOf(line, "%}", p + 2);
                `tokEnd = ({ : endIdx >= 0; endIdx + 2 } ~ { : n })(unit);
                `inner = ({ : endIdx >= 0; strSlice(line, p + 2, endIdx) } ~ { : strSlice(line, p + 2, n) })(unit);
-               outRef := listAppend(outRef.get, mkTok(inner, "Pragma", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               outRef := listAppend(outRef.get, mkTok(inner, "Pragma", absPath, lineNum.get, p, tokEnd, curIndent.get, whiteB4.get, ""));
                `spEnd = scanSpacesEnd(line, tokEnd);
                whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -402,7 +430,7 @@
                `tokEnd = ({ : endIdx >= 0; endIdx + 1 } ~ { : n })(unit);
                `inner = ({ : endIdx >= 0; strSlice(line, p + 3, endIdx) } ~ { : strSlice(line, p + 3, n) })(unit);
                opsRef := extractQuotedSubops(inner, opsRef.get);
-               outRef := listAppend(outRef.get, mkTok(inner, "ValueOperator", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               outRef := listAppend(outRef.get, mkTok(inner, "ValueOperator", absPath, lineNum.get, p, tokEnd, curIndent.get, whiteB4.get, ""));
                `spEnd = scanSpacesEnd(line, tokEnd);
                whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -416,7 +444,7 @@
                `tokEnd = ({ : endIdx >= 0; endIdx + 1 } ~ { : n })(unit);
                `inner = ({ : endIdx >= 0; strSlice(line, p + 2, endIdx) } ~ { : strSlice(line, p + 2, n) })(unit);
                opsRef := extractQuotedSubops(inner, opsRef.get);
-               outRef := listAppend(outRef.get, mkTok(inner, "NewOperator", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               outRef := listAppend(outRef.get, mkTok(inner, "NewOperator", absPath, lineNum.get, p, tokEnd, curIndent.get, whiteB4.get, ""));
                `spEnd = scanSpacesEnd(line, tokEnd);
                whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -428,7 +456,7 @@
              { : ch = "\"";
                `tokEnd = scanStringEnd(line, p);
                `lit = strSlice(line, p, tokEnd);
-               outRef := listAppend(outRef.get, mkTok(lit, "Literal", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               outRef := listAppend(outRef.get, mkTok(lit, "Literal", absPath, lineNum.get, p, tokEnd, curIndent.get, whiteB4.get, ""));
                `spEnd = scanSpacesEnd(line, tokEnd);
                whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -440,7 +468,7 @@
              { : isDigitByte(c0) = Bool.true;
                `tokEnd = scanNumberEnd(line, p);
                `lit = strSlice(line, p, tokEnd);
-               outRef := listAppend(outRef.get, mkTok(lit, "Literal", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               outRef := listAppend(outRef.get, mkTok(lit, "Literal", absPath, lineNum.get, p, tokEnd, curIndent.get, whiteB4.get, ""));
                `spEnd = scanSpacesEnd(line, tokEnd);
                whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -459,7 +487,7 @@
                `startId = ({ : line.charAt(p + 1) = "$"; p + 2 } ~ { : p + 1 })(unit);
                `tokEnd = scanIdentEnd(line, startId);
                `lit = strSlice(line, p, tokEnd);
-               outRef := listAppend(outRef.get, mkTok(lit, "Literal", lineNum.get, p, curIndent.get, whiteB4.get, ""));
+               outRef := listAppend(outRef.get, mkTok(lit, "Literal", absPath, lineNum.get, p, tokEnd, curIndent.get, whiteB4.get, ""));
                `spEnd = scanSpacesEnd(line, tokEnd);
                whiteB4 := ({ : spEnd > tokEnd; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -476,7 +504,7 @@
                `txt = strSlice(line, p, tokEnd);
                `lvl = scanUnivSuffix(line, tokEnd);
                `end2 = tokEnd + lvl.length;
-               outRef := listAppend(outRef.get, mkTok(txt, "Identifier", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               outRef := listAppend(outRef.get, mkTok(txt, "Identifier", absPath, lineNum.get, p, end2, curIndent.get, whiteB4.get, lvl));
                `spEnd = scanSpacesEnd(line, end2);
                whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -493,7 +521,7 @@
                `txt = strSlice(line, p + 2, tokEnd);
                `lvl = scanUnivSuffix(line, tokEnd);
                `end2 = tokEnd + lvl.length;
-               outRef := listAppend(outRef.get, mkTok(txt, "NewFreeIdentifier", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               outRef := listAppend(outRef.get, mkTok(txt, "NewFreeIdentifier", absPath, lineNum.get, p, end2, curIndent.get, whiteB4.get, lvl));
                `spEnd = scanSpacesEnd(line, end2);
                whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -510,7 +538,7 @@
                `txt = strSlice(line, p + 1, tokEnd);
                `lvl = scanUnivSuffix(line, tokEnd);
                `end2 = tokEnd + lvl.length;
-               outRef := listAppend(outRef.get, mkTok(txt, "NewIdentifier", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               outRef := listAppend(outRef.get, mkTok(txt, "NewIdentifier", absPath, lineNum.get, p, end2, curIndent.get, whiteB4.get, lvl));
                `spEnd = scanSpacesEnd(line, end2);
                whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -525,7 +553,7 @@
                `txt = strSlice(line, p, tokEnd);
                `lvl = scanUnivSuffix(line, tokEnd);
                `end2 = tokEnd + lvl.length;
-               outRef := listAppend(outRef.get, mkTok(txt, "Identifier", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               outRef := listAppend(outRef.get, mkTok(txt, "Identifier", absPath, lineNum.get, p, end2, curIndent.get, whiteB4.get, lvl));
                `spEnd = scanSpacesEnd(line, end2);
                whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -539,7 +567,7 @@
                `tokEnd = p + opHit.length;
                `lvl = scanUnivSuffix(line, tokEnd);
                `end2 = tokEnd + lvl.length;
-               outRef := listAppend(outRef.get, mkTok(opHit, "OperatorOnly", lineNum.get, p, curIndent.get, whiteB4.get, lvl));
+               outRef := listAppend(outRef.get, mkTok(opHit, "OperatorOnly", absPath, lineNum.get, p, end2, curIndent.get, whiteB4.get, lvl));
                `spEnd = scanSpacesEnd(line, end2);
                whiteB4 := ({ : spEnd > end2; Bool.true } ~ { : spEnd >= n; Bool.true } ~ { : Bool.false })(unit);
                curIndent := 0 - 1;
@@ -547,9 +575,15 @@
                scanLine()
              } ~
 
-             # Skip stray whitespace or fail on unknown token
+             # Skip stray whitespace or record unknown token cleanly as SyntaxError
              { : isSpaceByte(c0) = Bool.true; pos +:= 1; scanLine() } ~
-             { : eprint("wombat lexer error at line " + toString(lineNum.get) + ": " + rest); @⊥ })(unit)
+             { :
+               `errMsg = "unrecognized token: " + rest;
+               recordSyntaxErr(absPath, lineNum.get, p, errMsg);
+               outRef := listAppend(outRef.get, mkTok(errMsg, "SyntaxError", absPath, lineNum.get, p, n, curIndent.get, whiteB4.get, ""));
+               lexErr := Bool.true;
+               pos := n
+             })(unit)
           })(unit)
        };
        scanLine()
@@ -557,17 +591,28 @@
   od;
 
   ({ : isTop = Bool.true;
-     outRef := listAppend(outRef.get, mkTok("!!EOF", "OperatorOnly", lineNum.get + 1, 0, 0, Bool.true, ""))
+     outRef := listAppend(outRef.get, mkTok("!!EOF", "OperatorOnly", absPath, lineNum.get + 1, 0, 0, 0, Bool.true, ""))
    } ~ { : unit })(unit);
   unit
 };
 
-`lexFile = { String`wlibDir * String`filePath ~>> List(Token) :
+`lexFileWithState = { String`wlibDir * String`filePath * Bool`isTop * Assignable(FinSet(String))`seenRef * Assignable(List(String))`opsRef * Assignable(List(Token))`outRef ~>> Unit :
+  `absPath = pathAbs(filePath);
+  lexSourceWithState(wlibDir, absPath, readFile(absPath), isTop, seenRef, opsRef, outRef)
+};
+
+`lexSource = { String`wlibDir * String`filePath * String`src ~>> List(Token) :
+  clearSyntaxErr(unit);
   `seen = local FinSet(String) emptyFinSet;
   `ops = local List(String) [];
   `out = local List(Token) [];
-  lexFileWithState(wlibDir, filePath, Bool.true, seen, ops, out);
+  lexSourceWithState(wlibDir, filePath, src, Bool.true, seen, ops, out);
   out
+};
+
+`lexFile = { String`wlibDir * String`filePath ~>> List(Token) :
+  `absPath = pathAbs(filePath);
+  lexSource(wlibDir, absPath, readFile(absPath))
 };
 
 %^export all

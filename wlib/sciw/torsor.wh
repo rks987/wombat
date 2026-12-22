@@ -1,0 +1,281 @@
+# wlib/sciw/torsor.wh -- Affine Torsors (Point, Disp, TempC, Epoch) & SI Units
+# Pure Wombat4 port matching `docs/sciw.typ` and `src/wops.py`.
+
+%^package wombat.sciw.torsor
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.math
+%^import wombat.sciw.rat
+%^import wombat.sciw.linalg
+%^import wombat.sciw.ga
+
+`PointVal = < :
+  `coords : List(Float64);
+>;
+
+`AffineScalar = < :
+  `kind : String;       # "TempC" | "Epoch"
+  `val : Float64;
+  `diffDim : List(Int); # [0,0,0,0,1,0,0] for TempC (K), [0,0,1,0,0,0,0] for Epoch (s)
+>;
+
+`QuantityVal = < :
+  `val : Any;           # Float64 | TensorVal | FloatMV
+  `dim : List(Int);     # [m, kg, s, A, K, mol, cd]
+>;
+
+`isPointVal = { Any`x =>> Bool : valTag(x) == "struct:PointVal" };
+`isAffineScalar = { Any`x =>> Bool : valTag(x) == "struct:AffineScalar" };
+`isQuantityVal = { Any`x =>> Bool : valTag(x) == "struct:QuantityVal" };
+
+`DIM_ZERO = [0, 0, 0, 0, 0, 0, 0];
+`DIM_M    = [1, 0, 0, 0, 0, 0, 0];
+`DIM_KG   = [0, 1, 0, 0, 0, 0, 0];
+`DIM_S    = [0, 0, 1, 0, 0, 0, 0];
+`DIM_A    = [0, 0, 0, 1, 0, 0, 0];
+`DIM_K    = [0, 0, 0, 0, 1, 0, 0];
+`DIM_MOL  = [0, 0, 0, 0, 0, 1, 0];
+`DIM_CD   = [0, 0, 0, 0, 0, 0, 1];
+
+`dimAdd = { List(Int)`a * List(Int)`b ~>> List(Int) :
+  `out = local List(Int) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= 7; unit } ~
+     { : out := listAppend(out.get, a.at(i.get) + b.at(i.get)); i +:= 1; loop() })(unit)
+  };
+  loop();
+  out.get
+};
+
+`dimSub = { List(Int)`a * List(Int)`b ~>> List(Int) :
+  `out = local List(Int) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= 7; unit } ~
+     { : out := listAppend(out.get, a.at(i.get) - b.at(i.get)); i +:= 1; loop() })(unit)
+  };
+  loop();
+  out.get
+};
+
+`dimScale = { List(Int)`a * Int`k ~>> List(Int) :
+  `out = local List(Int) [];
+  for `e in a do out := listAppend(out.get, e × k) od;
+  out.get
+};
+
+`dimIsZero = { List(Int)`a ~>> Bool :
+  `ok = local(Bool, Bool.true);
+  for `e in a do ({ : e ≠ 0; ok := Bool.false } ~ { : unit })(unit) od;
+  ok.get
+};
+
+`makeQuantity = { Any`v * List(Int)`d ~>> Any :
+  ({ : dimIsZero(d) = Bool.true; v } ~
+   { : @<QuantityVal : val = v; dim = d;> })(unit)
+};
+
+`SI_UNIT_NAMES = ["m", "kg", "s", "A", "K", "mol", "cd"];
+
+`formatSiDim = { List(Int)`d ~>> String :
+  `ps = local List(String) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= 7; unit } ~
+     { :
+       `e = d.at(i.get);
+       ({ : e ≠ 0;
+          `nm = SI_UNIT_NAMES.at(i.get);
+          `tok = ({ : e = 1; nm } ~ { : nm + "^" + toString(e) })(unit);
+          ps := listAppend(ps.get, tok)
+        } ~ { : unit })(unit);
+       i +:= 1; loop()
+     })(unit)
+  };
+  loop();
+  ({ : ps.get.length = 0; "1" } ~ { : strJoin("·", ps.get) })(unit)
+};
+
+# --- Affine Point & Disp Constructors ---
+
+`scPoint = { List(Any)`xs ~>> PointVal :
+  `fs = local List(Float64) [];
+  for `x in xs do fs := listAppend(fs.get, asFloatVal(x)) od;
+  @<PointVal : coords = fs.get;>
+};
+
+`scDisp = { List(Any)`xs ~>> TensorVal :
+  vec(xs)
+};
+
+`pointSubPoint = { PointVal`q * PointVal`p ~>> TensorVal :
+  q.coords.length = p.coords.length;
+  `n = q.coords.length;
+  `out = local List(Float64) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { : out := listAppend(out.get, q.coords.at(i.get) - p.coords.at(i.get)); i +:= 1; loop() })(unit)
+  };
+  loop();
+  @<TensorVal : shape = [n]; variance = ["up"]; data = out.get;>
+};
+
+`pointShiftDisp = { PointVal`p * TensorVal`d * Bool`isSub ~>> PointVal :
+  d.shape.length = 1;
+  d.shape.at(0) = p.coords.length;
+  `n = p.coords.length;
+  `sgn = ({ : isSub = Bool.true; 0.0 - 1.0 } ~ { : 1.0 })(unit);
+  `out = local List(Float64) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { : out := listAppend(out.get, p.coords.at(i.get) + sgn × d.data.at(i.get)); i +:= 1; loop() })(unit)
+  };
+  loop();
+  @<PointVal : coords = out.get;>
+};
+
+`scLerp = { PointVal`p * PointVal`q * Any`tVal ~>> PointVal :
+  p.coords.length = q.coords.length;
+  `t = asFloatVal(tVal);
+  `n = p.coords.length;
+  `out = local List(Float64) [];
+  `i = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { :
+       `pi = p.coords.at(i.get);
+       `qi = q.coords.at(i.get);
+       out := listAppend(out.get, (1.0 - t) × pi + t × qi);
+       i +:= 1; loop()
+     })(unit)
+  };
+  loop();
+  @<PointVal : coords = out.get;>
+};
+
+`scAffineComb = { List(Any)`pairs ~>> PointVal :
+  pairs.length > 0;
+  (`w0, `p0) = pairs.at(0);
+  isPointVal(p0) = Bool.true;
+  `d = p0.coords.length;
+  `wSum = local(Float64, 0.0);
+  `acc = local List(Float64) [];
+  `k = local Nat 0;
+  `zL = { : ({ : k.get >= d; unit } ~ { : acc := listAppend(acc.get, 0.0); k +:= 1; zL() })(unit) };
+  zL();
+  for `pair in pairs do
+    (`wRaw, `pt) = pair;
+    isPointVal(pt) = Bool.true;
+    pt.coords.length = d;
+    `w = asFloatVal(wRaw);
+    wSum := wSum.get + w;
+    `i = local Nat 0;
+    `iL = { :
+      ({ : i.get >= d; unit } ~
+       { : acc := listSetAt(acc.get, i.get, acc.get.at(i.get) + w × pt.coords.at(i.get)); i +:= 1; iL() })(unit)
+    };
+    iL()
+  od;
+  mathAbs(wSum.get - 1.0) < 0.000000001;
+  @<PointVal : coords = acc.get;>
+};
+
+`scToPGA = { Any`x ~>> FloatMV :
+  ({ : isPointVal(x) = Bool.true;
+     `d = x.coords.length;
+     ({ : d = 3;
+        `px = x.coords.at(0); `py = x.coords.at(1); `pz = x.coords.at(2);
+        `acc = local(Map(Nat, Float64), emptyMap);
+        acc := acc.get.put(14, 1.0).put(13, 0.0 - px).put(11, py).put(7, 0.0 - pz);
+        mkFloatMV(SC_PGA3.sig, cleanFloatMap(acc.get))
+      } ~
+      { : d = 2;
+        `px = x.coords.at(0); `py = x.coords.at(1);
+        `acc = local(Map(Nat, Float64), emptyMap);
+        acc := acc.get.put(6, 1.0).put(5, 0.0 - px).put(3, py);
+        mkFloatMV(SC_PGA2.sig, cleanFloatMap(acc.get))
+      } ~ { : @⊥ })(unit)
+   } ~
+   { : isTensorVal(x) = Bool.true; x.shape.length = 1;
+     `d = x.shape.at(0);
+     ({ : d = 3;
+        `px = x.data.at(0); `py = x.data.at(1); `pz = x.data.at(2);
+        `acc = local(Map(Nat, Float64), emptyMap);
+        acc := acc.get.put(13, 0.0 - px).put(11, py).put(7, 0.0 - pz);
+        mkFloatMV(SC_PGA3.sig, cleanFloatMap(acc.get))
+      } ~
+      { : d = 2;
+        `px = x.data.at(0); `py = x.data.at(1);
+        `acc = local(Map(Nat, Float64), emptyMap);
+        acc := acc.get.put(5, 0.0 - px).put(3, py);
+        mkFloatMV(SC_PGA2.sig, cleanFloatMap(acc.get))
+      } ~ { : @⊥ })(unit)
+   } ~ { : @⊥ })(unit)
+};
+
+`scFromPGA = { FloatMV`mv ~>> Any :
+  `s = mv.sig;
+  `getCoeff = { Nat`mask ~>> Float64 :
+    `r = local(Float64, 0.0);
+    for `p in mv.terms do (`m, `c) = p; ({ : m = mask; r := c } ~ { : unit })(unit) od;
+    r.get
+  };
+  ({ : s.p = 3; s.q = 0; s.r = 1;
+     `w = getCoeff(14);
+     `x = 0.0 - getCoeff(13);
+     `y = getCoeff(11);
+     `z = 0.0 - getCoeff(7);
+     ({ : mathAbs(w) > GA_EPS;
+        @<PointVal : coords = [floatDiv(x, w), floatDiv(y, w), floatDiv(z, w)];>
+      } ~
+      { : @<TensorVal : shape = [3]; variance = ["up"]; data = [x, y, z];> })(unit)
+   } ~
+   { : s.p = 2; s.q = 0; s.r = 1;
+     `w = getCoeff(6);
+     `x = 0.0 - getCoeff(5);
+     `y = getCoeff(3);
+     ({ : mathAbs(w) > GA_EPS;
+        @<PointVal : coords = [floatDiv(x, w), floatDiv(y, w)];>
+      } ~
+      { : @<TensorVal : shape = [2]; variance = ["up"]; data = [x, y];> })(unit)
+   } ~ { : @⊥ })(unit)
+};
+
+# --- Additive Scalar Torsors (`TempC`, `Epoch`) ---
+
+`scTempC = { Any`v ~>> AffineScalar :
+  @<AffineScalar : kind = "TempC"; val = asFloatVal(v); diffDim = DIM_K;>
+};
+
+`scToKelvin = { AffineScalar`t ~>> QuantityVal :
+  t.kind = "TempC";
+  @<QuantityVal : val = t.val + 273.15; dim = DIM_K;>
+};
+
+`scEpoch = { Any`v ~>> AffineScalar :
+  @<AffineScalar : kind = "Epoch"; val = asFloatVal(v); diffDim = DIM_S;>
+};
+
+# --- SI Base Unit Values & `valueIn` ---
+
+`UNIT_M   = @<QuantityVal : val = 1.0; dim = DIM_M;>;
+`UNIT_KG  = @<QuantityVal : val = 1.0; dim = DIM_KG;>;
+`UNIT_S   = @<QuantityVal : val = 1.0; dim = DIM_S;>;
+`UNIT_A   = @<QuantityVal : val = 1.0; dim = DIM_A;>;
+`UNIT_K   = @<QuantityVal : val = 1.0; dim = DIM_K;>;
+`UNIT_MOL = @<QuantityVal : val = 1.0; dim = DIM_MOL;>;
+`UNIT_CD  = @<QuantityVal : val = 1.0; dim = DIM_CD;>;
+
+`scValueIn = { QuantityVal`q * QuantityVal`u ~>> Any :
+  q.dim = u.dim;
+  `uv = asFloatVal(u.val);
+  ({ : isTensorVal(q.val) = Bool.true; tensorScale(q.val, floatDiv(1.0, uv)) } ~
+   { : isFloatMV(q.val) = Bool.true; gaScale(q.val, floatDiv(1.0, uv)) } ~
+   { : floatDiv(asFloatVal(q.val), uv) })(unit)
+};
+
+%^export all

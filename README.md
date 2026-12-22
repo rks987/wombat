@@ -23,7 +23,7 @@
 - **Executable TLA+ temporal logic (`□%`, `◇%`, `◇□%`, `□◇%`, `↝%`):** Temporal properties over `TimeOrder` histories are first-class `Prop`s checked both symbolically (`--check-proofs`) and against concrete state spaces via a built-in Mini-TLC finite-state model checker (`--check-tla`).
 - **Honest approximate numbers (`Float64`, `Interval`, `Dist`/`RV`):** Machine floats (`Float64`), outward-rounded `Interval`s, and marginal probability distributions (`Dist`) do *not* falsely claim exact associative `+`/`×`. Instead, `FiniteFloat64 isa Rational` (pullback of `Float64` and `Real`), repeating non-associative `+'` and `×'` pass all flat operands at once (enabling single-rounding Shewchuk summation while preserving explicit nested rounding `(a +' b) +' c`), and correlated uncertainty is modeled via Markov-category random variables `RV(Ω, T) = Ω =>> T` with `Dist.pushforward` vs explicit independent `Dist.convolveAdd`.
 - **Scientific Wombat (`sciw.wh`) & Literate Wombat PDFs (`--literate`):** Including `wlib/sciw.wh` installs a Julia/Fortran-friendly operator environment with Matrices (`A \ b`), variance-tracked rank-$(p,q)$ Tensors, Geometric Algebra `Cl(p,q,r)`, Torsors & SI Units, plus exact algebraic physics libraries (`ClC`/`Cl(11,1)` spinors, 26D BosonicString/Virasoro oscillators, Lasenby STA-Octonions, and Baez $E_7$ three-generation structure). Literate `#%` LaTeX comments with live `@eval`/`@verify`/`@table` tags compile directly into publication-ready, execution-verified PDFs.
-- **Self-hosted native C99 compiler (`compiler_w/` + `runtime/`):** Wombat4 compiles itself to portable, `-Wall -Wextra -Werror`-clean C99 (`compiler_w/wombat_c.w`: lexer, dynamic mixfix parser, static checker for mugen universes/memory safety/streams/local effect encapsulation, and C99 codegen), achieving a verified **Stage 0 $\to$ Stage 1 $\to$ Stage 2 $\to$ Stage 3 bit-for-bit fixed point** (`stage2.c == stage3.c`, zero Python required at Stage 2+) backed by principled Class 1–4 optimizations (persistent 32-way HAMT `Map`/`FinSet`, bump-arena allocator, inline `~` fallback beta-reduction, inline statement `for` loops, direct method calls, and self tail-call elimination — yielding a 3.3×–3.5× native speedup).
+- **Self-hosted native C99 toolchain (`compiler_w/` + `wlib/sciw/` + `runtime/`):** Wombat4 compiles itself — including the lexer, dynamic mixfix parser, static checker (mugen universes, memory safety, streams, local effect encapsulation), precedence/bracketing linter (`lint`), Mitchell–Bénabou & TLA+ formal proof checker (`check-proofs`/`strict-proofs`), Mini-TLC finite-state TLA+ model checker (`check-tla`), JSON-RPC 2.0 Language Server (`lsp`), Literate Wombat PDF generator (`tex`/`literate`), full pure-Wombat4 scientific engines (`wlib/sciw/`: exact $\mathbb{Q}[i]$ Clifford algebras `ClC`, real `Cl(p,q,r)`, linear algebra/tensors, torsors/SI units, 26D BosonicString/Virasoro, Lasenby STA-Octonions, Baez $E_7$), and C99 codegen (`emit-c`/`build-c`) — into a single portable `-Wall -Wextra -Werror`-clean C99 binary (`build/wombat_c`) bootstrapped directly from `bootstrap/wombat_c.c` with **zero Python required**, achieving a verified **Stage 2 == Stage 3 bit-for-bit fixed point** backed by principled Class 1–4 optimizations (persistent 32-way HAMT `Map`/`FinSet`, bump-arena allocator, inline `~` fallback beta-reduction, inline statement `for` loops, direct method calls, dead-code elimination, and self tail-call elimination — yielding a 3.3×–3.5× native speedup).
 
 ## Repository Layout
 
@@ -34,14 +34,20 @@ docs/
   sciw.typ / .pdf         Scientific Wombat (`sciw`): Matrices, Tensors, GA Cl(p,q,r), Torsors, SI Units
   optimizations.typ/.pdf  Principled, sound compiler & runtime optimization architecture (Class 1–4)
   futurePlans.typ / .pdf  Long-term architecture, formal specification & self-hosting roadmap
-compiler_w/               Self-hosted Wombat4 compiler (Stage 1 -> Stage 2 -> Stage 3 fixed point)
-  ast.wh                  Algebraic AST (`DisjointUnion` + `Structure`) & universe-aware printer
-  lexer.wh                Self-hosted Wombat4 lexer (`%/include`, `%^import`, dynamic operators)
+compiler_w/               Self-hosted Wombat4 native toolchain (Stage 2 == Stage 3 fixed point, zero Python)
+  ast.wh                  Algebraic AST (`DisjointUnion` + `Structure`), source spans & universe-aware printer
+  lexer.wh                Self-hosted Wombat4 lexer (`%/include`, `%^import`, dynamic operators, in-memory buffers)
   operator.wh             Dynamic mixfix/repeating/choice operator table (`%^operator`, `%^overrideOperator`)
-  parser.wh               Self-hosted dynamic mixfix operator-precedence parser (100% AST parity)
+  parser.wh               Self-hosted dynamic mixfix operator-precedence parser (100% AST parity + span tracking)
   typecheck.wh            Self-hosted static checker (mugen universes, memory safety, streams, effect promotion)
-  codegen_c.wh            Self-hosted Wombat4 -> C99 codegen (inline `~`/`for`, direct methods, TCO)
-  wombat_c.w              Standalone native compiler CLI (`check`, `emit-c`, `build-c`)
+  lint.wh                 Self-hosted precedence, bracketing & layout linter (W001..W006 + Quick Fixes)
+  proof_core.wh           Self-hosted Mitchell–Bénabou term/formula normalization, substitution & alpha/eta equality
+  proof.wh                Self-hosted formal `Prop` & TLA+ proof checker (`$TBS` hole tracking, strict mode)
+  tla.wh                  Self-hosted Mini-TLC finite-state TLA+ model checker (BFS, Tarjan SCC, WF%/SF% fairness)
+  lsp.wh                  Self-hosted JSON-RPC 2.0 Language Server Protocol (stdio: diagnostics, hover, goto-def, inlay hints)
+  lit.wh                  Self-hosted Literate Wombat (`#%` LaTeX + live `@eval`/`@verify`/`@table` -> `.tex` & `.pdf`)
+  codegen_c.wh            Self-hosted Wombat4 -> C99 codegen (inline `~`/`for`, direct methods, TCO, sciw DCE)
+  wombat_c.w              All-in-one native CLI (`check`, `lint`, `check-proofs`, `strict-proofs`, `check-tla`, `lsp`, `tex`, `literate`, `emit-c`, `build-c`)
   lex_cli.w / parse_cli.w Standalone native lexer & parser CLIs
 bootstrap/
   wombat_c.c              Checked-in portable C99 bootstrap seed (compile with `cc`, zero Python!)
@@ -82,7 +88,17 @@ wlib/
     string.wh             Strings & POSIX regex utilities (`wombat.std.string`)
     list.wh               Higher-order & persistent list operations (`wombat.std.list`)
     map.wh                Persistent `Map` & `FinSet` backed by 32-way HAMT (`wombat.std.map`)
-    io.wh                 Thin OS/file/path/process `Action` boundary (`wombat.std.io`)
+    io.wh                 Thin OS/file/path/process/stdio `Action` boundary (`wombat.std.io`)
+    math.wh               Pure `<math.h>`, bitwise, and runtime introspection primitives (`wombat.std.math`)
+    json.wh               Pure Wombat4 RFC 8259 JSON parser & encoder (`wombat.std.json`)
+  sciw/                   Pure-Wombat4 scientific engines (compiled natively to C99!)
+    rat.wh                Exact Gaussian rationals Q[i] (`CFrac`)
+    linalg.wh             Vectors, Matrices, variance-tracked Tensors, `A \ b`, `det`, `inv`
+    ga.wh                 Real `Cl(p,q,r)` & exact Q[i] `ClC(p,q,r)` (`Cl11_1`, `STAC`, Witt spinors)
+    torsor.wh             Affine `Point`/`Disp`, `TempC`/`Epoch`, multiplicative SI `Quantity`
+    sym.wh                Exact 26D `BosonicString` oscillators, `Virasoro(c)` PBW/Verma, `A_n` roots
+    oct_e7.wh             Lasenby STA-Octonions (`G2`/`SU(3)` RREF) & Baez `E7` 3-generations
+    dispatch.wh / latex.wh / all.wh  Polymorphic sciw operators & live value -> LaTeX renderer
   spec/                   Formal mathematical & physics specifications (14 libraries)
     rigidity.wh           `SmallCategory`, locally small `Category`, `initialUniqueIso`
     nat.wh                Dedekind's 4-axiom `NatSpec`, arithmetic via `isEqual`, `Nat64`/`Fin`
@@ -115,8 +131,8 @@ examples/                 Runnable programs & live-verified Literate Wombat PDFs
   lasenby_sta_octonions.w / .pdf    Literate verification: Lasenby STA-Octonions in Cl(1,3)
   baez_e7_three_generations.w/.pdf  Literate verification: Baez E7 three-generation structure
   unified_sta_e7_clifford11_1.w/.pdf Literate synthesis bridging Lasenby, Baez & Hamilton
-tests/                    23 unittest suites (177 tests, zero external Python dependencies)
-  test_selfhost_*.py      Stage 0->3 bootstrap fixed point, lexer/parser parity & native typechecker
+tests/                    25 unittest suites (184 tests, zero external Python dependencies)
+  test_selfhost_*.py      Zero-Python C99-seed bootstrap, Stage 0->3 fixed point, frontend parity, native tools, LSP, sciw & literate PDFs
   test_codegen_c.py       C99 codegen, runtime, HAMT, TCO & optimization correctness
   test_pipeline.py / test_engine.py / test_topos_sizes.py / test_doc_snippets.py
   test_proofs.py / test_tla_checker.py / test_tla_proofs.py / test_multi_impl.py
@@ -129,10 +145,10 @@ tests/                    23 unittest suites (177 tests, zero external Python de
 
 ## Quick Start
 
-**Prerequisites:** A C99 compiler (`cc`) is all you need to bootstrap and run the self-hosted native compiler (zero Python!). Python 3 (zero external packages) is used for the test suite, interpreter, LSP, TLA+ model checker, and `--literate` tool. Optional: `typst` for `docs/*.pdf` and `pdflatex` for `--literate` PDFs.
+**Prerequisites:** A C99 compiler (`cc`) is all you need to bootstrap and run the entire native Wombat4 toolchain — compiler, static checker, linter, formal proof checker, Mini-TLC TLA+ model checker, LSP server, scientific engines, and Literate Wombat `.tex`/`.pdf` builder — with **zero Python**! Optional: `pandoc` + `typst` (or `pdflatex`) for `.pdf` output.
 
 ```bash
-# Bootstrap the native Wombat4 compiler directly from the C99 seed (ZERO Python!)
+# Bootstrap the all-in-one native Wombat4 toolchain directly from the C99 seed (ZERO Python!)
 make bootstrap
 # Or manually:
 #   cc -std=c99 -O2 -Iruntime bootstrap/wombat_c.c runtime/wombat_rt.c -lm -o build/wombat_seed
@@ -140,24 +156,21 @@ make bootstrap
 #   ./build/wombat_c emit-c wlib compiler_w/wombat_c.w build/wombat_stage3.c
 #   cmp build/wombat_c.c build/wombat_stage3.c   # 0 bytes diff (bit-for-bit fixed point!)
 
-# Use the pure native compiler (ZERO Python!) to static-check or compile any Wombat4 program
-./build/wombat_c check   wlib examples/topos_and_classes.w
-./build/wombat_c build-c wlib runtime my_prog.w /tmp/my_prog
+# Use the pure native toolchain (ZERO Python!) for compilation, linting, proofs, TLA+, LSP & literate PDFs
+./build/wombat_c check         wlib examples/topos_and_classes.w
+./build/wombat_c lint          wlib examples/tla_counter_and_mutex.w
+./build/wombat_c check-proofs  wlib examples/nat_monoid_clean.w
+./build/wombat_c strict-proofs wlib wlib/spec/rigidity.wh
+./build/wombat_c check-tla     wlib examples/tla_counter_and_mutex.w
+./build/wombat_c lsp           wlib
+./build/wombat_c literate      wlib runtime examples/clifford11_1_geometry.w /tmp/geom.pdf
+./build/wombat_c build-c       wlib runtime examples/sciw_ga_tensor_units.w /tmp/sciw_demo
 
-# Run the full test suite (177 tests, including both C99-seed and Python-Stage-0 bootstrap proofs)
+# Run the full test suite (184 tests, including zero-Python bootstrap, native LSP & native literate PDFs)
 make test
 
 # Refresh bootstrap/wombat_c.c at milestones after verifying the fixed point
 make update-seed
-
-# Run TLA+ model checking, size checking & precedence linter on Bounded Counter & Peterson's Mutex
-python3 src/wombat.py --lint --check-sizes --check-tla examples/tla_counter_and_mutex.w
-
-# Check formal Mitchell-Bénabou Prop proofs
-python3 src/wombat.py --check-sizes --check-proofs examples/nat_monoid_clean.w
-
-# Render a live-verified Literate Wombat PDF (requires pdflatex)
-python3 src/wombat.py --literate examples/clifford11_1_witt_demo.w -o /tmp/witt_demo.pdf
 
 # Build all specification & architecture PDFs (requires Typst)
 typst compile docs/techSpec.typ docs/techSpec.pdf
@@ -168,15 +181,15 @@ typst compile docs/futurePlans.typ docs/futurePlans.pdf
 
 ## Editor / LSP Setup
 
-`src/wlsp.py` is a zero-dependency pure-Python LSP server (stdio JSON-RPC 2.0) providing live syntax/lint/size/proof/TLA+ diagnostics, hover parse previews (`Parsed as: (...)`), ghost-parens inlay hints, go-to-definition, quick fixes, and `\box`/`\evil` Unicode snippets:
+`./build/wombat_c lsp wlib` is a pure-native, zero-Python LSP server (stdio JSON-RPC 2.0) providing live syntax/lint/size/proof/TLA+ diagnostics, hover parse previews (`Parsed as: (...)`), ghost-parens inlay hints, go-to-definition, quick fixes, and `\box`/`\evil` Unicode snippets (run `make bootstrap` first):
 
-- **VS Code:** See [editors/vscode/README.md](editors/vscode/README.md) (`cd editors/vscode && npm install`).
+- **VS Code:** See [editors/vscode/README.md](editors/vscode/README.md) (`cd editors/vscode && npm install`). Automatically launches `build/wombat_c lsp wlib` when built.
 - **Neovim (`nvim-lspconfig` / native `vim.lsp.start`):**
   ```lua
   vim.api.nvim_create_autocmd("FileType", {
     pattern = "wombat",
     callback = function()
-      vim.lsp.start({ name = "wombat4", cmd = { "python3", "src/wlsp.py" } })
+      vim.lsp.start({ name = "wombat4", cmd = { "build/wombat_c", "lsp", "wlib" } })
     end,
   })
   ```
@@ -188,8 +201,8 @@ typst compile docs/futurePlans.typ docs/futurePlans.pdf
   language-servers = ["wombat4-lsp"]
 
   [language-server.wombat4-lsp]
-  command = "python3"
-  args = ["src/wlsp.py"]
+  command = "build/wombat_c"
+  args = ["lsp", "wlib"]
   ```
 
 ## AI Assistant Skill (`wombat4`)

@@ -1,0 +1,1859 @@
+# compiler_w/tla.wh -- Self-Hosted Mini-TLC Finite-State TLA+ Model Checker
+# Mirrors `src/wtla.py` in pure Wombat4:
+#   - Canonical HAMT-indexed `TlaState` & `TlaVal` evaluator
+#   - DNF/conjunctive constraint solver for `Init(s)` and `Next(s, s')` (including `Or%`, `in%`, sub-actions)
+#   - BFS reachability with shortest safety counterexample traces (`□% Inv`)
+#   - Iterative Tarjan SCC + exact `WF%` / `SF%` fairness pruning for liveness
+#     (`◇% P`, `◇□% P`, `□◇% P`, `P ↝% Q`, `□%(P Implies% ◇% Q)`) with fair-lasso counterexamples
+
+%^package wombat.compiler.tla
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.compiler.ast
+
+# --- Values, States & Results ---
+
+`TlaVal = DisjointUnion(
+  .vInt -> Int,
+  .vBool -> Bool,
+  .vStr -> String,
+  .vTuple -> List(Any),
+  .vList -> List(Any),
+  .vState -> Any
+);
+
+`TlaState = < :
+  `key : String;
+  `fields : Map(String, TlaVal);
+  `sortedKeys : List(String);
+>;
+
+`TlaValRes = < : `ok : Bool; `val : TlaVal; >;
+`TlaBoolRes = < : `ok : Bool; `val : Bool; >;
+
+`FairSpec = < :
+  `kind : String;
+  `label : String;
+  `varsFn : Any;
+  `succsFn : Any;
+>;
+
+`ModelCheckResult = < :
+  `propertyName : String;
+  `kind : String;
+  `formula : String;
+  `ok : Bool;
+  `statesExplored : Nat;
+  `edgesExplored : Nat;
+  `counterexampleStem : List(TlaState);
+  `counterexampleCycle : List(TlaState);
+  `message : String;
+>;
+
+`TlaFileReport = < :
+  `ok : Bool;
+  `results : List(ModelCheckResult);
+  `errors : List(String);
+>;
+
+`ExtractedSpec = < :
+  `name : String;
+  `stateTypeName : String;
+  `fieldNames : List(String);
+  `initNode : Any;
+  `nextNode : Any;
+  `varsNode : Any;
+  `fairnessNodes : List(Any);
+>;
+
+`FairnessAst = < : `kind : String; `varsNode : Any; `actionNode : Any; >;
+`TlaObligation = < : `propName : String; `specName : String; `goalAst : Any; >;
+
+`TempExpr = DisjointUnion(
+  .statePred -> Any,
+  .tNot -> Any,
+  .tAnd -> Any,
+  .tOr -> Any,
+  .tImplies -> Any,
+  .tAlways -> Any,
+  .tEventually -> Any,
+  .tEventuallyAlways -> Any,
+  .tAlwaysEventually -> Any,
+  .tLeadsTo -> Any
+);
+
+`StatePredData = < : `fn : Any; `label : String; >;
+`TempPair = < : `left : Any; `right : Any; >;
+
+`TarjanFrame = < : `node : String; `nbrs : List(String); `pos : Nat; >;
+`TlaGraph = < :
+  `initKeys : List(String);
+  `stateByKey : Map(String, TlaState);
+  `reachable : FinSet(String);
+  `adj : Map(String, FinSet(String));
+  `parent : Map(String, String);
+  `edgeCount : Nat;
+  `fairness : List(FairSpec);
+  `fairNonStut : List(Map(String, FinSet(String)));
+>;
+
+# --- Operator Constants ---
+
+`T_OP_SPECIFY_TYPE = "{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}";
+`T_OP_PRODUCT = "{(80)[\"*\" repeating1 prepend](80)}";
+`T_OP_COMMA = "{(40)[\",\" repeating1 prepend](40)}";
+`T_OP_AND_PROP = "{(55)[\"And%\"](55)}";
+`T_OP_OR_PROP = "{(54)[\"Or%\"](54)}";
+`T_OP_IMPLIES = "{(52)[\"Implies%\"](51)}";
+`T_OP_IFF = "{(51)[\"Iff%\"](51)}";
+`T_OP_CMP_PROP = "{(60)[\"<%\"" + "|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}";
+`T_OP_IN_PROP = "{(60)[\"in%\"](60)}";
+`T_OP_LIST_LIT = "{[\"[\"] () [\",\" repeating0 prepend] () [\"]\"]}";
+`T_OP_ADD = "{(75)[\"+\"](75)}";
+`T_OP_SUB = "{(75)[\"-\"](76)}";
+`T_OP_MUL = "{(80)[\"×\"](80)}";
+`T_OP_DIV = "{(80)[\"/\"](81)}";
+`T_OP_POW = "{(85)[\"^\"](84)}";
+`T_OP_TOP = "{[\"⊤\"]}";
+`T_OP_BOTTOM = "{[\"⊥\"]}";
+`T_OP_ALWAYS = "{[\"□%\"](95)}";
+`T_OP_EVENTUALLY = "{[\"◇%\"](95)}";
+`T_OP_EVENTUALLY_ALWAYS = "{[\"◇□%\"](95)}";
+`T_OP_ALWAYS_EVENTUALLY = "{[\"□◇%\"](95)}";
+`T_OP_LEADS_TO = "{(51)[\"↝%\"](50)}";
+`T_OP_STEP_STUTTER = "{[\"[\"] () [\"]_\"](95)}";
+
+# --- Helpers ---
+
+`tOpId = { Any`node =>> String :
+  unwrapLevel(node) | (
+    { : $ = AstNode.call `cp;
+      unwrapLevel(cp.left) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" })
+    } ~ { : "" }
+  )
+};
+
+`tFlattenTuple = { Any`node =>> List(Any) :
+  `u = unwrapLevel(node);
+  ({ : tOpId(node) = T_OP_COMMA;
+     u | ({ : $ = AstNode.call `cp; unwrapLevel(cp.right) | ({ : $ = AstNode.tuple `ms; ms } ~ { : [cp.right] }) } ~ { : [node] })
+   } ~
+   { : u | ({ : $ = AstNode.tuple `ms; ms } ~ { : [node] }) })(unit)
+};
+
+`tStripQuotes = { String`s =>> String :
+  ({ : s.length >= 2; startsWith(s, "\"") = Bool.true; endsWith(s, "\"") = Bool.true;
+     strSlice(s, 1, s.length - 1) } ~
+   { : s })(unit)
+};
+
+`tSortStrings = { List(String)`xs ~>> List(String) :
+  `out = local List(String) [];
+  for `x in xs do
+    `cur = out.get;
+    `next = local List(String) [];
+    `placed = local(Bool, Bool.false);
+    for `el in cur do
+      ({ : placed.get = Bool.false; x < el; next := listAppend(next.get, x); placed := Bool.true } ~ { : unit })(unit);
+      next := listAppend(next.get, el)
+    od;
+    ({ : placed.get = Bool.false; next := listAppend(next.get, x) } ~ { : unit })(unit);
+    out := next.get
+  od;
+  out.get
+};
+
+`tlaValKey = { TlaVal`v =>> String :
+  v | (
+    { : $ = TlaVal.vInt `n; "I:" + toString(n) } ~
+    { : $ = TlaVal.vBool `b; ({ : b = Bool.true; "B:1" } ~ { : "B:0" })(unit) } ~
+    { : $ = TlaVal.vStr `s; "S:" + toString(s.length) + ":" + s } ~
+    { : $ = TlaVal.vTuple `xs; "T(" + strJoin(",", listMap({ Any`x =>> String : tlaValKey(x) }, xs)) + ")" } ~
+    { : $ = TlaVal.vList `xs; "L[" + strJoin(",", listMap({ Any`x =>> String : tlaValKey(x) }, xs)) + "]" } ~
+    { : $ = TlaVal.vState `st; "ST{" + st.key + "}" } ~
+    { : "?" }
+  )
+};
+
+`tlaStateDisplayRef = static(Any, unit);
+
+`tlaValDisplay = { TlaVal`v =>> String :
+  v | (
+    { : $ = TlaVal.vInt `n; toString(n) } ~
+    { : $ = TlaVal.vBool `b; ({ : b = Bool.true; "true" } ~ { : "false" })(unit) } ~
+    { : $ = TlaVal.vStr `s; "'" + s + "'" } ~
+    { : $ = TlaVal.vTuple `xs; "(" + strJoin(", ", listMap({ Any`x =>> String : tlaValDisplay(x) }, xs)) + ")" } ~
+    { : $ = TlaVal.vList `xs; "[" + strJoin(", ", listMap({ Any`x =>> String : tlaValDisplay(x) }, xs)) + "]" } ~
+    { : $ = TlaVal.vState `st; `d = tlaStateDisplayRef.get; d(st) } ~
+    { : "?" }
+  )
+};
+
+`tlaStateDisplay = { TlaState`st ~>> String :
+  `parts = local List(String) [];
+  for `k in st.sortedKeys do
+    parts := listAppend(parts.get, k + "=" + tlaValDisplay(st.fields.get(k)))
+  od;
+  "{" + strJoin(", ", parts.get) + "}"
+};
+
+tlaStateDisplayRef := tlaStateDisplay;
+
+`mkTlaState = { Map(String, TlaVal)`m * List(String)`sortedFieldNames ~>> TlaState :
+  `parts = local List(String) [];
+  for `k in sortedFieldNames do
+    parts := listAppend(parts.get, k + "=" + tlaValKey(m.get(k)))
+  od;
+  @<TlaState : key = strJoin("|", parts.get); fields = m; sortedKeys = sortedFieldNames;>
+};
+
+`tlaValEq = { TlaVal`a * TlaVal`b =>> Bool :
+  ({ : tlaValKey(a) = tlaValKey(b); Bool.true } ~ { : Bool.false })(unit)
+};
+
+`tExtractParamNames = { Bool`hasDom * Any`dom ~>> List(String) :
+  ({ : hasDom = Bool.false; [] } ~
+   { :
+     `parts = ({ : tOpId(dom) = T_OP_PRODUCT;
+                 unwrapLevel(dom) | ({ : $ = AstNode.call `cp; tFlattenTuple(cp.right) } ~ { : [dom] })
+               } ~ { : [dom] })(unit);
+     `out = local List(String) [];
+     for `p in parts do
+       unwrapLevel(p) | (
+         { : $ = AstNode.call `cp;
+           unwrapLevel(cp.right) | (
+             { : $ = AstNode.newIdent `nm; out := listAppend(out.get, nm) } ~
+             { : $ = AstNode.freeIdent `nm; out := listAppend(out.get, nm) } ~
+             { : unit }
+           )
+         } ~
+         { : $ = AstNode.newIdent `nm; out := listAppend(out.get, nm) } ~
+         { : $ = AstNode.ident `nm; out := listAppend(out.get, nm) } ~
+         { : unit }
+       )
+     od;
+     out.get
+   })(unit)
+};
+
+`tIntPow = { Int`base * Int`exp ~>> Int :
+  ({ : exp <= 0; 1 } ~
+   { :
+     `acc = local Int 1;
+     `k = local Int 0;
+     `loop = { :
+       ({ : k.get < exp; acc := acc.get × base; k +:= 1; loop() } ~ { : unit })(unit)
+     };
+     loop();
+     acc.get
+   })(unit)
+};
+
+`tParseInt = { String`s ~>> (Bool * Int) :
+  `n = s.length;
+  ({ : n = 0; (Bool.false, 0) } ~
+   { :
+     `neg = ({ : s.charAt(0) = "-"; Bool.true } ~ { : Bool.false })(unit);
+     `start = ({ : neg = Bool.true; 1 } ~ { : 0 })(unit);
+     ({ : start >= n; (Bool.false, 0) } ~
+      { :
+        `acc = local Int 0;
+        `ok = local(Bool, Bool.true);
+        `i = local Nat start;
+        `loop = { :
+          ({ : i.get < n; ok.get = Bool.true;
+             `c = charCode(s.charAt(i.get));
+             ({ : 48 <= c <= 57; acc := acc.get × 10 + (c - 48) } ~ { : ok := Bool.false })(unit);
+             i +:= 1; loop()
+           } ~ { : unit })(unit)
+        };
+        loop();
+        `val = ({ : neg = Bool.true; 0 - acc.get } ~ { : acc.get })(unit);
+        (ok.get, val)
+      })(unit)
+   })(unit)
+};
+
+# --- Iterative Tarjan SCC on `FinSet(String)` ---
+
+`tarjanSccs = { FinSet(String)`nodes * Map(String, FinSet(String))`adj ~>> List(FinSet(String)) :
+  `idxCounter = local Nat 0;
+  `indices = local Map(String, Nat) emptyMap;
+  `lowlink = local Map(String, Nat) emptyMap;
+  `onStack = local FinSet(String) emptyFinSet;
+  `stack = local List(String) [];
+  `sccs = local List(FinSet(String)) [];
+
+  `getFilteredNbrs = { String`u ~>> List(String) :
+    `out = local List(String) [];
+    ({ : adj.has(u) = Bool.true;
+       for `v in adj.get(u).toList do
+         ({ : nodes.has(v) = Bool.true; out := listAppend(out.get, v) } ~ { : unit })(unit)
+       od
+     } ~ { : unit })(unit);
+    out.get
+  };
+
+  for `start in nodes.toList do
+    ({ : indices.get.has(start) = Bool.false;
+       `cIdx = idxCounter.get;
+       idxCounter +:= 1;
+       indices := indices.get.put(start, cIdx);
+       lowlink := lowlink.get.put(start, cIdx);
+       stack := listAppend(stack.get, start);
+       onStack := onStack.get.add(start);
+       `callStack = local List(TarjanFrame) [@<TarjanFrame : node = start; nbrs = getFilteredNbrs(start); pos = 0;>];
+
+       `dfsLoop = { :
+         ({ : callStack.get.length = 0; unit } ~
+          { :
+            `csLen = callStack.get.length;
+            `top = callStack.get.at(csLen - 1);
+            `u = top.node;
+            ({ : top.pos < top.nbrs.length;
+               `w = top.nbrs.at(top.pos);
+               `updTop = @<TarjanFrame : node = u; nbrs = top.nbrs; pos = top.pos + 1;>;
+               callStack := listAppend(listSlice(callStack.get, 0, csLen - 1), updTop);
+               ({ : indices.get.has(w) = Bool.false;
+                  `wIdx = idxCounter.get;
+                  idxCounter +:= 1;
+                  indices := indices.get.put(w, wIdx);
+                  lowlink := lowlink.get.put(w, wIdx);
+                  stack := listAppend(stack.get, w);
+                  onStack := onStack.get.add(w);
+                  callStack := listAppend(callStack.get, @<TarjanFrame : node = w; nbrs = getFilteredNbrs(w); pos = 0;>)
+                } ~
+                { : onStack.get.has(w) = Bool.true;
+                  `wi = indices.get.get(w);
+                  `lu = lowlink.get.get(u);
+                  ({ : wi < lu; lowlink := lowlink.get.put(u, wi) } ~ { : unit })(unit)
+                } ~ { : unit })(unit);
+               dfsLoop()
+             } ~
+             { :
+               callStack := listSlice(callStack.get, 0, csLen - 1);
+               ({ : lowlink.get.get(u) = indices.get.get(u);
+                  `comp = local FinSet(String) emptyFinSet;
+                  `popLoop = { :
+                    `sLen = stack.get.length;
+                    `w = stack.get.at(sLen - 1);
+                    stack := listSlice(stack.get, 0, sLen - 1);
+                    onStack := onStack.get.remove(w);
+                    comp := comp.get.add(w);
+                    ({ : w = u; unit } ~ { : popLoop() })(unit)
+                  };
+                  popLoop();
+                  sccs := listAppend(sccs.get, comp.get)
+                } ~ { : unit })(unit);
+               ({ : callStack.get.length > 0;
+                  `par = callStack.get.at(callStack.get.length - 1).node;
+                  `lu = lowlink.get.get(u);
+                  `lp = lowlink.get.get(par);
+                  ({ : lu < lp; lowlink := lowlink.get.put(par, lu) } ~ { : unit })(unit)
+                } ~ { : unit })(unit);
+               dfsLoop()
+             })(unit)
+          })(unit)
+       };
+       dfsLoop()
+     } ~ { : unit })(unit)
+  od;
+  sccs.get
+};
+
+# --- Graph Path, Fair-SCC & Property Checkers ---
+
+`shortestPathFromInit = { TlaGraph`g * String`targetKey ~>> List(TlaState) :
+  `rev = local List(TlaState) [];
+  `cur = local String targetKey;
+  `loop = { :
+    rev := listAppend(rev.get, g.stateByKey.get(cur.get));
+    ({ : g.parent.has(cur.get) = Bool.true;
+       `par = g.parent.get(cur.get);
+       ({ : par.length > 0; cur := par; loop() } ~ { : unit })(unit)
+     } ~ { : unit })(unit)
+  };
+  loop();
+  listReverse(rev.get)
+};
+
+`shortestPathIn = { TlaGraph`g * List(String)`starts * FinSet(String)`targets * FinSet(String)`allowed ~>> (Bool * List(String)) :
+  `q = local List(String) [];
+  `qHead = local Nat 0;
+  `prev = local Map(String, String) emptyMap;
+  `earlyHit = local String "";
+  for `s in starts do
+    ({ : earlyHit.get.length = 0; allowed.has(s) = Bool.true;
+       ({ : targets.has(s) = Bool.true; earlyHit := s } ~
+        { : prev.get.has(s) = Bool.false;
+          prev := prev.get.put(s, "");
+          q := listAppend(q.get, s)
+        } ~ { : unit })(unit)
+     } ~ { : unit })(unit)
+  od;
+  ({ : earlyHit.get.length > 0; (Bool.true, [earlyHit.get]) } ~
+   { :
+     `foundTarget = local String "";
+     `bfs = { :
+       ({ : qHead.get >= q.get.length; unit } ~
+        { : foundTarget.get.length > 0; unit } ~
+        { :
+          `u = q.get.at(qHead.get);
+          qHead +:= 1;
+          ({ : g.adj.has(u) = Bool.true;
+             for `v in g.adj.get(u).toList do
+               ({ : foundTarget.get.length = 0; allowed.has(v) = Bool.true; prev.get.has(v) = Bool.false;
+                  prev := prev.get.put(v, u);
+                  ({ : targets.has(v) = Bool.true; foundTarget := v } ~
+                   { : q := listAppend(q.get, v) })(unit)
+                } ~ { : unit })(unit)
+             od
+           } ~ { : unit })(unit);
+          bfs()
+        })(unit)
+     };
+     bfs();
+     ({ : foundTarget.get.length = 0; (Bool.false, []) } ~
+      { :
+        `rev = local List(String) [];
+        `cur = local(String, foundTarget.get);
+        `trace = { :
+          rev := listAppend(rev.get, cur.get);
+          `p = prev.get.get(cur.get);
+          ({ : p.length > 0; cur := p; trace() } ~ { : unit })(unit)
+        };
+        trace();
+        (Bool.true, listReverse(rev.get))
+      })(unit)
+   })(unit)
+};
+
+`keysToStates = { TlaGraph`g * List(String)`ks ~>> List(TlaState) :
+  `out = local List(TlaState) [];
+  for `k in ks do out := listAppend(out.get, g.stateByKey.get(k)) od;
+  out.get
+};
+
+`isNontrivialScc = { TlaGraph`g * FinSet(String)`comp =>> Bool :
+  ({ : comp.size > 1; Bool.true } ~
+   { : comp.size = 1;
+     `only = comp.toList.at(0);
+     ({ : g.adj.has(only) = Bool.true; g.adj.get(only).has(only) } ~ { : Bool.false })(unit)
+   } ~ { : Bool.false })(unit)
+};
+
+`setsIntersect = { FinSet(String)`a * FinSet(String)`b ~>> Bool :
+  `hit = local(Bool, Bool.false);
+  for `x in a.toList do
+    ({ : hit.get = Bool.false; b.has(x) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+  od;
+  hit.get
+};
+
+`findFairScc = { TlaGraph`g * FinSet(String)`allowed * Bool`hasMustHit * FinSet(String)`mustHit ~>> (Bool * FinSet(String)) :
+  `work = local List(FinSet(String)) [allowed];
+  `wHead = local Nat 0;
+  `foundOk = local(Bool, Bool.false);
+  `foundComp = local FinSet(String) emptyFinSet;
+
+  `wLoop = { :
+    ({ : wHead.get >= work.get.length; unit } ~
+     { : foundOk.get = Bool.true; unit } ~
+     { :
+       `sub = work.get.at(wHead.get);
+       wHead +:= 1;
+       ({ : sub.size > 0;
+          `sccs = tarjanSccs(sub, g.adj);
+          for `comp in sccs do
+            ({ : foundOk.get = Bool.false; isNontrivialScc(g, comp) = Bool.true;
+               `hitsOk = ({ : hasMustHit = Bool.false; Bool.true } ~ { : setsIntersect(comp, mustHit) })(unit);
+               ({ : hitsOk = Bool.true;
+                  `pruned = local(Bool, Bool.false);
+                  `rejected = local(Bool, Bool.false);
+                  `fi = local Nat 0;
+                  `fLoop = { :
+                    ({ : fi.get >= g.fairness.length; unit } ~
+                     { : pruned.get = Bool.true; unit } ~
+                     { : rejected.get = Bool.true; unit } ~
+                     { :
+                       `fspec = g.fairness.at(fi.get);
+                       `ftab = g.fairNonStut.at(fi.get);
+                       `taken = local(Bool, Bool.false);
+                       `enabledCount = local Nat 0;
+                       `enabledSet = local FinSet(String) emptyFinSet;
+                       for `u in comp.toList do
+                         ({ : ftab.has(u) = Bool.true;
+                            `fSuccs = ftab.get(u);
+                            ({ : fSuccs.size > 0;
+                               enabledCount +:= 1;
+                               enabledSet := enabledSet.get.add(u);
+                               ({ : taken.get = Bool.false; setsIntersect(fSuccs, comp) = Bool.true; taken := Bool.true } ~ { : unit })(unit)
+                             } ~ { : unit })(unit)
+                          } ~ { : unit })(unit)
+                       od;
+                       ({ : taken.get = Bool.true; unit } ~
+                        { : fspec.kind = "WF%";
+                          ({ : enabledCount.get = comp.size; rejected := Bool.true } ~ { : unit })(unit)
+                        } ~
+                        { :
+                          # SF%: prune all enabled states and re-decompose!
+                          ({ : enabledCount.get > 0;
+                             `rem = local FinSet(String) emptyFinSet;
+                             for `u in comp.toList do
+                               ({ : enabledSet.get.has(u) = Bool.false; rem := rem.get.add(u) } ~ { : unit })(unit)
+                             od;
+                             ({ : rem.get.size > 0; work := listAppend(work.get, rem.get) } ~ { : unit })(unit);
+                             pruned := Bool.true
+                           } ~ { : unit })(unit)
+                        })(unit);
+                       fi +:= 1; fLoop()
+                     })(unit)
+                  };
+                  fLoop();
+                  ({ : rejected.get = Bool.false; pruned.get = Bool.false;
+                     foundOk := Bool.true; foundComp := comp
+                   } ~ { : unit })(unit)
+                } ~ { : unit })(unit)
+             } ~ { : unit })(unit)
+          od
+        } ~ { : unit })(unit);
+       wLoop()
+     })(unit)
+  };
+  wLoop();
+  (foundOk.get, foundComp.get)
+};
+
+`buildCycleInScc = { TlaGraph`g * FinSet(String)`comp * String`startKey ~>> List(TlaState) :
+  ({ : comp.size <= 1; [g.stateByKey.get(startKey)] } ~
+   { :
+     `waypoints = local List(Any) [];
+     `fi = local Nat 0;
+     `fLoop = { :
+       ({ : fi.get >= g.fairness.length; unit } ~
+        { :
+          `fspec = g.fairness.at(fi.get);
+          `ftab = g.fairNonStut.at(fi.get);
+          `enCount = local Nat 0;
+          for `u in comp.toList do
+            ({ : ftab.has(u) = Bool.true; ftab.get(u).size > 0; enCount +:= 1 } ~ { : unit })(unit)
+          od;
+          `needsEdge = ({ : fspec.kind = "WF%"; enCount.get = comp.size; Bool.true } ~
+                        { : fspec.kind = "SF%"; enCount.get > 0; Bool.true } ~
+                        { : Bool.false })(unit);
+          ({ : needsEdge = Bool.true;
+             `added = local(Bool, Bool.false);
+             for `u in comp.toList do
+               ({ : added.get = Bool.false; ftab.has(u) = Bool.true;
+                  for `v in ftab.get(u).toList do
+                    ({ : added.get = Bool.false; comp.has(v) = Bool.true;
+                       waypoints := listAppend(waypoints.get, (u, v));
+                       added := Bool.true
+                     } ~ { : unit })(unit)
+                  od
+                } ~ { : unit })(unit)
+             od
+           } ~ { : unit })(unit);
+          fi +:= 1; fLoop()
+        })(unit)
+     };
+     fLoop();
+
+     `cycle = local List(String) [startKey];
+     `cur = local String startKey;
+     for `wp in waypoints.get do
+       (`u, `v) = wp;
+       (`okS, `seg) = shortestPathIn(g, [cur.get], emptyFinSet.add(u), comp);
+       ({ : okS = Bool.true; seg.length > 1;
+          for `k in listSlice(seg, 1, seg.length) do cycle := listAppend(cycle.get, k) od
+        } ~ { : unit })(unit);
+       cycle := listAppend(cycle.get, v);
+       cur := v
+     od;
+     ({ : cycle.get.length = 1; g.adj.has(cur.get) = Bool.true;
+        `stepped = local(Bool, Bool.false);
+        for `nxt in g.adj.get(cur.get).toList do
+          ({ : stepped.get = Bool.false; comp.has(nxt) = Bool.true; nxt ≠ cur.get;
+             cycle := listAppend(cycle.get, nxt);
+             cur := nxt;
+             stepped := Bool.true
+           } ~ { : unit })(unit)
+        od
+      } ~ { : unit })(unit);
+     (`okB, `back) = shortestPathIn(g, [cur.get], emptyFinSet.add(startKey), comp);
+     ({ : okB = Bool.true; back.length > 2;
+        for `k in listSlice(back, 1, back.length - 1) do cycle := listAppend(cycle.get, k) od
+      } ~ { : unit })(unit);
+     keysToStates(g, cycle.get)
+   })(unit)
+};
+
+`tlaCheckSafety = { TlaGraph`g * Any`invFn * String`propName * String`label ~>> ModelCheckResult :
+  `q = local(List(String), g.initKeys);
+  `qHead = local Nat 0;
+  `seen = local(FinSet(String), finSetFromList(g.initKeys));
+  `badKey = local String "";
+  `bfs = { :
+    ({ : qHead.get >= q.get.length; unit } ~
+     { : badKey.get.length > 0; unit } ~
+     { :
+       `sk = q.get.at(qHead.get);
+       qHead +:= 1;
+       `st = g.stateByKey.get(sk);
+       ({ : invFn(st) = Bool.false; badKey := sk } ~
+        { :
+          ({ : g.adj.has(sk) = Bool.true;
+             for `nk in g.adj.get(sk).toList do
+               ({ : seen.get.has(nk) = Bool.false;
+                  seen := seen.get.add(nk);
+                  q := listAppend(q.get, nk)
+                } ~ { : unit })(unit)
+             od
+           } ~ { : unit })(unit)
+        })(unit);
+       bfs()
+     })(unit)
+  };
+  bfs();
+  ({ : badKey.get.length > 0;
+     `trace = shortestPathFromInit(g, badKey.get);
+     @<ModelCheckResult :
+       propertyName = propName; kind = "safety"; formula = "□%(" + label + ")";
+       ok = Bool.false; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = trace; counterexampleCycle = [];
+       message = "Safety violated at " + tlaStateDisplay(g.stateByKey.get(badKey.get)) + " (minimal trace length " + toString(trace.length) + ")";
+     >
+   } ~
+   { :
+     @<ModelCheckResult :
+       propertyName = propName; kind = "safety"; formula = "□%(" + label + ")";
+       ok = Bool.true; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = []; counterexampleCycle = [];
+       message = "OK (" + toString(g.reachable.size) + " reachable states, " + toString(g.edgeCount) + " transitions)";
+     >
+   })(unit)
+};
+
+`tlaCheckEventually = { TlaGraph`g * Any`predFn * String`propName * String`label ~>> ModelCheckResult :
+  `notP = local FinSet(String) emptyFinSet;
+  for `sk in g.reachable.toList do
+    ({ : predFn(g.stateByKey.get(sk)) = Bool.false; notP := notP.get.add(sk) } ~ { : unit })(unit)
+  od;
+  `q = local List(String) [];
+  `reach = local FinSet(String) emptyFinSet;
+  for `s0 in g.initKeys do
+    ({ : notP.get.has(s0) = Bool.true; reach.get.has(s0) = Bool.false;
+       reach := reach.get.add(s0); q := listAppend(q.get, s0)
+     } ~ { : unit })(unit)
+  od;
+  `qHead = local Nat 0;
+  `bfs = { :
+    ({ : qHead.get >= q.get.length; unit } ~
+     { :
+       `u = q.get.at(qHead.get);
+       qHead +:= 1;
+       ({ : g.adj.has(u) = Bool.true;
+          for `v in g.adj.get(u).toList do
+            ({ : notP.get.has(v) = Bool.true; reach.get.has(v) = Bool.false;
+               reach := reach.get.add(v); q := listAppend(q.get, v)
+             } ~ { : unit })(unit)
+          od
+        } ~ { : unit })(unit);
+       bfs()
+     })(unit)
+  };
+  bfs();
+  (`hasBad, `badScc) = findFairScc(g, reach.get, Bool.false, emptyFinSet);
+  ({ : hasBad = Bool.true;
+     (`okP, `stemKs) = shortestPathIn(g, g.initKeys, badScc, reach.get);
+     `useStem = ({ : okP = Bool.true; stemKs } ~ { : [badScc.toList.at(0)] })(unit);
+     `stem = keysToStates(g, useStem);
+     `cycle = buildCycleInScc(g, badScc, useStem.at(useStem.length - 1));
+     @<ModelCheckResult :
+       propertyName = propName; kind = "liveness"; formula = "◇%(" + label + ")";
+       ok = Bool.false; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = stem; counterexampleCycle = cycle;
+       message = "Liveness ◇%(" + label + ") violated by fair lasso (stem=" + toString(stem.length) + ", cycle=" + toString(cycle.length) + ")";
+     >
+   } ~
+   { :
+     @<ModelCheckResult :
+       propertyName = propName; kind = "liveness"; formula = "◇%(" + label + ")";
+       ok = Bool.true; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = []; counterexampleCycle = [];
+       message = "OK (" + toString(g.reachable.size) + " reachable states)";
+     >
+   })(unit)
+};
+
+`tlaCheckEventuallyAlways = { TlaGraph`g * Any`predFn * String`propName * String`label ~>> ModelCheckResult :
+  `notP = local FinSet(String) emptyFinSet;
+  for `sk in g.reachable.toList do
+    ({ : predFn(g.stateByKey.get(sk)) = Bool.false; notP := notP.get.add(sk) } ~ { : unit })(unit)
+  od;
+  (`hasBad, `badScc) = findFairScc(g, g.reachable, Bool.true, notP.get);
+  ({ : hasBad = Bool.true;
+     `hitKey = local String "";
+     for `k in badScc.toList do
+       ({ : hitKey.get.length = 0; notP.get.has(k) = Bool.true; hitKey := k } ~ { : unit })(unit)
+     od;
+     `stem = shortestPathFromInit(g, hitKey.get);
+     `cycle = buildCycleInScc(g, badScc, hitKey.get);
+     @<ModelCheckResult :
+       propertyName = propName; kind = "liveness"; formula = "◇□%(" + label + ")";
+       ok = Bool.false; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = stem; counterexampleCycle = cycle;
+       message = "Liveness ◇□%(" + label + ") violated by fair lasso visiting ¬(" + label + ") at " + tlaStateDisplay(g.stateByKey.get(hitKey.get));
+     >
+   } ~
+   { :
+     @<ModelCheckResult :
+       propertyName = propName; kind = "liveness"; formula = "◇□%(" + label + ")";
+       ok = Bool.true; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = []; counterexampleCycle = [];
+       message = "OK (" + toString(g.reachable.size) + " reachable states)";
+     >
+   })(unit)
+};
+
+`tlaCheckAlwaysEventually = { TlaGraph`g * Any`predFn * String`propName * String`label ~>> ModelCheckResult :
+  `notP = local FinSet(String) emptyFinSet;
+  for `sk in g.reachable.toList do
+    ({ : predFn(g.stateByKey.get(sk)) = Bool.false; notP := notP.get.add(sk) } ~ { : unit })(unit)
+  od;
+  (`hasBad, `badScc) = findFairScc(g, notP.get, Bool.false, emptyFinSet);
+  ({ : hasBad = Bool.true;
+     `entry = badScc.toList.at(0);
+     `stem = shortestPathFromInit(g, entry);
+     `cycle = buildCycleInScc(g, badScc, entry);
+     @<ModelCheckResult :
+       propertyName = propName; kind = "liveness"; formula = "□◇%(" + label + ")";
+       ok = Bool.false; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = stem; counterexampleCycle = cycle;
+       message = "Liveness □◇%(" + label + ") violated by fair lasso trapped in ¬(" + label + ") at " + tlaStateDisplay(g.stateByKey.get(entry));
+     >
+   } ~
+   { :
+     @<ModelCheckResult :
+       propertyName = propName; kind = "liveness"; formula = "□◇%(" + label + ")";
+       ok = Bool.true; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = []; counterexampleCycle = [];
+       message = "OK (" + toString(g.reachable.size) + " reachable states)";
+     >
+   })(unit)
+};
+
+`tlaCheckLeadsTo = { TlaGraph`g * Any`pFn * Any`qFn * String`propName * String`pLbl * String`qLbl ~>> ModelCheckResult :
+  `notQ = local FinSet(String) emptyFinSet;
+  `pNotQ = local List(String) [];
+  for `sk in g.reachable.toList do
+    `st = g.stateByKey.get(sk);
+    ({ : qFn(st) = Bool.false;
+       notQ := notQ.get.add(sk);
+       ({ : pFn(st) = Bool.true; pNotQ := listAppend(pNotQ.get, sk) } ~ { : unit })(unit)
+     } ~ { : unit })(unit)
+  od;
+  ({ : pNotQ.get.length = 0;
+     @<ModelCheckResult :
+       propertyName = propName; kind = "liveness"; formula = "(" + pLbl + " ↝% " + qLbl + ")";
+       ok = Bool.true; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+       counterexampleStem = []; counterexampleCycle = [];
+       message = "OK (" + toString(g.reachable.size) + " reachable states)";
+     >
+   } ~
+   { :
+     `q = local(List(String), pNotQ.get);
+     `reach = local(FinSet(String), finSetFromList(pNotQ.get));
+     `qHead = local Nat 0;
+     `bfs = { :
+       ({ : qHead.get >= q.get.length; unit } ~
+        { :
+          `u = q.get.at(qHead.get);
+          qHead +:= 1;
+          ({ : g.adj.has(u) = Bool.true;
+             for `v in g.adj.get(u).toList do
+               ({ : notQ.get.has(v) = Bool.true; reach.get.has(v) = Bool.false;
+                  reach := reach.get.add(v); q := listAppend(q.get, v)
+                } ~ { : unit })(unit)
+             od
+           } ~ { : unit })(unit);
+          bfs()
+        })(unit)
+     };
+     bfs();
+     (`hasBad, `badScc) = findFairScc(g, reach.get, Bool.false, emptyFinSet);
+     ({ : hasBad = Bool.true;
+        (`okM, `midKs) = shortestPathIn(g, pNotQ.get, badScc, reach.get);
+        `useMid = ({ : okM = Bool.true; midKs } ~ { : [badScc.toList.at(0)] })(unit);
+        `prefix = shortestPathFromInit(g, useMid.at(0));
+        `midTail = ({ : useMid.length > 1; keysToStates(g, listSlice(useMid, 1, useMid.length)) } ~ { : [] })(unit);
+        `stem = listConcat(prefix, midTail);
+        `cycle = buildCycleInScc(g, badScc, useMid.at(useMid.length - 1));
+        @<ModelCheckResult :
+          propertyName = propName; kind = "liveness"; formula = "(" + pLbl + " ↝% " + qLbl + ")";
+          ok = Bool.false; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+          counterexampleStem = stem; counterexampleCycle = cycle;
+          message = "Liveness (" + pLbl + " ↝% " + qLbl + ") violated from " + tlaStateDisplay(g.stateByKey.get(useMid.at(0))) + " (stem=" + toString(stem.length) + ", cycle=" + toString(cycle.length) + ")";
+        >
+      } ~
+      { :
+        @<ModelCheckResult :
+          propertyName = propName; kind = "liveness"; formula = "(" + pLbl + " ↝% " + qLbl + ")";
+          ok = Bool.true; statesExplored = g.reachable.size; edgesExplored = g.edgeCount;
+          counterexampleStem = []; counterexampleCycle = [];
+          message = "OK (" + toString(g.reachable.size) + " reachable states)";
+        >
+      })(unit)
+   })(unit)
+};
+
+# --- Explore Finite State Graph via BFS ---
+
+`exploreTlaGraph = { List(TlaState)`initStates * Any`nextFn * List(FairSpec)`fairness * Nat`maxStates ~>> (Bool * TlaGraph * String) :
+  `initKeys = local List(String) [];
+  `stateByKey = local Map(String, TlaState) emptyMap;
+  `reachable = local FinSet(String) emptyFinSet;
+  `parent = local Map(String, String) emptyMap;
+  `adj = local Map(String, FinSet(String)) emptyMap;
+  `q = local List(String) [];
+
+  for `s0 in initStates do
+    ({ : reachable.get.has(s0.key) = Bool.false;
+       reachable := reachable.get.add(s0.key);
+       stateByKey := stateByKey.get.put(s0.key, s0);
+       parent := parent.get.put(s0.key, "");
+       initKeys := listAppend(initKeys.get, s0.key);
+       q := listAppend(q.get, s0.key)
+     } ~ { : unit })(unit)
+  od;
+
+  `qHead = local Nat 0;
+  `edges = local Nat 0;
+  `overflow = local(Bool, Bool.false);
+
+  `bfs = { :
+    ({ : qHead.get >= q.get.length; unit } ~
+     { : reachable.get.size > maxStates; overflow := Bool.true } ~
+     { :
+       `sk = q.get.at(qHead.get);
+       qHead +:= 1;
+       `s = stateByKey.get.get(sk);
+       `succs = local(FinSet(String), emptyFinSet.add(sk));
+       for `sp in nextFn(s) do
+         succs := succs.get.add(sp.key);
+         ({ : reachable.get.has(sp.key) = Bool.false;
+            reachable := reachable.get.add(sp.key);
+            stateByKey := stateByKey.get.put(sp.key, sp);
+            parent := parent.get.put(sp.key, sk);
+            q := listAppend(q.get, sp.key)
+          } ~ { : unit })(unit)
+       od;
+       adj := adj.get.put(sk, succs.get);
+       edges +:= succs.get.size;
+       bfs()
+     })(unit)
+  };
+  bfs();
+
+  `fairTables = local List(Map(String, FinSet(String))) [];
+  ({ : overflow.get = Bool.false;
+     for `fspec in fairness do
+       `ftab = local Map(String, FinSet(String)) emptyMap;
+       `vFn = fspec.varsFn;
+       `sFn = fspec.succsFn;
+       for `sk in reachable.get.toList do
+         `s = stateByKey.get.get(sk);
+         `vsKey = tlaValKey(vFn(s));
+         `ns = local FinSet(String) emptyFinSet;
+         for `sp in sFn(s) do
+           ({ : reachable.get.has(sp.key) = Bool.true;
+                tlaValKey(vFn(sp)) ≠ vsKey;
+              ns := ns.get.add(sp.key)
+            } ~ { : unit })(unit)
+         od;
+         ftab := ftab.get.put(sk, ns.get)
+       od;
+       fairTables := listAppend(fairTables.get, ftab.get)
+     od
+   } ~ { : unit })(unit);
+
+  `graph = @<TlaGraph :
+    initKeys = initKeys.get;
+    stateByKey = stateByKey.get;
+    reachable = reachable.get;
+    adj = adj.get;
+    parent = parent.get;
+    edgeCount = edges.get;
+    fairness = fairness;
+    fairNonStut = fairTables.get;
+  >;
+  ({ : overflow.get = Bool.true; (Bool.false, graph, "TLA+ model checker exceeded max_states=" + toString(maxStates)) } ~
+   { : (Bool.true, graph, "") })(unit)
+};
+
+# --- AST Spec Extraction, Evaluator & Main Entry (`checkTlaAst`) ---
+
+`extractStructFieldNames = { AstStructData`sd ~>> List(String) :
+  `raw = unwrapLevel(sd.body) | ({ : $ = AstNode.semi `ss; ss } ~ { : [sd.body] });
+  `out = local List(String) [];
+  for `st in raw do
+    ({ : tOpId(st) = T_OP_SPECIFY_TYPE;
+       unwrapLevel(st) | (
+         { : $ = AstNode.call `cp;
+           `ms = tFlattenTuple(cp.right);
+           ({ : ms.length = 2;
+              for `idn in tFlattenTuple(ms.at(0)) do
+                unwrapLevel(idn) | (
+                  { : $ = AstNode.newIdent `nm; out := listAppend(out.get, nm) } ~
+                  { : $ = AstNode.ident `nm; out := listAppend(out.get, nm) } ~
+                  { : unit }
+                )
+              od
+            } ~ { : unit })(unit)
+         } ~ { : unit }
+       )
+     } ~ { : unit })(unit)
+  od;
+  tSortStrings(out.get)
+};
+
+`splitAndConjuncts = { Any`node ~>> List(Any) :
+  ({ : tOpId(node) = T_OP_AND_PROP;
+     unwrapLevel(node) | (
+       { : $ = AstNode.call `cp;
+         `ms = tFlattenTuple(cp.right);
+         listConcat(splitAndConjuncts(ms.at(0)), splitAndConjuncts(ms.at(1)))
+       } ~ { : [node] }
+     )
+   } ~ { : [node] })(unit)
+};
+
+`splitOrDisjuncts = { Any`node ~>> List(Any) :
+  ({ : tOpId(node) = T_OP_OR_PROP;
+     unwrapLevel(node) | (
+       { : $ = AstNode.call `cp;
+         `ms = tFlattenTuple(cp.right);
+         listConcat(splitOrDisjuncts(ms.at(0)), splitOrDisjuncts(ms.at(1)))
+       } ~ { : [node] }
+     )
+   } ~ { : [node] })(unit)
+};
+
+`isTargetFieldAccess = { Any`node * String`targetVar =>> (Bool * String) :
+  unwrapLevel(node) | (
+    { : $ = AstNode.call `cp;
+      `matchObj = unwrapLevel(cp.left) | ({ : $ = AstNode.ident `nm; ({ : nm = targetVar; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false });
+      ({ : matchObj = Bool.true;
+         unwrapLevel(cp.right) | (
+           { : $ = AstNode.literal `lc;
+             ({ : startsWith(lc, ".") = Bool.true; (Bool.true, strSlice(lc, 1, lc.length)) } ~ { : (Bool.false, "") })(unit)
+           } ~ { : (Bool.false, "") }
+         )
+       } ~ { : (Bool.false, "") })(unit)
+    } ~ { : (Bool.false, "") }
+  )
+};
+
+`checkTlaAst = { Any`rootAst * Nat`maxStates ~>> TlaFileReport :
+  `defsRef = local Map(String, Any) emptyMap;
+  `stateFieldsRef = local Map(String, List(String)) emptyMap;
+  `specsRef = local Map(String, ExtractedSpec) emptyMap;
+  `oblsRef = local List(TlaObligation) [];
+
+  `rootBody = unwrapLevel(rootAst) | ({ : $ = AstNode.closure `cd; cd.body } ~ { : rootAst });
+  `topStmts = unwrapLevel(rootBody) | ({ : $ = AstNode.semi `ss; ss } ~ { : [rootBody] });
+
+  for `st in topStmts do
+    unwrapLevel(st) | (
+      { : $ = AstNode.equal `eqp;
+        `lhs = eqp.left;
+        `rhs = eqp.right;
+        `lhsU = unwrapLevel(lhs);
+        `rhsU = unwrapLevel(rhs);
+        ({ : tOpId(lhs) = T_OP_SPECIFY_TYPE;
+           lhsU | (
+             { : $ = AstNode.call `lcp;
+               `ms = tFlattenTuple(lcp.right);
+               ({ : ms.length = 2;
+                  `ids = tFlattenTuple(ms.at(0));
+                  `typeNode = ms.at(1);
+                  ({ : ids.length = 1;
+                     unwrapLevel(ids.at(0)) | (
+                       { : $ = AstNode.newIdent `name;
+                         defsRef := defsRef.get.put(name, rhs);
+                         ({ : tOpId(typeNode) = "TempProp";
+                            unwrapLevel(typeNode) | (
+                              { : $ = AstNode.call `tcp;
+                                `stName = unwrapLevel(tcp.right) | ({ : $ = AstNode.ident `sn; sn } ~ { : "" });
+                                ({ : stateFieldsRef.get.has(stName) = Bool.true;
+                                   `conjs = splitAndConjuncts(rhs);
+                                   `hasInit = local(Bool, Bool.false);
+                                   `initN = local Any unit;
+                                   `hasNext = local(Bool, Bool.false);
+                                   `nextN = local Any unit;
+                                   `varsN = local Any unit;
+                                   `fairs = local List(Any) [];
+                                   for `c in conjs do
+                                     `cop = tOpId(c);
+                                     `isAlw = ({ : cop = T_OP_ALWAYS; Bool.true } ~ { : cop = "Always%"; Bool.true } ~ { : Bool.false })(unit);
+                                     `handledC = ({ : isAlw = Bool.true;
+                                       unwrapLevel(c) | (
+                                         { : $ = AstNode.call `acp;
+                                           `inOp = tOpId(acp.right);
+                                           ({ : ({ : inOp = T_OP_STEP_STUTTER; Bool.true } ~ { : inOp = "StepStutter"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                                              unwrapLevel(acp.right) | (
+                                                { : $ = AstNode.call `scp;
+                                                  `sArgs = tFlattenTuple(scp.right);
+                                                  ({ : sArgs.length = 2; hasNext := Bool.true; nextN := sArgs.at(0); varsN := sArgs.at(1); Bool.true } ~ { : Bool.false })(unit)
+                                                } ~ { : Bool.false }
+                                              )
+                                            } ~ { : Bool.false })(unit)
+                                         } ~ { : Bool.false }
+                                       )
+                                     } ~ { : Bool.false })(unit);
+                                     ({ : handledC = Bool.true; unit } ~
+                                      { : ({ : cop = "WF%"; Bool.true } ~ { : cop = "SF%"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                                        unwrapLevel(c) | (
+                                          { : $ = AstNode.call `fcp;
+                                            `fArgs = tFlattenTuple(fcp.right);
+                                            ({ : fArgs.length = 2;
+                                               fairs := listAppend(fairs.get, @<FairnessAst : kind = cop; varsNode = fArgs.at(0); actionNode = fArgs.at(1);>)
+                                             } ~ { : unit })(unit)
+                                          } ~ { : unit }
+                                        )
+                                      } ~
+                                      { : hasInit.get = Bool.false;
+                                        hasInit := Bool.true; initN := c
+                                      } ~ { : unit })(unit)
+                                   od;
+                                   ({ : hasInit.get = Bool.true; hasNext.get = Bool.true;
+                                      specsRef := specsRef.get.put(name, @<ExtractedSpec :
+                                        name = name;
+                                        stateTypeName = stName;
+                                        fieldNames = stateFieldsRef.get.get(stName);
+                                        initNode = initN.get;
+                                        nextNode = nextN.get;
+                                        varsNode = varsN.get;
+                                        fairnessNodes = fairs.get;
+                                      >)
+                                    } ~ { : unit })(unit)
+                                 } ~ { : unit })(unit)
+                              } ~ { : unit }
+                            )
+                          } ~ { : unit })(unit)
+                       } ~ { : unit }
+                     )
+                   } ~ { : unit })(unit)
+                } ~ { : unit })(unit)
+             } ~ { : unit }
+           )
+         } ~
+         { :
+           lhsU | (
+             { : $ = AstNode.newIdent `name;
+               defsRef := defsRef.get.put(name, rhs);
+               rhsU | (
+                 { : $ = AstNode.structType `sd;
+                   `fnames = extractStructFieldNames(sd);
+                   ({ : fnames.length > 0; stateFieldsRef := stateFieldsRef.get.put(name, fnames) } ~ { : unit })(unit)
+                 } ~
+                 { :
+                   ({ : tOpId(rhs) = T_OP_IMPLIES;
+                      rhsU | (
+                        { : $ = AstNode.call `icp;
+                          `ms = tFlattenTuple(icp.right);
+                          ({ : ms.length = 2;
+                             `spName = unwrapLevel(ms.at(0)) | ({ : $ = AstNode.ident `sn; sn } ~ { : "" });
+                             ({ : specsRef.get.has(spName) = Bool.true;
+                                oblsRef := listAppend(oblsRef.get, @<TlaObligation : propName = name; specName = spName; goalAst = ms.at(1);>)
+                              } ~ { : unit })(unit)
+                           } ~ { : unit })(unit)
+                        } ~ { : unit }
+                      )
+                    } ~ { : unit })(unit)
+                 }
+               )
+             } ~ { : unit }
+           )
+         })(unit)
+      } ~ { : unit }
+    )
+  od;
+
+  `defs = defsRef.get;
+
+  # --- Evaluator (`evalVal` and `evalProp`) ---
+
+  `evalValRef = local Any unit;
+
+  `evalVal = { Any`node * Map(String, Any)`env ~>> TlaValRes :
+    `ev = evalValRef.get;
+    `u = unwrapLevel(node);
+    `op = tOpId(node);
+    `bad = @<TlaValRes : ok = Bool.false; val = TlaVal.vInt(0);>;
+    u | (
+      { : $ = AstNode.literal `raw;
+        ({ : startsWith(raw, "\"") = Bool.true; endsWith(raw, "\"") = Bool.true;
+           @<TlaValRes : ok = Bool.true; val = TlaVal.vStr(strSlice(raw, 1, raw.length - 1));>
+         } ~
+         { : startsWith(raw, ".") = Bool.true;
+           @<TlaValRes : ok = Bool.true; val = TlaVal.vStr(raw);>
+         } ~
+         { :
+           (`okI, `iv) = tParseInt(raw);
+           ({ : okI = Bool.true; @<TlaValRes : ok = Bool.true; val = TlaVal.vInt(iv);> } ~ { : bad })(unit)
+         })(unit)
+      } ~
+      { : $ = AstNode.ident `nm;
+        ({ : env.has(nm) = Bool.true; @<TlaValRes : ok = Bool.true; val = env.get(nm);> } ~
+         { : defs.has(nm) = Bool.true; ev(defs.get(nm), env) } ~
+         { : bad })(unit)
+      } ~
+      { : $ = AstNode.tuple `ms;
+        `vs = local List(Any) [];
+        `okAll = local(Bool, Bool.true);
+        for `m in ms do
+          ({ : okAll.get = Bool.true;
+             `r = ev(m, env);
+             ({ : r.ok = Bool.true; vs := listAppend(vs.get, r.val) } ~ { : okAll := Bool.false })(unit)
+           } ~ { : unit })(unit)
+        od;
+        ({ : okAll.get = Bool.true; @<TlaValRes : ok = Bool.true; val = TlaVal.vTuple(vs.get);> } ~ { : bad })(unit)
+      } ~
+      { : $ = AstNode.call `cp;
+        ({ : op = T_OP_COMMA;
+           `vs = local List(Any) [];
+           `okAll = local(Bool, Bool.true);
+           for `m in tFlattenTuple(node) do
+             ({ : okAll.get = Bool.true;
+                `r = ev(m, env);
+                ({ : r.ok = Bool.true; vs := listAppend(vs.get, r.val) } ~ { : okAll := Bool.false })(unit)
+              } ~ { : unit })(unit)
+           od;
+           ({ : okAll.get = Bool.true; @<TlaValRes : ok = Bool.true; val = TlaVal.vTuple(vs.get);> } ~ { : bad })(unit)
+         } ~
+         { : op = T_OP_LIST_LIT;
+           `vs = local List(Any) [];
+           `okAll = local(Bool, Bool.true);
+           for `m in tFlattenTuple(cp.right) do
+             ({ : okAll.get = Bool.true;
+                `r = ev(m, env);
+                ({ : r.ok = Bool.true; vs := listAppend(vs.get, r.val) } ~ { : okAll := Bool.false })(unit)
+              } ~ { : unit })(unit)
+           od;
+           ({ : okAll.get = Bool.true; @<TlaValRes : ok = Bool.true; val = TlaVal.vList(vs.get);> } ~ { : bad })(unit)
+         } ~
+         { : ({ : op = T_OP_ADD; Bool.true } ~ { : op = T_OP_SUB; Bool.true } ~ { : op = T_OP_MUL; Bool.true } ~ { : op = T_OP_DIV; Bool.true } ~ { : op = T_OP_POW; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+           `ms = tFlattenTuple(cp.right);
+           `rl = ev(ms.at(0), env);
+           ({ : rl.ok = Bool.false; bad } ~
+            { : `rr = ev(ms.at(1), env);
+              ({ : rr.ok = Bool.false; bad } ~
+               { :
+                 rl.val | (
+                   { : $ = TlaVal.vInt `li;
+                     rr.val | (
+                       { : $ = TlaVal.vInt `ri;
+                         `resI = ({ : op = T_OP_ADD; li + ri } ~
+                                  { : op = T_OP_SUB; li - ri } ~
+                                  { : op = T_OP_MUL; li × ri } ~
+                                  { : op = T_OP_POW; tIntPow(li, ri) } ~
+                                  { : li / ri })(unit);
+                         @<TlaValRes : ok = Bool.true; val = TlaVal.vInt(resI);>
+                       } ~ { : bad }
+                     )
+                   } ~
+                   { : $ = TlaVal.vStr `ls;
+                     rr.val | (
+                       { : $ = TlaVal.vStr `rs;
+                         ({ : op = T_OP_ADD; @<TlaValRes : ok = Bool.true; val = TlaVal.vStr(ls + rs);> } ~ { : bad })(unit)
+                       } ~ { : bad }
+                     )
+                   } ~ { : bad }
+                 )
+               })(unit)
+            })(unit)
+         } ~
+         { :
+           `dotLit = unwrapLevel(cp.right) | ({ : $ = AstNode.literal `lc; lc } ~ { : "" });
+           ({ : startsWith(dotLit, ".") = Bool.true;
+              `attr = strSlice(dotLit, 1, dotLit.length);
+              `fnNm = unwrapLevel(cp.left) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+              ({ : fnNm = "Bool"; attr = "true"; @<TlaValRes : ok = Bool.true; val = TlaVal.vBool(Bool.true);> } ~
+               { : fnNm = "Bool"; attr = "false"; @<TlaValRes : ok = Bool.true; val = TlaVal.vBool(Bool.false);> } ~
+               { : fnNm = "Nat"; attr = "zero"; @<TlaValRes : ok = Bool.true; val = TlaVal.vInt(0);> } ~
+               { :
+                 `ro = ev(cp.left, env);
+                 ({ : ro.ok = Bool.false; bad } ~
+                  { :
+                    ro.val | (
+                      { : $ = TlaVal.vState `st;
+                        ({ : st.fields.has(attr) = Bool.true; @<TlaValRes : ok = Bool.true; val = st.fields.get(attr);> } ~ { : bad })(unit)
+                      } ~ { : bad }
+                    )
+                  })(unit)
+               })(unit)
+            } ~
+            { :
+              # `Nat.succ(x)`
+              `isNatSucc = unwrapLevel(cp.left) | (
+                { : $ = AstNode.call `icp;
+                  `ln = unwrapLevel(icp.left) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+                  `rn = unwrapLevel(icp.right) | ({ : $ = AstNode.literal `lc; lc } ~ { : "" });
+                  ({ : ln = "Nat"; rn = ".succ"; Bool.true } ~ { : Bool.false })(unit)
+                } ~ { : Bool.false }
+              );
+              ({ : isNatSucc = Bool.true;
+                 `ra = ev(cp.right, env);
+                 ({ : ra.ok = Bool.false; bad } ~
+                  { : ra.val | ({ : $ = TlaVal.vInt `iv; @<TlaValRes : ok = Bool.true; val = TlaVal.vInt(iv + 1);> } ~ { : bad }) })(unit)
+               } ~
+               { :
+                 # Named closure call
+                 unwrapLevel(cp.left) | (
+                   { : $ = AstNode.ident `fnm;
+                     ({ : defs.has(fnm) = Bool.true;
+                        unwrapLevel(defs.get(fnm)) | (
+                          { : $ = AstNode.closure `cd;
+                            `pnames = tExtractParamNames(cd.hasDomain, cd.domain);
+                            `rawArgs = ({ : pnames.length > 1; tFlattenTuple(cp.right) } ~ { : [cp.right] })(unit);
+                            `subEnv = local(Map(String, Any), env);
+                            `okA = local(Bool, Bool.true);
+                            `i = local Nat 0;
+                            `aLoop = { :
+                              ({ : i.get < pnames.length; i.get < rawArgs.length; okA.get = Bool.true;
+                                 `ra = ev(rawArgs.at(i.get), env);
+                                 ({ : ra.ok = Bool.true; subEnv := subEnv.get.put(pnames.at(i.get), ra.val) } ~ { : okA := Bool.false })(unit);
+                                 i +:= 1; aLoop()
+                               } ~ { : unit })(unit)
+                            };
+                            aLoop();
+                            ({ : okA.get = Bool.true; ev(cd.body, subEnv.get) } ~ { : bad })(unit)
+                          } ~ { : bad }
+                        )
+                      } ~ { : bad })(unit)
+                   } ~ { : bad }
+                 )
+               })(unit)
+            })(unit)
+         })(unit)
+      } ~
+      { : bad }
+    )
+  };
+
+  evalValRef := evalVal;
+
+  `evalPropRef = local Any unit;
+
+  `evalProp = { Any`node * Map(String, Any)`env ~>> TlaBoolRes :
+    `ep = evalPropRef.get;
+    `u = unwrapLevel(node);
+    `op = tOpId(node);
+    `bad = @<TlaBoolRes : ok = Bool.false; val = Bool.false;>;
+    u | (
+      { : $ = AstNode.ident `nm;
+        ({ : nm = "$Top"; @<TlaBoolRes : ok = Bool.true; val = Bool.true;> } ~
+         { : nm = T_OP_TOP; @<TlaBoolRes : ok = Bool.true; val = Bool.true;> } ~
+         { : nm = "⊤"; @<TlaBoolRes : ok = Bool.true; val = Bool.true;> } ~
+         { : nm = "$Bottom"; @<TlaBoolRes : ok = Bool.true; val = Bool.false;> } ~
+         { : nm = T_OP_BOTTOM; @<TlaBoolRes : ok = Bool.true; val = Bool.false;> } ~
+         { : nm = "⊥"; @<TlaBoolRes : ok = Bool.true; val = Bool.false;> } ~
+         { : defs.has(nm) = Bool.true; ep(defs.get(nm), env) } ~
+         { :
+           `rv = evalVal(node, env);
+           ({ : rv.ok = Bool.true; rv.val | ({ : $ = TlaVal.vBool `b; @<TlaBoolRes : ok = Bool.true; val = b;> } ~ { : bad }) } ~ { : bad })(unit)
+         })(unit)
+      } ~
+      { : $ = AstNode.call `cp;
+        ({ : op = T_OP_TOP; @<TlaBoolRes : ok = Bool.true; val = Bool.true;> } ~
+         { : op = T_OP_BOTTOM; @<TlaBoolRes : ok = Bool.true; val = Bool.false;> } ~
+         { : op = T_OP_AND_PROP;
+           `ms = tFlattenTuple(cp.right);
+           `r1 = ep(ms.at(0), env);
+           ({ : r1.ok = Bool.false; bad } ~
+            { : r1.val = Bool.false; @<TlaBoolRes : ok = Bool.true; val = Bool.false;> } ~
+            { : ep(ms.at(1), env) })(unit)
+         } ~
+         { : op = T_OP_OR_PROP;
+           `ms = tFlattenTuple(cp.right);
+           `r1 = ep(ms.at(0), env);
+           ({ : r1.ok = Bool.false; bad } ~
+            { : r1.val = Bool.true; @<TlaBoolRes : ok = Bool.true; val = Bool.true;> } ~
+            { : ep(ms.at(1), env) })(unit)
+         } ~
+         { : op = T_OP_IMPLIES;
+           `ms = tFlattenTuple(cp.right);
+           `r1 = ep(ms.at(0), env);
+           ({ : r1.ok = Bool.false; bad } ~
+            { : r1.val = Bool.false; @<TlaBoolRes : ok = Bool.true; val = Bool.true;> } ~
+            { : ep(ms.at(1), env) })(unit)
+         } ~
+         { : op = T_OP_IFF;
+           `ms = tFlattenTuple(cp.right);
+           `r1 = ep(ms.at(0), env);
+           ({ : r1.ok = Bool.false; bad } ~
+            { : `r2 = ep(ms.at(1), env);
+              ({ : r2.ok = Bool.false; bad } ~
+               { : @<TlaBoolRes : ok = Bool.true; val = ({ : r1.val = r2.val; Bool.true } ~ { : Bool.false })(unit);> })(unit)
+            })(unit)
+         } ~
+         { : op = "Not%";
+           `r1 = ep(cp.right, env);
+           ({ : r1.ok = Bool.false; bad } ~
+            { : @<TlaBoolRes : ok = Bool.true; val = ({ : r1.val = Bool.true; Bool.false } ~ { : Bool.true })(unit);> })(unit)
+         } ~
+         { : op = T_OP_IN_PROP;
+           `ms = tFlattenTuple(cp.right);
+           `rv = evalVal(ms.at(0), env);
+           ({ : rv.ok = Bool.false; bad } ~
+            { : `rc = evalVal(ms.at(1), env);
+              ({ : rc.ok = Bool.false; bad } ~
+               { :
+                 `items = rc.val | ({ : $ = TlaVal.vList `xs; xs } ~ { : $ = TlaVal.vTuple `xs; xs } ~ { : [] });
+                 `hit = local(Bool, Bool.false);
+                 for `it in items do
+                   ({ : hit.get = Bool.false; tlaValEq(rv.val, it) = Bool.true; hit := Bool.true } ~ { : unit })(unit)
+                 od;
+                 @<TlaBoolRes : ok = Bool.true; val = hit.get;>
+               })(unit)
+            })(unit)
+         } ~
+         { : op = T_OP_CMP_PROP;
+           `ms = tFlattenTuple(cp.right);
+           `ops = tFlattenTuple(ms.at(0));
+           `rawVals = tFlattenTuple(ms.at(1));
+           `vals = local List(TlaVal) [];
+           `okAll = local(Bool, Bool.true);
+           for `vn in rawVals do
+             ({ : okAll.get = Bool.true;
+                `rv = evalVal(vn, env);
+                ({ : rv.ok = Bool.true; vals := listAppend(vals.get, rv.val) } ~ { : okAll := Bool.false })(unit)
+              } ~ { : unit })(unit)
+           od;
+           ({ : okAll.get = Bool.false; bad } ~
+            { :
+              `hold = local(Bool, Bool.true);
+              `ci = local Nat 0;
+              `cLoop = { :
+                ({ : ci.get < ops.length; hold.get = Bool.true;
+                   `osym = unwrapLevel(ops.at(ci.get)) | ({ : $ = AstNode.literal `lc; tStripQuotes(lc) } ~ { : "" });
+                   `a = vals.get.at(ci.get);
+                   `b = vals.get.at(ci.get + 1);
+                   `okStep = ({ : osym = "=%"; tlaValEq(a, b) } ~
+                              { : osym = "≠%"; ({ : tlaValEq(a, b) = Bool.true; Bool.false } ~ { : Bool.true })(unit) } ~
+                              { :
+                                a | (
+                                  { : $ = TlaVal.vInt `ai;
+                                    b | (
+                                      { : $ = TlaVal.vInt `bi;
+                                        ({ : osym = "<%"; ({ : ai < bi; Bool.true } ~ { : Bool.false })(unit) } ~
+                                         { : osym = "<=%"; ({ : ai <= bi; Bool.true } ~ { : Bool.false })(unit) } ~
+                                         { : osym = ">%"; ({ : ai > bi; Bool.true } ~ { : Bool.false })(unit) } ~
+                                         { : osym = ">=%"; ({ : ai >= bi; Bool.true } ~ { : Bool.false })(unit) } ~
+                                         { : Bool.false })(unit)
+                                      } ~ { : Bool.false }
+                                    )
+                                  } ~ { : Bool.false }
+                                )
+                              })(unit);
+                   ({ : okStep = Bool.false; hold := Bool.false } ~ { : unit })(unit);
+                   ci +:= 1; cLoop()
+                 } ~ { : unit })(unit)
+              };
+              cLoop();
+              @<TlaBoolRes : ok = Bool.true; val = hold.get;>
+            })(unit)
+         } ~
+         { :
+           # Named predicate call `P(s)` or `Next(s, s')`
+           `fnm = unwrapLevel(cp.left) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+           ({ : fnm.length > 0; defs.has(fnm) = Bool.true;
+              unwrapLevel(defs.get(fnm)) | (
+                { : $ = AstNode.closure `cd;
+                  `pnames = tExtractParamNames(cd.hasDomain, cd.domain);
+                  `rawArgs = ({ : pnames.length > 1; tFlattenTuple(cp.right) } ~ { : [cp.right] })(unit);
+                  `subEnv = local(Map(String, Any), env);
+                  `okA = local(Bool, Bool.true);
+                  `i = local Nat 0;
+                  `aLoop = { :
+                    ({ : i.get < pnames.length; i.get < rawArgs.length; okA.get = Bool.true;
+                       `ra = evalVal(rawArgs.at(i.get), env);
+                       ({ : ra.ok = Bool.true; subEnv := subEnv.get.put(pnames.at(i.get), ra.val) } ~ { : okA := Bool.false })(unit);
+                       i +:= 1; aLoop()
+                     } ~ { : unit })(unit)
+                  };
+                  aLoop();
+                  ({ : okA.get = Bool.true; ep(cd.body, subEnv.get) } ~ { : bad })(unit)
+                } ~ { : bad }
+              )
+            } ~
+            { :
+              `rv = evalVal(node, env);
+              ({ : rv.ok = Bool.true; rv.val | ({ : $ = TlaVal.vBool `b; @<TlaBoolRes : ok = Bool.true; val = b;> } ~ { : bad }) } ~ { : bad })(unit)
+            })(unit)
+         })(unit)
+      } ~ { : bad }
+    )
+  };
+
+  evalPropRef := evalProp;
+
+  # --- Constraint Solver for `Init(s)` and `Next(s, s')` ---
+
+  `solveTargetRef = local Any unit;
+
+  `solveTargetState = { Any`body * String`targetVar * Map(String, Any)`baseEnv * List(String)`fieldNames ~>> List(TlaState) :
+    `stSelf = solveTargetRef.get;
+    `results = local List(TlaState) [];
+    `seen = local FinSet(String) emptyFinSet;
+
+    `partialStateVal = { Map(String, TlaVal)`pm =>> TlaVal :
+      TlaVal.vState(@<TlaState : key = ""; fields = pm; sortedKeys = [];>)
+    };
+
+    `solveConjRef = local Any unit;
+
+    `solveConjList = { List(Any)`conjuncts * Map(String, TlaVal)`partial ~>> Unit :
+      `scSelf = solveConjRef.get;
+      ({ : conjuncts.length = 0;
+         `allPresent = local(Bool, Bool.true);
+         for `fn in fieldNames do
+           ({ : partial.has(fn) = Bool.false; allPresent := Bool.false } ~ { : unit })(unit)
+         od;
+         ({ : allPresent.get = Bool.true;
+            `st = mkTlaState(partial, fieldNames);
+            ({ : seen.get.has(st.key) = Bool.false;
+               seen := seen.get.add(st.key);
+               results := listAppend(results.get, st)
+             } ~ { : unit })(unit)
+          } ~ { : unit })(unit)
+       } ~
+       { :
+         # Check for nested `Or%` or named sub-action call taking `targetVar`
+         `branched = local(Bool, Bool.false);
+         `bi = local Nat 0;
+         `bLoop = { :
+           ({ : bi.get >= conjuncts.length; unit } ~
+            { : branched.get = Bool.true; unit } ~
+            { :
+              `c = conjuncts.at(bi.get);
+              ({ : tOpId(c) = T_OP_OR_PROP;
+                 `rest = listConcat(listSlice(conjuncts, 0, bi.get), listSlice(conjuncts, bi.get + 1, conjuncts.length));
+                 for `br in splitOrDisjuncts(c) do
+                   scSelf(listConcat(splitAndConjuncts(br), rest), partial)
+                 od;
+                 branched := Bool.true
+               } ~
+               { :
+                 unwrapLevel(c) | (
+                   { : $ = AstNode.call `cp;
+                     `fnm = unwrapLevel(cp.left) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+                     ({ : fnm.length > 0; defs.has(fnm) = Bool.true;
+                        unwrapLevel(defs.get(fnm)) | (
+                          { : $ = AstNode.closure `cd;
+                            `pnames = tExtractParamNames(cd.hasDomain, cd.domain);
+                            `rawArgs = ({ : pnames.length > 1; tFlattenTuple(cp.right) } ~ { : [cp.right] })(unit);
+                            ({ : pnames.length = rawArgs.length;
+                               `hasTgt = local(Bool, Bool.false);
+                               `tgtParam = local String "";
+                               `subEnv = local(Map(String, Any), baseEnv);
+                               `envNow0 = baseEnv.put(targetVar, partialStateVal(partial));
+                               `okArgs = local(Bool, Bool.true);
+                               `ai = local Nat 0;
+                               `aLoop = { :
+                                 ({ : ai.get < pnames.length; okArgs.get = Bool.true;
+                                    `pn = pnames.at(ai.get);
+                                    `an = rawArgs.at(ai.get);
+                                    `isT = unwrapLevel(an) | ({ : $ = AstNode.ident `nm; ({ : nm = targetVar; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false });
+                                    ({ : isT = Bool.true; hasTgt := Bool.true; tgtParam := pn } ~
+                                     { :
+                                       `ra = evalVal(an, envNow0);
+                                       ({ : ra.ok = Bool.true; subEnv := subEnv.get.put(pn, ra.val) } ~ { : okArgs := Bool.false })(unit)
+                                     })(unit);
+                                    ai +:= 1; aLoop()
+                                  } ~ { : unit })(unit)
+                               };
+                               aLoop();
+                               ({ : okArgs.get = Bool.true; hasTgt.get = Bool.true;
+                                  `subStates = stSelf(cd.body, tgtParam.get, subEnv.get, fieldNames);
+                                  `rest = listConcat(listSlice(conjuncts, 0, bi.get), listSlice(conjuncts, bi.get + 1, conjuncts.length));
+                                  for `ss in subStates do
+                                    `merged = local(Map(String, TlaVal), partial);
+                                    `mOk = local(Bool, Bool.true);
+                                    for `fk in ss.sortedKeys do
+                                      ({ : mOk.get = Bool.true;
+                                         `fv = ss.fields.get(fk);
+                                         ({ : merged.get.has(fk) = Bool.true; tlaValEq(merged.get.get(fk), fv) = Bool.false; mOk := Bool.false } ~
+                                          { : merged := merged.get.put(fk, fv) })(unit)
+                                       } ~ { : unit })(unit)
+                                    od;
+                                    ({ : mOk.get = Bool.true; scSelf(rest, merged.get) } ~ { : unit })(unit)
+                                  od;
+                                  branched := Bool.true
+                                } ~ { : unit })(unit)
+                             } ~ { : unit })(unit)
+                          } ~ { : unit }
+                        )
+                      } ~ { : unit })(unit)
+                   } ~ { : unit }
+                 )
+               })(unit);
+              bi +:= 1; bLoop()
+            })(unit)
+         };
+         bLoop();
+
+         ({ : branched.get = Bool.true; unit } ~
+          { :
+            # Fixpoint loop over conjuncts: bind `target.f =% expr`, branch `target.f in% [...]`, prune guards
+            `remRef = local(List(Any), conjuncts);
+            `curRef = local(Map(String, TlaVal), partial);
+            `progRef = local(Bool, Bool.true);
+            `aborted = local(Bool, Bool.false);
+
+            `fpLoop = { :
+              ({ : progRef.get = Bool.false; unit } ~
+               { : remRef.get.length = 0; unit } ~
+               { : aborted.get = Bool.true; unit } ~
+               { :
+                 progRef := Bool.false;
+                 `curList = remRef.get;
+                 `nextRem = local List(Any) [];
+                 `ci = local Nat 0;
+                 `cLoop = { :
+                   ({ : ci.get >= curList.length; unit } ~
+                    { : aborted.get = Bool.true; unit } ~
+                    { :
+                      `c = curList.at(ci.get);
+                      `envNow = baseEnv.put(targetVar, partialStateVal(curRef.get));
+                      `doneC = local(Bool, Bool.false);
+
+                      # Try `target.f =% expr` or `expr =% target.f`
+                      ({ : tOpId(c) = T_OP_CMP_PROP;
+                         unwrapLevel(c) | (
+                           { : $ = AstNode.call `cp;
+                             `ms = tFlattenTuple(cp.right);
+                             `ops = tFlattenTuple(ms.at(0));
+                             `vals = tFlattenTuple(ms.at(1));
+                             ({ : ops.length = 1;
+                                `osym = unwrapLevel(ops.at(0)) | ({ : $ = AstNode.literal `lc; tStripQuotes(lc) } ~ { : "" });
+                                ({ : osym = "=%";
+                                   (`okL, `fl) = isTargetFieldAccess(vals.at(0), targetVar);
+                                   (`okR, `fr) = isTargetFieldAccess(vals.at(1), targetVar);
+                                   ({ : okL = Bool.true; curRef.get.has(fl) = Bool.false;
+                                      `rv = evalVal(vals.at(1), envNow);
+                                      ({ : rv.ok = Bool.true;
+                                         curRef := curRef.get.put(fl, rv.val);
+                                         progRef := Bool.true;
+                                         doneC := Bool.true
+                                       } ~ { : unit })(unit)
+                                    } ~
+                                    { : okR = Bool.true; curRef.get.has(fr) = Bool.false;
+                                      `lv = evalVal(vals.at(0), envNow);
+                                      ({ : lv.ok = Bool.true;
+                                         curRef := curRef.get.put(fr, lv.val);
+                                         progRef := Bool.true;
+                                         doneC := Bool.true
+                                       } ~ { : unit })(unit)
+                                    } ~ { : unit })(unit)
+                                 } ~ { : unit })(unit)
+                              } ~ { : unit })(unit)
+                           } ~ { : unit }
+                         )
+                       } ~ { : unit })(unit);
+
+                      # Try `target.f in% [v1, v2, ...]` -> branch!
+                      ({ : doneC.get = Bool.false; tOpId(c) = T_OP_IN_PROP;
+                         unwrapLevel(c) | (
+                           { : $ = AstNode.call `cp;
+                             `ms = tFlattenTuple(cp.right);
+                             (`okL, `fl) = isTargetFieldAccess(ms.at(0), targetVar);
+                             ({ : okL = Bool.true; curRef.get.has(fl) = Bool.false;
+                                `rc = evalVal(ms.at(1), envNow);
+                                ({ : rc.ok = Bool.true;
+                                   `choices = rc.val | ({ : $ = TlaVal.vList `xs; xs } ~ { : $ = TlaVal.vTuple `xs; xs } ~ { : [] });
+                                   `restAfter = listConcat(nextRem.get, listSlice(curList, ci.get + 1, curList.length));
+                                   for `ch in choices do
+                                     scSelf(restAfter, curRef.get.put(fl, ch))
+                                   od;
+                                   aborted := Bool.true;
+                                   doneC := Bool.true
+                                 } ~ { : unit })(unit)
+                              } ~ { : unit })(unit)
+                           } ~ { : unit }
+                         )
+                       } ~ { : unit })(unit);
+
+                      # Try direct guard check
+                      ({ : doneC.get = Bool.false;
+                         `rp = evalProp(c, envNow);
+                         ({ : rp.ok = Bool.true;
+                            ({ : rp.val = Bool.false; aborted := Bool.true } ~
+                             { : progRef := Bool.true })(unit)
+                          } ~
+                          { : nextRem := listAppend(nextRem.get, c) })(unit)
+                       } ~ { : unit })(unit);
+
+                      ci +:= 1; cLoop()
+                    })(unit)
+                 };
+                 cLoop();
+                 remRef := nextRem.get;
+                 fpLoop()
+               })(unit)
+            };
+            fpLoop();
+
+            ({ : aborted.get = Bool.false; remRef.get.length = 0;
+               `allP = local(Bool, Bool.true);
+               for `fn in fieldNames do
+                 ({ : curRef.get.has(fn) = Bool.false; allP := Bool.false } ~ { : unit })(unit)
+               od;
+               ({ : allP.get = Bool.true;
+                  `st = mkTlaState(curRef.get, fieldNames);
+                  ({ : seen.get.has(st.key) = Bool.false;
+                     seen := seen.get.add(st.key);
+                     results := listAppend(results.get, st)
+                   } ~ { : unit })(unit)
+                } ~ { : unit })(unit)
+             } ~ { : unit })(unit)
+          })(unit)
+       })(unit);
+      unit
+    };
+
+    solveConjRef := solveConjList;
+
+    for `disj in splitOrDisjuncts(body) do
+      solveConjList(splitAndConjuncts(disj), emptyMap)
+    od;
+    results.get
+  };
+
+  solveTargetRef := solveTargetState;
+
+  # --- Helper constructors for StatePred, varsFn, stepSuccsFn ---
+
+  `makeStatePred = { Any`predNode ~>> (Bool * Any * String) :
+    `lbl0 = unwrapLevel(predNode) | ({ : $ = AstNode.ident `nm; nm } ~ { : "" });
+    `target = ({ : lbl0.length > 0; defs.has(lbl0) = Bool.true; defs.get(lbl0) } ~ { : predNode })(unit);
+    unwrapLevel(target) | (
+      { : $ = AstNode.closure `cd;
+        `pnames = tExtractParamNames(cd.hasDomain, cd.domain);
+        `sname = ({ : pnames.length > 0; pnames.at(0) } ~ { : "$in" })(unit);
+        `body = cd.body;
+        `lbl = ({ : lbl0.length > 0; lbl0 } ~ { : astToString(body) })(unit);
+        `fn = { TlaState`st ~>> Bool :
+          `r = evalProp(body, emptyMap.put(sname, TlaVal.vState(st)));
+          ({ : r.ok = Bool.true; r.val } ~ { : Bool.false })(unit)
+        };
+        (Bool.true, fn, lbl)
+      } ~ { : (Bool.false, unit, "") }
+    )
+  };
+
+  `makeVarsFn = { Any`varsNode ~>> Any :
+    `vn = unwrapLevel(varsNode) | ({ : $ = AstNode.ident `nm; ({ : defs.has(nm) = Bool.true; defs.get(nm) } ~ { : varsNode })(unit) } ~ { : varsNode });
+    unwrapLevel(vn) | (
+      { : $ = AstNode.closure `cd;
+        `pnames = tExtractParamNames(cd.hasDomain, cd.domain);
+        `sname = ({ : pnames.length > 0; pnames.at(0) } ~ { : "$in" })(unit);
+        `body = cd.body;
+        { TlaState`st ~>> TlaVal :
+          `r = evalVal(body, emptyMap.put(sname, TlaVal.vState(st)));
+          ({ : r.ok = Bool.true; r.val } ~ { : TlaVal.vState(st) })(unit)
+        }
+      } ~ { : { TlaState`st =>> TlaVal : TlaVal.vState(st) } }
+    )
+  };
+
+  `makeStepSuccsFn = { Any`stepNode * List(String)`fieldNames ~>> (Bool * Any * String) :
+    `lbl = unwrapLevel(stepNode) | ({ : $ = AstNode.ident `nm; nm } ~ { : "Next" });
+    `sn = unwrapLevel(stepNode) | ({ : $ = AstNode.ident `nm; ({ : defs.has(nm) = Bool.true; defs.get(nm) } ~ { : stepNode })(unit) } ~ { : stepNode });
+    unwrapLevel(sn) | (
+      { : $ = AstNode.closure `cd;
+        `pnames = tExtractParamNames(cd.hasDomain, cd.domain);
+        ({ : pnames.length = 2;
+           `sPre = pnames.at(0);
+           `sPost = pnames.at(1);
+           `body = cd.body;
+           `fn = { TlaState`st ~>> List(TlaState) :
+             solveTargetState(body, sPost, emptyMap.put(sPre, TlaVal.vState(st)), fieldNames)
+           };
+           (Bool.true, fn, lbl)
+         } ~ { : (Bool.false, unit, "") })(unit)
+      } ~ { : (Bool.false, unit, "") }
+    )
+  };
+
+  `astToTempExprRef = local Any unit;
+
+  `astToTempExpr = { Any`node ~>> (Bool * TempExpr) :
+    `a2t = astToTempExprRef.get;
+    `op = tOpId(node);
+    `dummy = TempExpr.statePred(@<StatePredData : fn = unit; label = "";>);
+    ({ : ({ : op = T_OP_ALWAYS; Bool.true } ~ { : op = "Always%"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+       `arg = unwrapLevel(node) | ({ : $ = AstNode.call `cp; cp.right } ~ { : unit });
+       (`ok, `inner) = a2t(arg);
+       ({ : ok = Bool.true; (Bool.true, TempExpr.tAlways(inner)) } ~ { : (Bool.false, dummy) })(unit)
+     } ~
+     { : ({ : op = T_OP_EVENTUALLY; Bool.true } ~ { : op = "Eventually%"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+       `arg = unwrapLevel(node) | ({ : $ = AstNode.call `cp; cp.right } ~ { : unit });
+       (`ok, `inner) = a2t(arg);
+       ({ : ok = Bool.true; (Bool.true, TempExpr.tEventually(inner)) } ~ { : (Bool.false, dummy) })(unit)
+     } ~
+     { : ({ : op = T_OP_EVENTUALLY_ALWAYS; Bool.true } ~ { : op = "EventuallyAlways%"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+       `arg = unwrapLevel(node) | ({ : $ = AstNode.call `cp; cp.right } ~ { : unit });
+       (`ok, `inner) = a2t(arg);
+       ({ : ok = Bool.true; (Bool.true, TempExpr.tEventuallyAlways(inner)) } ~ { : (Bool.false, dummy) })(unit)
+     } ~
+     { : ({ : op = T_OP_ALWAYS_EVENTUALLY; Bool.true } ~ { : op = "AlwaysEventually%"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+       `arg = unwrapLevel(node) | ({ : $ = AstNode.call `cp; cp.right } ~ { : unit });
+       (`ok, `inner) = a2t(arg);
+       ({ : ok = Bool.true; (Bool.true, TempExpr.tAlwaysEventually(inner)) } ~ { : (Bool.false, dummy) })(unit)
+     } ~
+     { : ({ : op = T_OP_LEADS_TO; Bool.true } ~ { : op = "LeadsTo%"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+       `ms = unwrapLevel(node) | ({ : $ = AstNode.call `cp; tFlattenTuple(cp.right) } ~ { : [] });
+       ({ : ms.length = 2;
+          (`ok1, `l) = a2t(ms.at(0));
+          (`ok2, `r) = a2t(ms.at(1));
+          ({ : ok1 = Bool.true; ok2 = Bool.true; (Bool.true, TempExpr.tLeadsTo(@<TempPair : left = l; right = r;>)) } ~ { : (Bool.false, dummy) })(unit)
+        } ~ { : (Bool.false, dummy) })(unit)
+     } ~
+     { : op = T_OP_IMPLIES;
+       `ms = unwrapLevel(node) | ({ : $ = AstNode.call `cp; tFlattenTuple(cp.right) } ~ { : [] });
+       ({ : ms.length = 2;
+          (`ok1, `l) = a2t(ms.at(0));
+          (`ok2, `r) = a2t(ms.at(1));
+          ({ : ok1 = Bool.true; ok2 = Bool.true; (Bool.true, TempExpr.tImplies(@<TempPair : left = l; right = r;>)) } ~ { : (Bool.false, dummy) })(unit)
+        } ~ { : (Bool.false, dummy) })(unit)
+     } ~
+     { :
+       (`okP, `fn, `lbl) = makeStatePred(node);
+       ({ : okP = Bool.true; (Bool.true, TempExpr.statePred(@<StatePredData : fn = fn; label = lbl;>)) } ~ { : (Bool.false, dummy) })(unit)
+     })(unit)
+  };
+
+  astToTempExprRef := astToTempExpr;
+
+  # --- Model-check every discovered obligation ---
+
+  `resultsRef = local List(ModelCheckResult) [];
+  `errorsRef = local List(String) [];
+  `graphsRef = local Map(String, TlaGraph) emptyMap;
+
+  for `obl in oblsRef.get do
+    `spec = specsRef.get.get(obl.specName);
+    `errHere = local String "";
+
+    ({ : graphsRef.get.has(obl.specName) = Bool.false;
+       `initNode = unwrapLevel(spec.initNode) | (
+         { : $ = AstNode.ident `nm; ({ : defs.has(nm) = Bool.true; defs.get(nm) } ~ { : spec.initNode })(unit) } ~
+         { : spec.initNode }
+       );
+       unwrapLevel(initNode) | (
+         { : $ = AstNode.closure `icd;
+           `initPs = tExtractParamNames(icd.hasDomain, icd.domain);
+           `initVar = ({ : initPs.length > 0; initPs.at(0) } ~ { : "$in" })(unit);
+           `initStates = solveTargetState(icd.body, initVar, emptyMap, spec.fieldNames);
+           ({ : initStates.length = 0; errHere := "Spec '" + obl.specName + "' Init produced 0 initial states" } ~
+            { :
+              (`okN, `nextFn, _) = makeStepSuccsFn(spec.nextNode, spec.fieldNames);
+              ({ : okN = Bool.false; errHere := "Spec '" + obl.specName + "' Next must be a 2-arg StepProp closure" } ~
+               { :
+                 `fairs = local List(FairSpec) [];
+                 for `fa in spec.fairnessNodes do
+                   (`okF, `fSuccs, `fLbl) = makeStepSuccsFn(fa.actionNode, spec.fieldNames);
+                   ({ : okF = Bool.true;
+                      fairs := listAppend(fairs.get, @<FairSpec :
+                        kind = fa.kind; label = fLbl;
+                        varsFn = makeVarsFn(fa.varsNode);
+                        succsFn = fSuccs;
+                      >)
+                    } ~ { : unit })(unit)
+                 od;
+                 (`okG, `g, `gErr) = exploreTlaGraph(initStates, nextFn, fairs.get, maxStates);
+                 ({ : okG = Bool.false; errHere := gErr } ~
+                  { : graphsRef := graphsRef.get.put(obl.specName, g) })(unit)
+               })(unit)
+            })(unit)
+         } ~ { : errHere := "Spec '" + obl.specName + "' Init must be a StateProp closure" }
+       )
+     } ~ { : unit })(unit);
+
+    ({ : errHere.get.length > 0;
+       errorsRef := listAppend(errorsRef.get, obl.propName + " (" + obl.specName + "): " + errHere.get)
+     } ~
+     { :
+       `g = graphsRef.get.get(obl.specName);
+       (`okT, `texpr) = astToTempExpr(obl.goalAst);
+       ({ : okT = Bool.false;
+          errorsRef := listAppend(errorsRef.get, obl.propName + " (" + obl.specName + "): unsupported temporal goal")
+        } ~
+        { :
+          `matched = local(Bool, Bool.false);
+          texpr | (
+            { : $ = TempExpr.tAlways `inn;
+              inn | (
+                { : $ = TempExpr.statePred `sp;
+                  resultsRef := listAppend(resultsRef.get, tlaCheckSafety(g, sp.fn, obl.propName, sp.label));
+                  matched := Bool.true
+                } ~
+                { : $ = TempExpr.tImplies `imp;
+                  imp.left | (
+                    { : $ = TempExpr.statePred `spP;
+                      imp.right | (
+                        { : $ = TempExpr.tEventually `evQ;
+                          evQ | (
+                            { : $ = TempExpr.statePred `spQ;
+                              resultsRef := listAppend(resultsRef.get, tlaCheckLeadsTo(g, spP.fn, spQ.fn, obl.propName, spP.label, spQ.label));
+                              matched := Bool.true
+                            } ~ { : unit }
+                          )
+                        } ~ { : unit }
+                      )
+                    } ~ { : unit }
+                  )
+                } ~ { : unit }
+              )
+            } ~
+            { : $ = TempExpr.tEventually `inn;
+              inn | ({ : $ = TempExpr.statePred `sp; resultsRef := listAppend(resultsRef.get, tlaCheckEventually(g, sp.fn, obl.propName, sp.label)); matched := Bool.true } ~ { : unit })
+            } ~
+            { : $ = TempExpr.tEventuallyAlways `inn;
+              inn | ({ : $ = TempExpr.statePred `sp; resultsRef := listAppend(resultsRef.get, tlaCheckEventuallyAlways(g, sp.fn, obl.propName, sp.label)); matched := Bool.true } ~ { : unit })
+            } ~
+            { : $ = TempExpr.tAlwaysEventually `inn;
+              inn | ({ : $ = TempExpr.statePred `sp; resultsRef := listAppend(resultsRef.get, tlaCheckAlwaysEventually(g, sp.fn, obl.propName, sp.label)); matched := Bool.true } ~ { : unit })
+            } ~
+            { : $ = TempExpr.tLeadsTo `lt;
+              lt.left | (
+                { : $ = TempExpr.statePred `spP;
+                  lt.right | (
+                    { : $ = TempExpr.statePred `spQ;
+                      resultsRef := listAppend(resultsRef.get, tlaCheckLeadsTo(g, spP.fn, spQ.fn, obl.propName, spP.label, spQ.label));
+                      matched := Bool.true
+                    } ~ { : unit }
+                  )
+                } ~ { : unit }
+              )
+            } ~ { : unit }
+          );
+          ({ : matched.get = Bool.false;
+             errorsRef := listAppend(errorsRef.get, obl.propName + " (" + obl.specName + "): unsupported temporal goal shape")
+           } ~ { : unit })(unit)
+        })(unit)
+     })(unit)
+  od;
+
+  `allOk = local(Bool, ({ : errorsRef.get.length = 0; Bool.true } ~ { : Bool.false })(unit));
+  for `r in resultsRef.get do
+    ({ : r.ok = Bool.false; allOk := Bool.false } ~ { : unit })(unit)
+  od;
+  @<TlaFileReport : ok = allOk.get; results = resultsRef.get; errors = errorsRef.get;>
+};
+
+%^export all

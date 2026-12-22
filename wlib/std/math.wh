@@ -1,0 +1,35 @@
+# wlib/std/math.wh -- Pure Math, Bitwise & Runtime Introspection Primitives
+# Part of Wombat4 Self-Hosting Standard Library (`%^import wombat.std.math`).
+
+%^package wombat.std.math
+
+`mathSqrt = $builtin.mathSqrt;
+`mathSin = $builtin.mathSin;
+`mathCos = $builtin.mathCos;
+`mathTan = $builtin.mathTan;
+`mathExp = $builtin.mathExp;
+`mathLog = $builtin.mathLog;
+`mathAbs = $builtin.mathAbs;
+`mathAtan2 = $builtin.mathAtan2;
+`mathPow = $builtin.mathPow;
+`mathFloor = $builtin.mathFloor;
+`mathRound = $builtin.mathRound;
+`intToFloat = $builtin.intToFloat;
+`floatToInt = $builtin.floatToInt;
+`floatDiv = $builtin.floatDiv;
+`floatFormat = $builtin.floatFormat;
+`intMod = $builtin.intMod;
+
+`bitAnd = $builtin.bitAnd;
+`bitOr = $builtin.bitOr;
+`bitXor = $builtin.bitXor;
+`bitShl = $builtin.bitShl;
+`bitShr = $builtin.bitShr;
+`bitPopcount = $builtin.bitPopcount;
+
+`valTag = $builtin.valTag;
+`tupleToList = $builtin.tupleToList;
+`structFields = $builtin.structFields;
+`combineClosures = $builtin.combineClosures;
+
+%^export all

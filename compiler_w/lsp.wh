@@ -1,0 +1,1258 @@
+# compiler_w/lsp.wh -- Self-Hosted Zero-Python Language Server Protocol (LSP) Server
+# Mirrors `src/wlsp.py` in pure native Wombat4 (JSON-RPC 2.0 over stdio):
+#   - Live Diagnostics: syntax (`wombat-syntax`), linter (`wombat-lint` W001..W006),
+#     static/size (`wombat-size`), proof errors & $TBS holes (`wombat-proof`),
+#     and Mini-TLC TLA+ counterexamples (`wombat-tla`).
+#   - Hover: binding info, Topos size, proof/TLA+ status, `Parsed as:` grouping preview.
+#   - Go-to-Definition: local bindings, `.field` -> Structure field, cross-file `%^import`.
+#   - Document Symbols (Outline), 1-click Quick-Fix Code Actions, Completions (`\box`, `.`),
+#     and Ghost-Parentheses Inlay Hints.
+
+%^package wombat.compiler.lsp
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.std.io
+%^import wombat.std.json
+%^import wombat.compiler.ast
+%^import wombat.compiler.lexer
+%^import wombat.compiler.parser
+%^import wombat.compiler.typecheck
+%^import wombat.compiler.lint
+%^import wombat.compiler.proof_core
+%^import wombat.compiler.proof
+%^import wombat.compiler.tla
+
+# --- LSP Constants ---
+
+`LSP_SEV_ERROR = 1;
+`LSP_SEV_WARNING = 2;
+`LSP_SEV_INFO = 3;
+
+`LSP_SYM_CLASS = 5;
+`LSP_SYM_FIELD = 8;
+`LSP_SYM_FUNCTION = 12;
+`LSP_SYM_VARIABLE = 13;
+`LSP_SYM_STRUCT = 23;
+
+`LSP_COMP_FUNCTION = 3;
+`LSP_COMP_FIELD = 5;
+`LSP_COMP_VARIABLE = 6;
+`LSP_COMP_KEYWORD = 14;
+`LSP_COMP_SNIPPET = 15;
+
+`SymbolInfo = < :
+  `name : String;
+  `kind : Nat;
+  `filename : String;
+  `startLine : Nat;
+  `startCol : Nat;
+  `endLine : Nat;
+  `endCol : Nat;
+  `detail : String;
+  `children : List(Any);
+  `hasScope : Bool;
+  `scopeLine : Nat;
+  `scopeCol : Nat;
+  `scopeEndLine : Nat;
+  `scopeEndCol : Nat;
+>;
+
+`DocState = < :
+  `uri : String;
+  `path : String;
+  `text : String;
+  `lines : List(String);
+  `hasAst : Bool;
+  `ast : Any;
+  `lintDiags : List(LintDiagnostic);
+  `hasCheck : Bool;
+  `checkRep : Any;
+  `hasProof : Bool;
+  `proofRep : Any;
+  `hasTla : Bool;
+  `tlaRep : Any;
+  `symbols : List(SymbolInfo);
+  `allByName : Map(String, List(SymbolInfo));
+  `structFields : Map(String, List(SymbolInfo));
+  `varTypesText : Map(String, String);
+  `lspDiags : List(Any);
+>;
+
+`UnicodeSnip = < : `trig : String; `sym : String; `desc : String; >;
+`KwDoc = < : `kw : String; `desc : String; >;
+
+`UNICODE_SNIPPETS = [
+  @<UnicodeSnip : trig = "\\box"; sym = "□%"; desc = "TLA+ Always (□%)";>,
+  @<UnicodeSnip : trig = "\\always"; sym = "□%"; desc = "TLA+ Always (□%)";>,
+  @<UnicodeSnip : trig = "\\dia"; sym = "◇%"; desc = "TLA+ Eventually (◇%)";>,
+  @<UnicodeSnip : trig = "\\eventually"; sym = "◇%"; desc = "TLA+ Eventually (◇%)";>,
+  @<UnicodeSnip : trig = "\\evalw"; sym = "◇□%"; desc = "TLA+ Eventually-Always (◇□%)";>,
+  @<UnicodeSnip : trig = "\\alwev"; sym = "□◇%"; desc = "TLA+ Always-Eventually (□◇%)";>,
+  @<UnicodeSnip : trig = "\\leadsto"; sym = "↝%"; desc = "TLA+ Leads-To (↝%)";>,
+  @<UnicodeSnip : trig = "\\forall"; sym = "∀%"; desc = "Universal quantifier (∀%)";>,
+  @<UnicodeSnip : trig = "\\exists"; sym = "∃%"; desc = "Existential quantifier (∃%)";>,
+  @<UnicodeSnip : trig = "\\exists1"; sym = "∃!%"; desc = "Unique existence (∃!%)";>,
+  @<UnicodeSnip : trig = "\\top"; sym = "⊤"; desc = "Top proposition ($Top = ⊤)";>,
+  @<UnicodeSnip : trig = "\\bot"; sym = "⊥"; desc = "Bottom proposition ($Bottom = ⊥)";>,
+  @<UnicodeSnip : trig = "\\evil"; sym = "🕱=>>"; desc = "Evil total arrow (🕱=>>)";>,
+  @<UnicodeSnip : trig = "\\evilp"; sym = "🕱=>"; desc = "Evil partial arrow (🕱=>)";>,
+  @<UnicodeSnip : trig = "\\evila"; sym = "🕱~>>"; desc = "Evil total action (🕱~>>)";>,
+  @<UnicodeSnip : trig = "\\times"; sym = "×"; desc = "Multiplication (×)";>,
+  @<UnicodeSnip : trig = "\\neq"; sym = "≠"; desc = "Not equal (≠)";>,
+  @<UnicodeSnip : trig = "\\inv"; sym = "⁻¹"; desc = "Embedding reverse (⁻¹)";>,
+  @<UnicodeSnip : trig = "\\cup"; sym = "∪"; desc = "Lattice union (∪)";>,
+  @<UnicodeSnip : trig = "\\cap"; sym = "∩"; desc = "Lattice intersection (∩)";>,
+  @<UnicodeSnip : trig = "\\empty"; sym = "∅"; desc = "Empty set (∅)";>,
+  @<UnicodeSnip : trig = "\\up"; sym = "↑"; desc = "Explicit size shift (↑)";>,
+  @<UnicodeSnip : trig = "\\langle"; sym = "⟨"; desc = "Left angle bracket for ⟨A⟩_v";>,
+  @<UnicodeSnip : trig = "\\rangle"; sym = "⟩_"; desc = "Right angle subscript for ⟨A⟩_v";>
+];
+
+`CORE_KEYWORDS = [
+  @<KwDoc : kw = "Type"; desc = "Small objects of the topos (size 0)";>,
+  @<KwDoc : kw = "Prop"; desc = "Subobject classifier Ω (size 0)";>,
+  @<KwDoc : kw = "Class"; desc = "Large collections (size 1, floats via mugen)";>,
+  @<KwDoc : kw = "Any"; desc = "Top of the type lattice (Class)";>,
+  @<KwDoc : kw = "Empty"; desc = "Bottom of the type lattice (initial object 0)";>,
+  @<KwDoc : kw = "Unit"; desc = "Terminal object 1 (0-tuple)";>,
+  @<KwDoc : kw = "Bool"; desc = "Decidable truth values (Bool isa Prop)";>,
+  @<KwDoc : kw = "Nat"; desc = "Dedekind natural numbers";>,
+  @<KwDoc : kw = "Int"; desc = "Integers";>,
+  @<KwDoc : kw = "Rational"; desc = "Exact rational numbers";>,
+  @<KwDoc : kw = "Real"; desc = "Real numbers";>,
+  @<KwDoc : kw = "String"; desc = "Strings";>,
+  @<KwDoc : kw = "TimeOrder"; desc = "Linear order of action timestamps";>,
+  @<KwDoc : kw = "Assignable"; desc = "Mutable reference Assignable(X)";>,
+  @<KwDoc : kw = "Pointer"; desc = "Non-auto-deref mutable pointer Pointer(X)";>,
+  @<KwDoc : kw = "List"; desc = "Covariant list type List(X)";>,
+  @<KwDoc : kw = "Map"; desc = "Persistent HAMT Map(K, V)";>,
+  @<KwDoc : kw = "FinSet"; desc = "Persistent HAMT FinSet(X)";>,
+  @<KwDoc : kw = "DisjointUnion"; desc = "Tagged sum type";>,
+  @<KwDoc : kw = "NewType"; desc = "Rigid contractible specification type";>,
+  @<KwDoc : kw = "StateProp"; desc = "TLA+ StateProp(S) = S =>> Prop";>,
+  @<KwDoc : kw = "StepProp"; desc = "TLA+ StepProp(S) = (S * S) =>> Prop";>,
+  @<KwDoc : kw = "TempProp"; desc = "TLA+ TempProp(S) = Behavior(S) =>> Prop";>,
+  @<KwDoc : kw = "And%"; desc = "Proposition conjunction";>,
+  @<KwDoc : kw = "Or%"; desc = "Proposition disjunction";>,
+  @<KwDoc : kw = "Not%"; desc = "Proposition negation";>,
+  @<KwDoc : kw = "Implies%"; desc = "Proposition implication";>,
+  @<KwDoc : kw = "Iff%"; desc = "Proposition biconditional";>,
+  @<KwDoc : kw = "WF%"; desc = "TLA+ Weak Fairness WF%(v, A)";>,
+  @<KwDoc : kw = "SF%"; desc = "TLA+ Strong Fairness SF%(v, A)";>,
+  @<KwDoc : kw = "new"; desc = "Allocate heap Assignable(X)";>,
+  @<KwDoc : kw = "local"; desc = "Allocate lexical local Assignable(X)";>,
+  @<KwDoc : kw = "static"; desc = "Allocate static Assignable(X)";>,
+  @<KwDoc : kw = "withRegion"; desc = "Arena region withRegion { Region`r : ... }";>,
+  @<KwDoc : kw = "tlaInv1"; desc = "Lamport inductive invariance rule INV1";>,
+  @<KwDoc : kw = "tlaStutterRefine"; desc = "Stuttering-invariant refinement mapping";>,
+  @<KwDoc : kw = "$TBS"; desc = "Proof placeholder hole ('to be supplied')";>
+];
+
+# --- UTF-8 Byte <-> UTF-16 Code Unit Column Helpers ---
+
+`byteColToUtf16 = { String`line * Nat`byteCol ~>> Nat :
+  `n = line.length;
+  `limit = ({ : byteCol < n; byteCol } ~ { : n })(unit);
+  `i = local Nat 0;
+  `u16 = local Nat 0;
+  `loop = { :
+    ({ : i.get >= limit; unit } ~
+     { :
+       `b = charCode(line.charAt(i.get));
+       ({ : b < 128; i +:= 1; u16 +:= 1 } ~
+        { : b < 224; i +:= 2; u16 +:= 1 } ~
+        { : b < 240; i +:= 3; u16 +:= 1 } ~
+        { : i +:= 4; u16 +:= 2 })(unit);
+       loop()
+     })(unit)
+  };
+  loop();
+  u16.get
+};
+
+`utf16ToByteCol = { String`line * Nat`u16Target ~>> Nat :
+  `n = line.length;
+  `i = local Nat 0;
+  `u16 = local Nat 0;
+  `loop = { :
+    ({ : i.get >= n; unit } ~
+     { : u16.get >= u16Target; unit } ~
+     { :
+       `b = charCode(line.charAt(i.get));
+       ({ : b < 128; i +:= 1; u16 +:= 1 } ~
+        { : b < 224; i +:= 2; u16 +:= 1 } ~
+        { : b < 240; i +:= 3; u16 +:= 1 } ~
+        { : i +:= 4; u16 +:= 2 })(unit);
+       loop()
+     })(unit)
+  };
+  loop();
+  i.get
+};
+
+`lineAt1 = { List(String)`lines * Nat`line1 =>> String :
+  ({ : line1 >= 1; line1 <= lines.length; lines.at(line1 - 1) } ~ { : "" })(unit)
+};
+
+# --- URI & Range Helpers ---
+
+`uriToPath = { String`uri ~>> String :
+  `raw = ({ : startsWith(uri, "file://") = Bool.true; strSlice(uri, 7, uri.length) } ~ { : uri })(unit);
+  # Decode common %20 / %3A sequences
+  `p1 = strReplace(strReplace(raw, "%20", " "), "%3A", ":");
+  pathAbs(p1)
+};
+
+`pathToUri = { String`p ~>> String :
+  `ap = pathAbs(p);
+  "file://" + strReplace(ap, " ", "%20")
+};
+
+`makeLspRange = { List(String)`lines * Nat`sl * Nat`sc * Nat`el * Nat`ec ~>> JsonVal :
+  `sLine = ({ : sl > 0; sl - 1 } ~ { : 0 })(unit);
+  `eLine0 = ({ : el > 0; el - 1 } ~ { : sLine })(unit);
+  `eLine = ({ : eLine0 < sLine; sLine } ~ { : eLine0 })(unit);
+  `sChar = byteColToUtf16(lineAt1(lines, sl), sc);
+  `eChar0 = byteColToUtf16(lineAt1(lines, el), ec);
+  `eChar = ({ : eLine = sLine; eChar0 < sChar; sChar } ~ { : eChar0 })(unit);
+  jObjPairs([
+    ("start", jObjPairs([("line", JsonVal.jInt(sLine)), ("character", JsonVal.jInt(sChar))])),
+    ("end", jObjPairs([("line", JsonVal.jInt(eLine)), ("character", JsonVal.jInt(eChar))]))
+  ])
+};
+
+`makeRawRange = { Nat`sLine * Nat`sChar * Nat`eLine * Nat`eChar ~>> JsonVal :
+  jObjPairs([
+    ("start", jObjPairs([("line", JsonVal.jInt(sLine)), ("character", JsonVal.jInt(sChar))])),
+    ("end", jObjPairs([("line", JsonVal.jInt(eLine)), ("character", JsonVal.jInt(eChar))]))
+  ])
+};
+
+`lspPosLt = { Int`l1 * Int`c1 * Int`l2 * Int`c2 =>> Bool :
+  ({ : l1 < l2; Bool.true } ~ { : l1 = l2; c1 < c2; Bool.true } ~ { : Bool.false })(unit)
+};
+
+`lspRangesOverlap = { JsonVal`r1 * JsonVal`r2 =>> Bool :
+  `s1L = jAsInt(jGet(jGet(r1, "start"), "line"), 0);
+  `s1C = jAsInt(jGet(jGet(r1, "start"), "character"), 0);
+  `e1L = jAsInt(jGet(jGet(r1, "end"), "line"), 0);
+  `e1C = jAsInt(jGet(jGet(r1, "end"), "character"), 0);
+  `s2L = jAsInt(jGet(jGet(r2, "start"), "line"), 0);
+  `s2C = jAsInt(jGet(jGet(r2, "start"), "character"), 0);
+  `e2L = jAsInt(jGet(jGet(r2, "end"), "line"), 0);
+  `e2C = jAsInt(jGet(jGet(r2, "end"), "character"), 0);
+  ({ : lspPosLt(e1L, e1C, s2L, s2C) = Bool.true; Bool.false } ~
+   { : lspPosLt(e2L, e2C, s1L, s1C) = Bool.true; Bool.false } ~
+   { : Bool.true })(unit)
+};
+
+`posInSpan = { AstSpanData`sp * Nat`line1 * Nat`colByte =>> Bool :
+  ({ : sp.startLine = 0; Bool.false } ~
+   { : sp.endLine = 0; Bool.false } ~
+   { :
+     `afterStart = ({ : line1 > sp.startLine; Bool.true } ~ { : line1 = sp.startLine; colByte >= sp.startCol; Bool.true } ~ { : Bool.false })(unit);
+     `beforeEnd = ({ : line1 < sp.endLine; Bool.true } ~ { : line1 = sp.endLine; colByte <= sp.endCol; Bool.true } ~ { : Bool.false })(unit);
+     ({ : afterStart = Bool.true; beforeEnd = Bool.true; Bool.true } ~ { : Bool.false })(unit)
+   })(unit)
+};
+
+`spanLeq = { AstSpanData`a * AstSpanData`b =>> Bool :
+  `daL = ({ : a.endLine >= a.startLine; a.endLine - a.startLine } ~ { : 999999 })(unit);
+  `dbL = ({ : b.endLine >= b.startLine; b.endLine - b.startLine } ~ { : 999999 })(unit);
+  ({ : daL < dbL; Bool.true } ~
+   { : daL > dbL; Bool.false } ~
+   { :
+     `daC = ({ : a.endCol >= a.startCol; a.endCol - a.startCol } ~ { : 999999 })(unit);
+     `dbC = ({ : b.endCol >= b.startCol; b.endCol - b.startCol } ~ { : 999999 })(unit);
+     ({ : daC <= dbC; Bool.true } ~ { : Bool.false })(unit)
+   })(unit)
+};
+
+# --- Symbol Indexing ---
+
+`extractLspSymbols = { Any`rootAst * String`targetPath ~>> (List(SymbolInfo) * Map(String, List(SymbolInfo)) * Map(String, List(SymbolInfo)) * Map(String, String)) :
+  `normTarget = pathAbs(targetPath);
+  `docSyms = local List(SymbolInfo) [];
+  `byName = local Map(String, List(SymbolInfo)) emptyMap;
+  `structFields = local Map(String, List(SymbolInfo)) emptyMap;
+  `varTypes = local Map(String, String) emptyMap;
+
+  `addSym = { SymbolInfo`s * Bool`isTopTarget ~>> Unit :
+    `prev = ({ : byName.get.has(s.name) = Bool.true; byName.get.get(s.name) } ~ { : [] })(unit);
+    byName := byName.get.put(s.name, listAppend(prev, s));
+    ({ : isTopTarget = Bool.true; docSyms := listAppend(docSyms.get, s) } ~ { : unit })(unit);
+    unit
+  };
+
+  `symFromNode = { Any`nd * String`nm * Nat`kind * String`det * Bool`hasSc * AstSpanData`scSp ~>> (Bool * SymbolInfo) :
+    `emptySym = @<SymbolInfo : name = ""; kind = 0; filename = ""; startLine = 0; startCol = 0; endLine = 0; endCol = 0; detail = ""; children = []; hasScope = Bool.false; scopeLine = 0; scopeCol = 0; scopeEndLine = 0; scopeEndCol = 0;>;
+    ({ : hasSpan(nd) = Bool.true;
+       `sp = getSpan(nd);
+       ({ : sp.file.length > 0;
+          (Bool.true, @<SymbolInfo :
+            name = nm; kind = kind; filename = pathAbs(sp.file);
+            startLine = sp.startLine; startCol = sp.startCol;
+            endLine = sp.endLine; endCol = sp.endCol;
+            detail = det; children = [];
+            hasScope = hasSc;
+            scopeLine = scSp.startLine; scopeCol = scSp.startCol;
+            scopeEndLine = scSp.endLine; scopeEndCol = scSp.endCol;
+          >)
+        } ~ { : (Bool.false, emptySym) })(unit)
+     } ~ { : (Bool.false, emptySym) })(unit)
+  };
+
+  `indexStructFields = { String`stName * Any`stNode * AstStructData`sd ~>> List(Any) :
+    `fields = local List(SymbolInfo) [];
+    `asAny = local List(Any) [];
+    `scSp = getSpan(stNode);
+    `stmts = unwrapLevel(sd.body) | ({ : $ = AstNode.semi `ss; ss } ~ { : [sd.body] });
+    for `st in stmts do
+      `actual = unwrapLevel(st) | (
+        { : $ = AstNode.equal `eqp;
+          unwrapLevel(eqp.left) | ({ : $ = AstNode.ident `ln; ({ : ln = "$base"; eqp.right } ~ { : st })(unit) } ~ { : st })
+        } ~ { : st }
+      );
+      ({ : lintOpId(actual) = OP_SPECIFY_TYPE;
+         unwrapLevel(actual) | (
+           { : $ = AstNode.call `cp;
+             `ms = lintUnpackTuple(cp.right);
+             ({ : ms.length = 2;
+                `ids = lintUnpackTuple(ms.at(0));
+                `tStr = formatParenthesized(ms.at(1), 4);
+                for `idn in ids do
+                  `fnm = unwrapLevel(idn) | ({ : $ = AstNode.newIdent `s; s } ~ { : $ = AstNode.ident `s; s } ~ { : "" });
+                  ({ : fnm.length > 0;
+                     (`okF, `fs) = symFromNode(idn, fnm, LSP_SYM_FIELD, tStr, Bool.true, scSp);
+                     ({ : okF = Bool.true;
+                        fields := listAppend(fields.get, fs);
+                        asAny := listAppend(asAny.get, fs);
+                        addSym(fs, Bool.false)
+                      } ~ { : unit })(unit)
+                   } ~ { : unit })(unit)
+                od
+              } ~ { : unit })(unit)
+           } ~ { : unit }
+         )
+       } ~ { : unit })(unit)
+    od;
+    structFields := structFields.get.put(stName, fields.get);
+    asAny.get
+  };
+
+  `collectLocalRef = local Any unit;
+
+  `collectLocals = { Any`nd * AstSpanData`scSp ~>> Unit :
+    `cfn = collectLocalRef.get;
+    `u = unwrapLevel(nd);
+    u | (
+      { : $ = AstNode.newIdent `nm;
+        (`okS, `s) = symFromNode(nd, nm, LSP_SYM_VARIABLE, "", Bool.true, scSp);
+        ({ : okS = Bool.true; addSym(s, Bool.false) } ~ { : unit })(unit);
+        unit
+      } ~
+      { : $ = AstNode.freeIdent `nm;
+        (`okS, `s) = symFromNode(nd, nm, LSP_SYM_VARIABLE, "", Bool.true, scSp);
+        ({ : okS = Bool.true; addSym(s, Bool.false) } ~ { : unit })(unit);
+        unit
+      } ~
+      { : $ = AstNode.closure `cd;
+        `nSc = getSpan(nd);
+        ({ : cd.hasDomain = Bool.true; cfn(cd.domain, nSc) } ~ { : unit })(unit);
+        ({ : cd.hasCodomain = Bool.true; cfn(cd.codomain, nSc) } ~ { : unit })(unit);
+        cfn(cd.body, nSc);
+        unit
+      } ~
+      { :
+        for `ch in lintChildren(nd) do cfn(ch, scSp) od;
+        unit
+      }
+    )
+  };
+
+  collectLocalRef := collectLocals;
+
+  `rootBody = unwrapLevel(rootAst) | ({ : $ = AstNode.closure `cd; cd.body } ~ { : rootAst });
+  `stmts = unwrapLevel(rootBody) | ({ : $ = AstNode.semi `ss; ss } ~ { : [rootBody] });
+  for `st in stmts do
+    unwrapLevel(st) | (
+      { : $ = AstNode.equal `eqp;
+        `lhs = eqp.left;
+        `rhs = eqp.right;
+        `lhsU = unwrapLevel(lhs);
+        `rhsU = unwrapLevel(rhs);
+        `hasId = local(Bool, Bool.false);
+        `idNode = local Any unit;
+        `nameRef = local String "";
+        `detRef = local String "";
+
+        lhsU | (
+          { : $ = AstNode.newIdent `nm; hasId := Bool.true; idNode := lhs; nameRef := nm } ~
+          { :
+            ({ : lintOpId(lhs) = OP_SPECIFY_TYPE;
+               lhsU | (
+                 { : $ = AstNode.call `cp;
+                   `ms = lintUnpackTuple(cp.right);
+                   ({ : ms.length = 2;
+                      `ids = lintUnpackTuple(ms.at(0));
+                      ({ : ids.length = 1;
+                         unwrapLevel(ids.at(0)) | (
+                           { : $ = AstNode.newIdent `nm;
+                             hasId := Bool.true; idNode := ids.at(0); nameRef := nm;
+                             detRef := formatParenthesized(ms.at(1), 4)
+                           } ~ { : unit }
+                         )
+                       } ~ { : unit })(unit)
+                    } ~ { : unit })(unit)
+                 } ~ { : unit }
+               )
+             } ~
+             { :
+               lhsU | (
+                 { : $ = AstNode.call `cp;
+                   unwrapLevel(cp.left) | (
+                     { : $ = AstNode.newIdent `nm;
+                       hasId := Bool.true; idNode := cp.left; nameRef := nm; detRef := "parameterized definition"
+                     } ~ { : unit }
+                   )
+                 } ~ { : unit }
+               )
+             })(unit)
+          }
+        );
+
+        ({ : hasId.get = Bool.true; nameRef.get.length > 0; startsWith(nameRef.get, "{") = Bool.false;
+           `nm = nameRef.get;
+           `kindRef = local Nat LSP_SYM_VARIABLE;
+           `childrenRef = local List(Any) [];
+           rhsU | (
+             { : $ = AstNode.structType `sd;
+               kindRef := LSP_SYM_STRUCT;
+               ({ : detRef.get.length = 0; detRef := "Structure" } ~ { : unit })(unit);
+               childrenRef := indexStructFields(nm, rhs, sd)
+             } ~
+             { : $ = AstNode.closure _;
+               kindRef := LSP_SYM_FUNCTION;
+               collectLocals(rhs, getSpan(rhs))
+             } ~
+             { :
+               `rop = lintOpId(rhs);
+               ({ : rop = "{[\"NewType\"](95)}"; kindRef := LSP_SYM_CLASS; detRef := "NewType" } ~
+                { : rop = "{[\"@\"](95)}";
+                  rhsU | (
+                    { : $ = AstNode.call `rcp;
+                      unwrapLevel(rcp.right) | (
+                        { : $ = AstNode.structType `rsd;
+                          ({ : rsd.hasParent = Bool.true;
+                             `ptStr = formatParenthesized(rsd.parent, 4);
+                             ({ : detRef.get.length = 0; detRef := ptStr } ~ { : unit })(unit);
+                             varTypes := varTypes.get.put(nm, ptStr)
+                           } ~ { : unit })(unit)
+                        } ~ { : unit }
+                      )
+                    } ~ { : unit }
+                  )
+                } ~
+                { : ({ : rop = "{[\"new\"](95)}"; Bool.true } ~ { : rop = "{[\"local\"](95)}"; Bool.true } ~ { : rop = "{[\"static\"](95)}"; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                  varTypes := varTypes.get.put(nm, "Assignable")
+                } ~ { : unit })(unit)
+             }
+           );
+           ({ : detRef.get.length > 0; varTypes.get.has(nm) = Bool.false;
+              varTypes := varTypes.get.put(nm, detRef.get)
+            } ~ { : unit })(unit);
+           (`okS, `sym0) = symFromNode(idNode.get, nm, kindRef.get, detRef.get, Bool.false, EMPTY_SPAN);
+           ({ : okS = Bool.true;
+              `sym = @<SymbolInfo :
+                name = sym0.name; kind = sym0.kind; filename = sym0.filename;
+                startLine = sym0.startLine; startCol = sym0.startCol;
+                endLine = sym0.endLine; endCol = sym0.endCol;
+                detail = sym0.detail; children = childrenRef.get;
+                hasScope = Bool.false; scopeLine = 0; scopeCol = 0; scopeEndLine = 0; scopeEndCol = 0;
+              >;
+              `isInTarget = ({ : sym.filename = normTarget; Bool.true } ~ { : Bool.false })(unit);
+              addSym(sym, isInTarget)
+            } ~ { : unit })(unit)
+         } ~ { : unit })(unit)
+      } ~ { : unit }
+    )
+  od;
+  (docSyms.get, byName.get, structFields.get, varTypes.get)
+};
+
+# --- Find Enclosing AST Node Chain at `(line1, colByte)` ---
+
+`findNodeChain = { Any`rootAst * String`targetPath * Nat`line1 * Nat`colByte ~>> List(Any) :
+  `normTarget = pathAbs(targetPath);
+  `bestRef = local List(Any) [];
+  `walkRef = local Any unit;
+
+  `walk = { Any`nd * List(Any)`chain ~>> Unit :
+    `wfn = walkRef.get;
+    `sp = getSpan(nd);
+    `inFile = ({ : sp.file.length > 0; pathAbs(sp.file) = normTarget; Bool.true } ~ { : Bool.false })(unit);
+    `nextChain = ({ : inFile = Bool.true; posInSpan(sp, line1, colByte) = Bool.true;
+                    `nc = listAppend(chain, nd);
+                    ({ : bestRef.get.length = 0; bestRef := nc } ~
+                     { : spanLeq(sp, getSpan(bestRef.get.at(bestRef.get.length - 1))) = Bool.true; bestRef := nc } ~
+                     { : unit })(unit);
+                    nc
+                  } ~ { : chain })(unit);
+    for `ch in lintChildren(nd) do wfn(ch, nextChain) od;
+    unit
+  };
+
+  walkRef := walk;
+  walk(rootAst, []);
+  bestRef.get
+};
+
+# --- LSP Server Core ---
+
+`runLspServer = { String`wlibDir ~>> Unit :
+  `docsRef = local Map(String, DocState) emptyMap;
+  `ghostParensRef = local(Bool, Bool.true);
+  `shutdownRef = local(Bool, Bool.false);
+
+  `writeLspMsg = { JsonVal`payload ~>> Unit :
+    `raw = jsonEncode(payload);
+    `frame = "Content-Length: " + toString(raw.length) + "\r\n\r\n" + raw;
+    writeStdout(frame);
+    unit
+  };
+
+  `readLspMsg = { Unit _ ~>> (Bool * JsonVal) :
+    `contentLen = local(Int, 0 - 1);
+    `eof = local(Bool, Bool.false);
+    `hLoop = { :
+      `line = readStdinLine(unit);
+      ({ : line.length = 0; eof := Bool.true } ~
+       { : line = "\r\n"; unit } ~
+       { : line = "\n"; unit } ~
+       { :
+         `trim = strTrim(line);
+         `colon = indexOf(trim, ":", 0);
+         ({ : colon > 0;
+            `hdr = strSlice(trim, 0, colon);
+            `isCl = ({ : hdr = "Content-Length"; Bool.true } ~
+                     { : hdr = "content-length"; Bool.true } ~
+                     { : hdr = "CONTENT-LENGTH"; Bool.true } ~
+                     { : Bool.false })(unit);
+            ({ : isCl = Bool.true;
+               `valStr = strTrim(strSlice(trim, colon + 1, trim.length));
+               `n = local Int 0;
+               `i = local Nat 0;
+               `pLoop = { :
+                 ({ : i.get < valStr.length;
+                    `c = charCode(valStr.charAt(i.get));
+                    48 <= c <= 57;
+                    n := n.get × 10 + (c - 48);
+                    i +:= 1; pLoop()
+                  } ~ { : unit })(unit)
+               };
+               pLoop();
+               contentLen := n.get
+             } ~ { : unit })(unit)
+          } ~ { : unit })(unit);
+         hLoop()
+       })(unit)
+    };
+    hLoop();
+    ({ : eof.get = Bool.true; (Bool.false, jNullVal) } ~
+     { : contentLen.get < 0; (Bool.false, jNullVal) } ~
+     { :
+       `body = readStdinBytes(contentLen.get);
+       ({ : body.length = 0; (Bool.false, jNullVal) } ~
+        { : jsonParse(body) })(unit)
+     })(unit)
+  };
+
+  `emitNotif = { String`method * JsonVal`params ~>> Unit :
+    writeLspMsg(jObjPairs([
+      ("jsonrpc", JsonVal.jStr("2.0")),
+      ("method", JsonVal.jStr(method)),
+      ("params", params)
+    ]))
+  };
+
+  `analyzeDoc = { String`uri * String`text ~>> DocState :
+    `path = uriToPath(uri);
+    `lines = strSplit(text, "\n");
+    `diags = local List(Any) [];
+
+    # 1. Resilient in-memory parse (returns exact SyntaxErrInfo without `~` rollback!)
+    (`parseOk, `astVal, `se) = ({ : parseSourceResult(wlibDir, path, text) } ~
+                                { : (Bool.false, unit, @<SyntaxErrInfo : file = path; line = 1; col = 0; msg = "syntax error";>) })(unit);
+    ({ : parseOk = Bool.false;
+       `sameFile = ({ : se.file.length > 0; pathAbs(se.file) = path; Bool.true } ~ { : Bool.false })(unit);
+       `eLine = ({ : sameFile = Bool.true; se.line > 0; se.line } ~ { : 1 })(unit);
+       `eCol = ({ : sameFile = Bool.true; se.col } ~ { : 0 })(unit);
+       `eMsg = ({ : se.msg.length > 0; se.msg } ~ { : "syntax error" })(unit);
+       diags := listAppend(diags.get, jObjPairs([
+         ("range", makeLspRange(lines, eLine, eCol, eLine, eCol + 1)),
+         ("severity", JsonVal.jInt(LSP_SEV_ERROR)),
+         ("source", JsonVal.jStr("wombat-syntax")),
+         ("message", JsonVal.jStr(eMsg))
+       ]));
+       `st = @<DocState :
+         uri = uri; path = path; text = text; lines = lines;
+         hasAst = Bool.false; ast = unit;
+         lintDiags = []; hasCheck = Bool.false; checkRep = unit;
+         hasProof = Bool.false; proofRep = unit;
+         hasTla = Bool.false; tlaRep = unit;
+         symbols = []; allByName = emptyMap; structFields = emptyMap; varTypesText = emptyMap;
+         lspDiags = diags.get;
+       >;
+       docsRef := docsRef.get.put(uri, st);
+       st
+     } ~
+     { :
+       # 2. Index symbols
+       (`docSyms, `byName, `sFields, `vTypes) = extractLspSymbols(astVal, path);
+
+       # 3. Precedence & bracketing linter (`lint.wh`)
+       `lDiags = ({ : lintAst(astVal, path, text) } ~ { : [] })(unit);
+       for `d in lDiags do
+         `msg = ({ : d.parsedAs.length > 0; d.message + "\nParsed as: " + d.parsedAs } ~ { : d.message })(unit);
+         `sev = ({ : d.severity = "warning"; LSP_SEV_WARNING } ~ { : LSP_SEV_INFO })(unit);
+         diags := listAppend(diags.get, jObjPairs([
+           ("range", makeLspRange(lines, d.startLine, d.startCol, d.endLine, d.endCol)),
+           ("severity", JsonVal.jInt(sev)),
+           ("code", JsonVal.jStr(d.code)),
+           ("source", JsonVal.jStr("wombat-lint")),
+           ("message", JsonVal.jStr(msg))
+         ]))
+       od;
+
+       # 4. Static & mugen universe checker (`typecheck.wh`)
+       (`hasChk, `chkRep) = ({ : (Bool.true, typeCheckAst(astVal)) } ~ { : (Bool.false, unit) })(unit);
+       ({ : hasChk = Bool.true; chkRep.ok = Bool.false;
+          for `err in chkRep.errors do
+            diags := listAppend(diags.get, jObjPairs([
+              ("range", makeRawRange(0, 0, 0, 1)),
+              ("severity", JsonVal.jInt(LSP_SEV_ERROR)),
+              ("code", JsonVal.jStr("SIZE")),
+              ("source", JsonVal.jStr("wombat-size")),
+              ("message", JsonVal.jStr(err))
+            ]))
+          od
+        } ~ { : unit })(unit);
+
+       # 5. Mitchell-Bénabou & TLA+ proof checker (`proof.wh`)
+       (`hasPrf, `prfRep) = ({ : (Bool.true, checkAstProofs(astVal)) } ~ { : (Bool.false, unit) })(unit);
+       ({ : hasPrf = Bool.true;
+          for `pe in prfRep.errors do
+            diags := listAppend(diags.get, jObjPairs([
+              ("range", makeRawRange(0, 0, 0, 1)),
+              ("severity", JsonVal.jInt(LSP_SEV_ERROR)),
+              ("code", JsonVal.jStr("PROOF")),
+              ("source", JsonVal.jStr("wombat-proof")),
+              ("message", JsonVal.jStr(pe))
+            ]))
+          od;
+          for `hole in prfRep.holes do
+            ({ : startsWith(hole.location, path + ":") = Bool.true;
+               `lnStr = strSlice(hole.location, path.length + 1, hole.location.length);
+               (`okL, `lnI) = tParseInt(lnStr);
+               `ln = ({ : okL = Bool.true; lnI > 0; lnI } ~ { : 1 })(unit);
+               diags := listAppend(diags.get, jObjPairs([
+                 ("range", makeRawRange(ln - 1, 0, ln - 1, 80)),
+                 ("severity", JsonVal.jInt(LSP_SEV_INFO)),
+                 ("code", JsonVal.jStr("TBS")),
+                 ("source", JsonVal.jStr("wombat-proof")),
+                 ("message", JsonVal.jStr("Proof hole ($TBS) in '" + hole.theorem + "': goal " + hole.expected))
+               ]))
+             } ~ { : unit })(unit)
+          od
+        } ~ { : unit })(unit);
+
+       # 6. Mini-TLC TLA+ model checker (`tla.wh`) when buffer mentions `TempProp`
+       (`hasTla, `tlaRep) = ({ : strContains(text, "TempProp") = Bool.true; (Bool.true, checkTlaAst(astVal, 2000)) } ~
+                             { : (Bool.false, unit) })(unit);
+       ({ : hasTla = Bool.true;
+          for `res in tlaRep.results do
+            ({ : res.ok = Bool.false;
+               `rng = ({ : byName.has(res.propertyName) = Bool.true;
+                         `hit = local(Bool, Bool.false);
+                         `hSym = local Any unit;
+                         for `s in byName.get(res.propertyName) do
+                           ({ : hit.get = Bool.false; s.filename = path; hit := Bool.true; hSym := s } ~ { : unit })(unit)
+                         od;
+                         ({ : hit.get = Bool.true;
+                            makeLspRange(lines, hSym.get.startLine, hSym.get.startCol, hSym.get.endLine, hSym.get.endCol)
+                          } ~ { : makeRawRange(0, 0, 0, 1) })(unit)
+                       } ~ { : makeRawRange(0, 0, 0, 1) })(unit);
+               `det = local(String, res.message);
+               ({ : res.counterexampleStem.length > 0;
+                  `lim = ({ : res.counterexampleStem.length > 8; 8 } ~ { : res.counterexampleStem.length })(unit);
+                  `ps = local List(String) [];
+                  for `st in listSlice(res.counterexampleStem, 0, lim) do ps := listAppend(ps.get, tlaStateDisplay(st)) od;
+                  det := det.get + "\nStem: " + strJoin(" -> ", ps.get)
+                } ~ { : unit })(unit);
+               ({ : res.counterexampleCycle.length > 0;
+                  `lim = ({ : res.counterexampleCycle.length > 8; 8 } ~ { : res.counterexampleCycle.length })(unit);
+                  `ps = local List(String) [];
+                  for `st in listSlice(res.counterexampleCycle, 0, lim) do ps := listAppend(ps.get, tlaStateDisplay(st)) od;
+                  det := det.get + "\nCycle: " + strJoin(" -> ", ps.get)
+                } ~ { : unit })(unit);
+               diags := listAppend(diags.get, jObjPairs([
+                 ("range", rng),
+                 ("severity", JsonVal.jInt(LSP_SEV_ERROR)),
+                 ("code", JsonVal.jStr("TLA")),
+                 ("source", JsonVal.jStr("wombat-tla")),
+                 ("message", JsonVal.jStr(det.get))
+               ]))
+             } ~ { : unit })(unit)
+          od
+        } ~ { : unit })(unit);
+
+       `st = @<DocState :
+         uri = uri; path = path; text = text; lines = lines;
+         hasAst = Bool.true; ast = astVal;
+         lintDiags = lDiags; hasCheck = hasChk; checkRep = chkRep;
+         hasProof = hasPrf; proofRep = prfRep;
+         hasTla = hasTla; tlaRep = tlaRep;
+         symbols = docSyms; allByName = byName; structFields = sFields; varTypesText = vTypes;
+         lspDiags = diags.get;
+       >;
+       docsRef := docsRef.get.put(uri, st);
+       st
+     })(unit)
+  };
+
+  # --- Request Handlers ---
+
+  `handleHover = { JsonVal`params ~>> JsonVal :
+    `uri = jAsStr(jGet(jGet(params, "textDocument"), "uri"), "");
+    `pos = jGet(params, "position");
+    ({ : docsRef.get.has(uri) = Bool.false; jNullVal } ~
+     { :
+       `st = docsRef.get.get(uri);
+       ({ : st.hasAst = Bool.false; jNullVal } ~
+        { :
+          `line1 = jAsInt(jGet(pos, "line"), 0) + 1;
+          `colU16 = jAsInt(jGet(pos, "character"), 0);
+          `colByte = utf16ToByteCol(lineAt1(st.lines, line1), colU16);
+          `chain = findNodeChain(st.ast, st.path, line1, colByte);
+          ({ : chain.length = 0; jNullVal } ~
+           { :
+             `leaf = chain.at(chain.length - 1);
+             `md = local List(String) [];
+             `idName = unwrapLevel(leaf) | (
+               { : $ = AstNode.ident `s; s } ~
+               { : $ = AstNode.newIdent `s; s } ~
+               { : $ = AstNode.freeIdent `s; s } ~
+               { : "" }
+             );
+             ({ : idName.length > 0; startsWith(idName, "{") = Bool.false;
+                `tDisp = ({ : st.varTypesText.has(idName) = Bool.true; st.varTypesText.get(idName) } ~ { : "" })(unit);
+                ({ : tDisp.length > 0; md := listAppend(md.get, "```wombat\n" + idName + " : " + tDisp + "\n```") } ~
+                 { : md := listAppend(md.get, "```wombat\n" + idName + "\n```") })(unit);
+                `isLarge = ({ : idName = "Type"; Bool.true } ~ { : idName = "Class"; Bool.true } ~ { : idName = "Any"; Bool.true } ~ { : Bool.false })(unit);
+                `sizeLbl = ({ : isLarge = Bool.true; "Class (size 1)" } ~ { : "Type (size 0)" })(unit);
+                md := listAppend(md.get, "**Topos size:** `" + sizeLbl + "`");
+                ({ : st.hasProof = Bool.true;
+                   for `thm in st.proofRep.theorems do
+                     ({ : thm.name = idName;
+                        `stat = ({ : thm.complete = Bool.true; "verified (0 `$TBS` holes)" } ~ { : "verified (contains `$TBS` holes)" })(unit);
+                        md := listAppend(md.get, "**Proof:** " + stat)
+                      } ~ { : unit })(unit)
+                   od
+                 } ~ { : unit })(unit);
+                ({ : st.hasTla = Bool.true;
+                   for `res in st.tlaRep.results do
+                     ({ : res.propertyName = idName;
+                        `tag = ({ : res.ok = Bool.true; "OK" } ~ { : "VIOLATED" })(unit);
+                        md := listAppend(md.get, "**TLA+ (" + res.kind + "):** `" + tag + "` — " + res.message)
+                      } ~ { : unit })(unit)
+                   od
+                 } ~ { : unit })(unit)
+              } ~ { : unit })(unit);
+
+             # Enclosing operator `Parsed as:` preview
+             `hasExpr = local(Bool, Bool.false);
+             `exprNode = local Any unit;
+             `ci = local(Nat, chain.length);
+             `eLoop = { :
+               ({ : ci.get = 0; unit } ~
+                { : hasExpr.get = Bool.true; unit } ~
+                { :
+                  `nd = chain.at(ci.get - 1);
+                  `isExpr = unwrapLevel(nd) | (
+                    { : $ = AstNode.call _; Bool.true } ~
+                    { : $ = AstNode.equal _; Bool.true } ~
+                    { : $ = AstNode.successTarget _; Bool.true } ~
+                    { : Bool.false }
+                  );
+                  ({ : isExpr = Bool.true; hasExpr := Bool.true; exprNode := nd } ~ { : unit })(unit);
+                  ci := ci.get - 1; eLoop()
+                })(unit)
+             };
+             eLoop();
+             ({ : hasExpr.get = Bool.true;
+                `spE = getSpan(exprNode.get);
+                ({ : spE.callKind = "call"; md := listAppend(md.get, "**Precedence:** procedure call (left=100, right=101)") } ~
+                 { : spE.opText.length > 0; md := listAppend(md.get, "**Precedence:** operator `" + spE.opText + "`") } ~
+                 { : unit })(unit);
+                md := listAppend(md.get, "**Parsed as:** `" + formatParenthesized(exprNode.get, 8) + "`")
+              } ~ { : unit })(unit);
+
+             ({ : md.get.length = 0; jNullVal } ~
+              { :
+                `spT = getSpan(leaf);
+                `rng = ({ : spT.startLine > 0; makeLspRange(st.lines, spT.startLine, spT.startCol, spT.endLine, spT.endCol) } ~
+                        { : makeRawRange(line1 - 1, colU16, line1 - 1, colU16 + 1) })(unit);
+                jObjPairs([
+                  ("contents", jObjPairs([("kind", JsonVal.jStr("markdown")), ("value", JsonVal.jStr(strJoin("\n\n", md.get)))])),
+                  ("range", rng)
+                ])
+              })(unit)
+           })(unit)
+        })(unit)
+     })(unit)
+  };
+
+  `handleDefinition = { JsonVal`params ~>> JsonVal :
+    `uri = jAsStr(jGet(jGet(params, "textDocument"), "uri"), "");
+    `pos = jGet(params, "position");
+    ({ : docsRef.get.has(uri) = Bool.false; jNullVal } ~
+     { :
+       `st = docsRef.get.get(uri);
+       ({ : st.hasAst = Bool.false; jNullVal } ~
+        { :
+          `line1 = jAsInt(jGet(pos, "line"), 0) + 1;
+          `colByte = utf16ToByteCol(lineAt1(st.lines, line1), jAsInt(jGet(pos, "character"), 0));
+          `chain = findNodeChain(st.ast, st.path, line1, colByte);
+          ({ : chain.length = 0; jNullVal } ~
+           { :
+             `leaf = chain.at(chain.length - 1);
+             `leafU = unwrapLevel(leaf);
+
+             `symToLoc = { SymbolInfo`s ~>> JsonVal :
+               `tLines = ({ : s.filename = st.path; st.lines } ~
+                          { : fileExists(s.filename) = Bool.true; strSplit(readFile(s.filename), "\n") } ~
+                          { : [] })(unit);
+               jObjPairs([
+                 ("uri", JsonVal.jStr(pathToUri(s.filename))),
+                 ("range", makeLspRange(tLines, s.startLine, s.startCol, s.endLine, s.endCol))
+               ])
+             };
+
+             # Dot field lookup `obj.field`
+             `dotLit = leafU | ({ : $ = AstNode.literal `lc; lc } ~ { : "" });
+             ({ : startsWith(dotLit, ".") = Bool.true;
+                `fname = strSlice(dotLit, 1, dotLit.length);
+                ({ : st.allByName.has(fname) = Bool.true;
+                   `bestF = local Any unit;
+                   `hasBest = local(Bool, Bool.false);
+                   for `c in st.allByName.get(fname) do
+                     ({ : c.kind = LSP_SYM_FIELD;
+                        ({ : hasBest.get = Bool.false; hasBest := Bool.true; bestF := c } ~
+                         { : c.filename = st.path; bestF := c } ~ { : unit })(unit)
+                      } ~ { : unit })(unit)
+                   od;
+                   ({ : hasBest.get = Bool.true; symToLoc(bestF.get) } ~ { : jNullVal })(unit)
+                 } ~ { : jNullVal })(unit)
+              } ~
+              { :
+                `nm = leafU | ({ : $ = AstNode.ident `s; s } ~ { : $ = AstNode.newIdent `s; s } ~ { : $ = AstNode.freeIdent `s; s } ~ { : "" });
+                ({ : nm.length = 0; jNullVal } ~
+                 { : st.allByName.has(nm) = Bool.false; jNullVal } ~
+                 { :
+                   `cands = st.allByName.get(nm);
+                   # Prefer local enclosing scope, then top-level in current file, then top-level imported
+                   `chosen = local(Any, cands.at(0));
+                   `prio = local Nat 0;
+                   for `c in cands do
+                     `cPrio = ({ : c.hasScope = Bool.true; c.filename = st.path;
+                                   `scSp = @<AstSpanData : inner = unit; file = c.filename; startLine = c.scopeLine; startCol = c.scopeCol; endLine = c.scopeEndLine; endCol = c.scopeEndCol; explicitParens = Bool.false; callKind = ""; opLine = 0; opCol = 0; opText = "";>;
+                                   posInSpan(scSp, line1, colByte) = Bool.true; 3
+                                 } ~
+                                 { : c.hasScope = Bool.false; c.filename = st.path; 2 } ~
+                                 { : c.hasScope = Bool.false; 1 } ~
+                                 { : 0 })(unit);
+                     ({ : cPrio >= prio.get; prio := cPrio; chosen := c } ~ { : unit })(unit)
+                   od;
+                   symToLoc(chosen.get)
+                 })(unit)
+              })(unit)
+           })(unit)
+        })(unit)
+     })(unit)
+  };
+
+  `handleDocSymbols = { JsonVal`params ~>> JsonVal :
+    `uri = jAsStr(jGet(jGet(params, "textDocument"), "uri"), "");
+    ({ : docsRef.get.has(uri) = Bool.false; JsonVal.jArr([]) } ~
+     { :
+       `st = docsRef.get.get(uri);
+       `symToJRef = local Any unit;
+       `symToJ = { SymbolInfo`s ~>> JsonVal :
+         `fn = symToJRef.get;
+         `rng = makeLspRange(st.lines, s.startLine, s.startCol, s.endLine, s.endCol);
+         `ps = local(List(Any), [
+           ("name", JsonVal.jStr(s.name)),
+           ("kind", JsonVal.jInt(s.kind)),
+           ("range", rng),
+           ("selectionRange", rng)
+         ]);
+         ({ : s.detail.length > 0; ps := listAppend(ps.get, ("detail", JsonVal.jStr(s.detail))) } ~ { : unit })(unit);
+         ({ : s.children.length > 0;
+            `chs = local List(Any) [];
+            for `ch in s.children do chs := listAppend(chs.get, fn(ch)) od;
+            ps := listAppend(ps.get, ("children", JsonVal.jArr(chs.get)))
+          } ~ { : unit })(unit);
+         jObjPairs(ps.get)
+       };
+       symToJRef := symToJ;
+       `out = local List(Any) [];
+       for `s in st.symbols do out := listAppend(out.get, symToJ(s)) od;
+       JsonVal.jArr(out.get)
+     })(unit)
+  };
+
+  `handleCodeActions = { JsonVal`params ~>> JsonVal :
+    `uri = jAsStr(jGet(jGet(params, "textDocument"), "uri"), "");
+    `reqRng = jGet(params, "range");
+    ({ : docsRef.get.has(uri) = Bool.false; JsonVal.jArr([]) } ~
+     { :
+       `st = docsRef.get.get(uri);
+       `acts = local List(Any) [];
+       for `d in st.lintDiags do
+         `dRng = makeLspRange(st.lines, d.startLine, d.startCol, d.endLine, d.endCol);
+         ({ : lspRangesOverlap(reqRng, dRng) = Bool.true;
+            for `fix in d.fixes do
+              `edits = local List(Any) [];
+              for `e in fix.edits do
+                edits := listAppend(edits.get, jObjPairs([
+                  ("range", makeLspRange(st.lines, e.startLine, e.startCol, e.endLine, e.endCol)),
+                  ("newText", JsonVal.jStr(e.newText))
+                ]))
+              od;
+              acts := listAppend(acts.get, jObjPairs([
+                ("title", JsonVal.jStr("[" + d.code + "] " + fix.title)),
+                ("kind", JsonVal.jStr("quickfix")),
+                ("edit", jObjPairs([("changes", jObjPairs([(uri, JsonVal.jArr(edits.get))]))]))
+              ]))
+            od
+          } ~ { : unit })(unit)
+       od;
+       JsonVal.jArr(acts.get)
+     })(unit)
+  };
+
+  `isIdentOrDotByte = { Nat`c =>> Bool :
+    ({ : isAsciiAlpha(c) = Bool.true; Bool.true } ~
+     { : isDigitByte(c) = Bool.true; Bool.true } ~
+     { : c = 95; Bool.true } ~
+     { : c = 37; Bool.true } ~
+     { : c = 63; Bool.true } ~
+     { : c = 39; Bool.true } ~
+     { : Bool.false })(unit)
+  };
+
+  `handleCompletion = { JsonVal`params ~>> JsonVal :
+    `uri = jAsStr(jGet(jGet(params, "textDocument"), "uri"), "");
+    `pos = jGet(params, "position");
+    ({ : docsRef.get.has(uri) = Bool.false; JsonVal.jArr([]) } ~
+     { :
+       `st = docsRef.get.get(uri);
+       `lineIdx = jAsInt(jGet(pos, "line"), 0);
+       `colU16 = jAsInt(jGet(pos, "character"), 0);
+       `fullLine = lineAt1(st.lines, lineIdx + 1);
+       `colByte = utf16ToByteCol(fullLine, colU16);
+       `prefix = strSlice(fullLine, 0, colByte);
+
+       # 1. Backslash Unicode snippets (`\box` -> `□%`)
+       `bsScan = local Nat colByte;
+       `bsLoop = { :
+         ({ : bsScan.get > 0;
+            `c = charCode(prefix.charAt(bsScan.get - 1));
+            ({ : isAsciiAlpha(c) = Bool.true; Bool.true } ~ { : isDigitByte(c) = Bool.true; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+            bsScan := bsScan.get - 1; bsLoop()
+          } ~ { : unit })(unit)
+       };
+       bsLoop();
+       `isBs = ({ : bsScan.get > 0; prefix.charAt(bsScan.get - 1) = "\\"; Bool.true } ~ { : Bool.false })(unit);
+       ({ : isBs = Bool.true;
+          `bsStartByte = bsScan.get - 1;
+          `typed = strSlice(prefix, bsStartByte, colByte);
+          `repRng = makeLspRange(st.lines, lineIdx + 1, bsStartByte, lineIdx + 1, colByte);
+          `items = local List(Any) [];
+          for `sn in UNICODE_SNIPPETS do
+            ({ : startsWith(sn.trig, typed) = Bool.true;
+               items := listAppend(items.get, jObjPairs([
+                 ("label", JsonVal.jStr(sn.trig + "  →  " + sn.sym)),
+                 ("filterText", JsonVal.jStr(sn.trig)),
+                 ("kind", JsonVal.jInt(LSP_COMP_SNIPPET)),
+                 ("detail", JsonVal.jStr(sn.desc)),
+                 ("textEdit", jObjPairs([("range", repRng), ("newText", JsonVal.jStr(sn.sym))]))
+               ]))
+             } ~ { : unit })(unit)
+          od;
+          JsonVal.jArr(items.get)
+        } ~
+        { :
+          # 2. Dot completion (`obj.` or `Bool.` or `Nat.`)
+          `pDot = local Nat colByte;
+          `d1Loop = { :
+            ({ : pDot.get > 0; isIdentOrDotByte(charCode(prefix.charAt(pDot.get - 1))) = Bool.true;
+               pDot := pDot.get - 1; d1Loop()
+             } ~ { : unit })(unit)
+          };
+          d1Loop();
+          `isDot = ({ : pDot.get > 0; prefix.charAt(pDot.get - 1) = "."; Bool.true } ~ { : Bool.false })(unit);
+          ({ : isDot = Bool.true;
+             `objEnd = pDot.get - 1;
+             `objStart = local Nat objEnd;
+             `d2Loop = { :
+               ({ : objStart.get > 0; isIdentOrDotByte(charCode(prefix.charAt(objStart.get - 1))) = Bool.true;
+                  objStart := objStart.get - 1; d2Loop()
+                } ~ { : unit })(unit)
+             };
+             d2Loop();
+             `objName = strSlice(prefix, objStart.get, objEnd);
+             `items = local List(Any) [];
+             `seen = local FinSet(String) emptyFinSet;
+             `addDot = { String`lbl * Nat`k * String`det ~>> Unit :
+               ({ : seen.get.has(lbl) = Bool.false;
+                  seen := seen.get.add(lbl);
+                  items := listAppend(items.get, jObjPairs([
+                    ("label", JsonVal.jStr(lbl)),
+                    ("kind", JsonVal.jInt(k)),
+                    ("detail", JsonVal.jStr(det))
+                  ]))
+                } ~ { : unit })(unit);
+               unit
+             };
+             ({ : objName = "Bool"; addDot("true", LSP_COMP_FIELD, "Bool.true"); addDot("false", LSP_COMP_FIELD, "Bool.false") } ~
+              { : objName = "Nat"; addDot("zero", LSP_COMP_FIELD, "Nat.zero"); addDot("succ", LSP_COMP_FIELD, "Nat <=>> Nat") } ~
+              { : unit })(unit);
+             ({ : st.structFields.has(objName) = Bool.true;
+                for `f in st.structFields.get(objName) do addDot(f.name, LSP_COMP_FIELD, f.detail) od
+              } ~ { : unit })(unit);
+             ({ : st.varTypesText.has(objName) = Bool.true;
+                `vt = st.varTypesText.get(objName);
+                ({ : vt = "Assignable"; addDot("get", LSP_COMP_FUNCTION, "Read Assignable"); addDot("set", LSP_COMP_FUNCTION, "Write Assignable") } ~
+                 { : st.structFields.has(vt) = Bool.true;
+                   for `f in st.structFields.get(vt) do addDot(f.name, LSP_COMP_FIELD, f.detail) od
+                 } ~ { : unit })(unit)
+              } ~ { : unit })(unit);
+             ({ : items.get.length = 0;
+                for `sn in st.structFields.keys do
+                  for `f in st.structFields.get(sn) do addDot(f.name, LSP_COMP_FIELD, f.detail) od
+                od
+              } ~ { : unit })(unit);
+             JsonVal.jArr(items.get)
+           } ~
+           { :
+             # 3. General symbols & keywords
+             `items = local List(Any) [];
+             `seen = local FinSet(String) emptyFinSet;
+             for `s in st.symbols do
+               ({ : seen.get.has(s.name) = Bool.false;
+                  seen := seen.get.add(s.name);
+                  `ck = ({ : s.kind = LSP_SYM_FUNCTION; LSP_COMP_FUNCTION } ~ { : LSP_COMP_VARIABLE })(unit);
+                  `det = ({ : s.detail.length > 0; s.detail } ~ { : "local binding" })(unit);
+                  items := listAppend(items.get, jObjPairs([("label", JsonVal.jStr(s.name)), ("kind", JsonVal.jInt(ck)), ("detail", JsonVal.jStr(det))]))
+                } ~ { : unit })(unit)
+             od;
+             for `kw in CORE_KEYWORDS do
+               ({ : seen.get.has(kw.kw) = Bool.false;
+                  seen := seen.get.add(kw.kw);
+                  items := listAppend(items.get, jObjPairs([("label", JsonVal.jStr(kw.kw)), ("kind", JsonVal.jInt(LSP_COMP_KEYWORD)), ("detail", JsonVal.jStr(kw.desc))]))
+                } ~ { : unit })(unit)
+             od;
+             JsonVal.jArr(items.get)
+           })(unit)
+        })(unit)
+     })(unit)
+  };
+
+  `handleInlayHints = { JsonVal`params ~>> JsonVal :
+    ({ : ghostParensRef.get = Bool.false; JsonVal.jArr([]) } ~
+     { :
+       `uri = jAsStr(jGet(jGet(params, "textDocument"), "uri"), "");
+       `reqRng = jGet(params, "range");
+       ({ : docsRef.get.has(uri) = Bool.false; JsonVal.jArr([]) } ~
+        { :
+          `st = docsRef.get.get(uri);
+          ({ : st.hasAst = Bool.false; JsonVal.jArr([]) } ~
+           { :
+             `hints = local List(Any) [];
+             `marked = local FinSet(String) emptyFinSet;
+
+             `addGhost = { Any`ch * String`tip ~>> Unit :
+               `sp = getSpan(ch);
+               ({ : sp.explicitParens = Bool.false; sp.startLine > 0; sp.endLine > 0;
+                  `key = toString(sp.startLine) + ":" + toString(sp.startCol) + ":" + toString(sp.endLine) + ":" + toString(sp.endCol);
+                  ({ : marked.get.has(key) = Bool.false;
+                     `cRng = makeLspRange(st.lines, sp.startLine, sp.startCol, sp.endLine, sp.endCol);
+                     ({ : lspRangesOverlap(reqRng, cRng) = Bool.true;
+                        marked := marked.get.add(key);
+                        `sU16 = byteColToUtf16(lineAt1(st.lines, sp.startLine), sp.startCol);
+                        `eU16 = byteColToUtf16(lineAt1(st.lines, sp.endLine), sp.endCol);
+                        hints := listAppend(hints.get, jObjPairs([
+                          ("position", jObjPairs([("line", JsonVal.jInt(sp.startLine - 1)), ("character", JsonVal.jInt(sU16))])),
+                          ("label", JsonVal.jStr("(")),
+                          ("tooltip", JsonVal.jStr(tip))
+                        ]));
+                        hints := listAppend(hints.get, jObjPairs([
+                          ("position", jObjPairs([("line", JsonVal.jInt(sp.endLine - 1)), ("character", JsonVal.jInt(eU16))])),
+                          ("label", JsonVal.jStr(")")),
+                          ("tooltip", JsonVal.jStr(tip))
+                        ]))
+                      } ~ { : unit })(unit)
+                   } ~ { : unit })(unit)
+                } ~ { : unit })(unit);
+               unit
+             };
+
+             `walkRef = local Any unit;
+             `walk = { Any`nd ~>> Unit :
+               `wfn = walkRef.get;
+               `sp = getSpan(nd);
+               ({ : sp.file.length > 0; pathAbs(sp.file) = st.path;
+                  (`isB, `opOut, `lhs, `rhs) = lintBinOperands(nd);
+                  ({ : isB = Bool.true; BINARY_WS_OPS.has(opOut) = Bool.true;
+                     `symOut = INFIX_DISPLAY.get(opOut);
+                     `chkChild = { Any`ch ~>> Unit :
+                       ({ : getSpan(ch).explicitParens = Bool.false;
+                          (`isBi, `opIn, _, _) = lintBinOperands(ch);
+                          ({ : isBi = Bool.true; BINARY_WS_OPS.has(opIn) = Bool.true; opIn ≠ opOut;
+                             `symIn = INFIX_DISPLAY.get(opIn);
+                             addGhost(ch, "'" + symIn + "' binds tighter than '" + symOut + "'")
+                           } ~ { : unit })(unit)
+                        } ~ { : unit })(unit);
+                       unit
+                     };
+                     chkChild(lhs);
+                     chkChild(rhs)
+                   } ~ { : unit })(unit)
+                } ~ { : unit })(unit);
+               for `ch in lintChildren(nd) do wfn(ch) od;
+               unit
+             };
+             walkRef := walk;
+             walk(st.ast);
+             JsonVal.jArr(hints.get)
+           })(unit)
+        })(unit)
+     })(unit)
+  };
+
+  # --- Main JSON-RPC Stdio Event Loop ---
+
+  `sendOk = { JsonVal`reqId * JsonVal`res ~>> Unit :
+    writeLspMsg(jObjPairs([
+      ("jsonrpc", JsonVal.jStr("2.0")),
+      ("id", reqId),
+      ("result", res)
+    ]))
+  };
+
+  `mainLoop = { :
+    (`okMsg, `msg) = readLspMsg(unit);
+    ({ : okMsg = Bool.false; unit } ~
+     { :
+       `method = jAsStr(jGet(msg, "method"), "");
+       `hasId = jHas(msg, "id");
+       `reqId = jGet(msg, "id");
+       `params = jGet(msg, "params");
+
+       ({ : method = "exit"; unit } ~
+        { :
+          ({ : method = "initialize";
+             sendOk(reqId, jObjPairs([
+               ("capabilities", jObjPairs([
+                 ("textDocumentSync", jObjPairs([
+                   ("openClose", JsonVal.jBool(Bool.true)),
+                   ("change", JsonVal.jInt(1)),
+                   ("save", jObjPairs([("includeText", JsonVal.jBool(Bool.true))]))
+                 ])),
+                 ("hoverProvider", JsonVal.jBool(Bool.true)),
+                 ("definitionProvider", JsonVal.jBool(Bool.true)),
+                 ("documentSymbolProvider", JsonVal.jBool(Bool.true)),
+                 ("codeActionProvider", jObjPairs([("codeActionKinds", JsonVal.jArr([JsonVal.jStr("quickfix")]))])),
+                 ("completionProvider", jObjPairs([("triggerCharacters", JsonVal.jArr([JsonVal.jStr("."), JsonVal.jStr("\\")]))])),
+                 ("inlayHintProvider", JsonVal.jBool(Bool.true))
+               ])),
+               ("serverInfo", jObjPairs([
+                 ("name", JsonVal.jStr("wombat4-lsp")),
+                 ("version", JsonVal.jStr("0.2.0"))
+               ]))
+             ]))
+           } ~
+           { : method = "initialized"; unit } ~
+           { : method = "shutdown";
+             shutdownRef := Bool.true;
+             sendOk(reqId, jNullVal)
+           } ~
+           { : method = "workspace/didChangeConfiguration";
+             `wCfg = jGet(jGet(params, "settings"), "wombat");
+             `ih = jGet(wCfg, "inlayHints");
+             ({ : jHas(ih, "ghostParens") = Bool.true;
+                ghostParensRef := jAsBool(jGet(ih, "ghostParens"), Bool.true)
+              } ~ { : unit })(unit)
+           } ~
+           { : method = "textDocument/didOpen";
+             `td = jGet(params, "textDocument");
+             `st = analyzeDoc(jAsStr(jGet(td, "uri"), ""), jAsStr(jGet(td, "text"), ""));
+             emitNotif("textDocument/publishDiagnostics", jObjPairs([
+               ("uri", JsonVal.jStr(st.uri)),
+               ("diagnostics", JsonVal.jArr(st.lspDiags))
+             ]))
+           } ~
+           { : method = "textDocument/didChange";
+             `td = jGet(params, "textDocument");
+             `changes = jAsArr(jGet(params, "contentChanges"));
+             ({ : changes.length > 0;
+                `last = changes.at(changes.length - 1);
+                `st = analyzeDoc(jAsStr(jGet(td, "uri"), ""), jAsStr(jGet(last, "text"), ""));
+                emitNotif("textDocument/publishDiagnostics", jObjPairs([
+                  ("uri", JsonVal.jStr(st.uri)),
+                  ("diagnostics", JsonVal.jArr(st.lspDiags))
+                ]))
+              } ~ { : unit })(unit)
+           } ~
+           { : method = "textDocument/didSave";
+             `td = jGet(params, "textDocument");
+             `uri = jAsStr(jGet(td, "uri"), "");
+             `txt = ({ : jHas(params, "text") = Bool.true; jAsStr(jGet(params, "text"), "") } ~
+                     { : docsRef.get.has(uri) = Bool.true; docsRef.get.get(uri).text } ~
+                     { : "" })(unit);
+             ({ : txt.length > 0;
+                `st = analyzeDoc(uri, txt);
+                emitNotif("textDocument/publishDiagnostics", jObjPairs([
+                  ("uri", JsonVal.jStr(st.uri)),
+                  ("diagnostics", JsonVal.jArr(st.lspDiags))
+                ]))
+              } ~ { : unit })(unit)
+           } ~
+           { : method = "textDocument/didClose";
+             `uri = jAsStr(jGet(jGet(params, "textDocument"), "uri"), "");
+             docsRef := docsRef.get.remove(uri);
+             emitNotif("textDocument/publishDiagnostics", jObjPairs([
+               ("uri", JsonVal.jStr(uri)),
+               ("diagnostics", JsonVal.jArr([]))
+             ]))
+           } ~
+           { : method = "textDocument/hover"; sendOk(reqId, handleHover(params)) } ~
+           { : method = "textDocument/definition"; sendOk(reqId, handleDefinition(params)) } ~
+           { : method = "textDocument/documentSymbol"; sendOk(reqId, handleDocSymbols(params)) } ~
+           { : method = "textDocument/codeAction"; sendOk(reqId, handleCodeActions(params)) } ~
+           { : method = "textDocument/completion"; sendOk(reqId, handleCompletion(params)) } ~
+           { : method = "textDocument/inlayHint"; sendOk(reqId, handleInlayHints(params)) } ~
+           { : hasId = Bool.true; sendOk(reqId, jNullVal) } ~
+           { : unit })(unit);
+          mainLoop()
+        })(unit)
+     })(unit)
+  };
+  mainLoop();
+  unit
+};
+
+%^export all

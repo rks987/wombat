@@ -1,0 +1,17 @@
+# wlib/sciw/all.wh -- Umbrella Module for Pure-Wombat4 Scientific Engines
+# Exports all native implementations for `wlib/sciw.wh` and `compiler_w/lit.wh`.
+
+%/include ../wombat.wh
+
+%^package wombat.sciw.all
+
+%/include rat.wh
+%/include linalg.wh
+%/include ga.wh
+%/include torsor.wh
+%/include sym.wh
+%/include oct_e7.wh
+%/include dispatch.wh
+%/include latex.wh
+
+%^export all

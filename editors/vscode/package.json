@@ -42,15 +42,25 @@
     "configuration": {
       "title": "Wombat4",
       "properties": {
+        "wombat.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional explicit path to the native wombat_c binary (used for 'wombat_c lsp'). Leave empty to auto-detect build/wombat_c."
+        },
+        "wombat.wlibPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional explicit path to the Wombat4 standard library (wlib) directory."
+        },
         "wombat.pythonPath": {
           "type": "string",
           "default": "python3",
-          "description": "Path to the Python 3 interpreter used to run src/wlsp.py."
+          "description": "Fallback Python 3 interpreter used only if build/wombat_c is not built and src/wlsp.py is present."
         },
         "wombat.serverPath": {
           "type": "string",
           "default": "",
-          "description": "Optional explicit path to src/wlsp.py. Leave empty to auto-detect from the workspace or extension directory."
+          "description": "Optional legacy fallback path to src/wlsp.py."
         },
         "wombat.inlayHints.ghostParens": {
           "type": "boolean",

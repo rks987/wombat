@@ -1,0 +1,287 @@
+# wlib/sciw/rat.wh -- Exact Gaussian Rationals Q[i] for Scientific Wombat (`sciw`)
+#
+# Canonical representation:
+#   - Pure integers (`im == 0 && den == 1`) auto-demote to Wombat4 `Int` (`W_INT`)
+#     so `v = 1`, `0 == 0`, `eigenval(Gamma10, s) == -1`, and `(1/2, -1/2)` work
+#     seamlessly with standard structural equality (`=` and `==`)!
+#   - Non-integer rationals and complex Gaussian rationals are canonical reduced
+#     `CFrac` structures with `rd > 0`, `idn > 0`, `gcd(|rn|, rd) == 1`, `gcd(|inm|, idn) == 1`.
+
+%^package wombat.sciw.rat
+
+%^import wombat.std.string
+%^import wombat.std.math
+
+`CFrac = < :
+  `rn : Int;
+  `rd : Int;
+  `inm : Int;
+  `idn : Int;
+>;
+
+`intAbsVal = { Int`x =>> Int :
+  ({ : x < 0; 0 - x } ~ { : x })(unit)
+};
+
+`intGcd = { Int`a * Int`b ~>> Int :
+  `x = local(Int, intAbsVal(a));
+  `y = local(Int, intAbsVal(b));
+  `loop = { :
+    ({ : y.get = 0; unit } ~
+     { :
+       `r = intMod(x.get, y.get);
+       x := y.get;
+       y := r;
+       loop()
+     })(unit)
+  };
+  loop();
+  ({ : x.get = 0; 1 } ~ { : x.get })(unit)
+};
+
+`ratReduce = { Int`n * Int`d ~>> (Int * Int) :
+  d ≠ 0;
+  `nn = ({ : d < 0; 0 - n } ~ { : n })(unit);
+  `dd = ({ : d < 0; 0 - d } ~ { : d })(unit);
+  ({ : nn = 0; (0, 1) } ~
+   { :
+     `g = intGcd(nn, dd);
+     (nn / g, dd / g)
+   })(unit)
+};
+
+`ratAdd = { Int`a * Int`b * Int`c * Int`d ~>> (Int * Int) :
+  `g = intGcd(b, d);
+  `bg = b / g;
+  `dg = d / g;
+  ratReduce(a × dg + c × bg, bg × d)
+};
+
+`ratSub = { Int`a * Int`b * Int`c * Int`d ~>> (Int * Int) :
+  ratAdd(a, b, 0 - c, d)
+};
+
+`ratMul = { Int`a * Int`b * Int`c * Int`d ~>> (Int * Int) :
+  ({ : a = 0; (0, 1) } ~
+   { : c = 0; (0, 1) } ~
+   { :
+     `g1 = intGcd(a, d);
+     `g2 = intGcd(c, b);
+     ratReduce((a / g1) × (c / g2), (b / g2) × (d / g1))
+   })(unit)
+};
+
+`ratDiv = { Int`a * Int`b * Int`c * Int`d ~>> (Int * Int) :
+  c ≠ 0;
+  ratMul(a, b, d, c)
+};
+
+# Construct canonical exact Q[i] value (auto-demotes exact integers to `Int`)
+`cfMake = { Int`rn * Int`rd * Int`inm * Int`idn ~>> Any :
+  (`n1, `d1) = ratReduce(rn, rd);
+  (`n2, `d2) = ratReduce(inm, idn);
+  ({ : n2 = 0; d1 = 1; n1 } ~
+   { : @<CFrac : rn = n1; rd = d1; inm = n2; idn = d2;> })(unit)
+};
+
+`ratMake = { Int`n * Int`d ~>> Any :
+  cfMake(n, d, 0, 1)
+};
+
+`CF_I = @<CFrac : rn = 0; rd = 1; inm = 1; idn = 1;>;
+
+`isCFrac = { Any`x =>> Bool :
+  valTag(x) == "struct:CFrac"
+};
+
+`isExactNum = { Any`x =>> Bool :
+  `t = valTag(x);
+  ({ : t = "int"; Bool.true } ~
+   { : t = "struct:CFrac"; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`asCFrac = { Any`x ~>> CFrac :
+  `t = valTag(x);
+  ({ : t = "struct:CFrac"; x } ~
+   { : t = "int"; @<CFrac : rn = x; rd = 1; inm = 0; idn = 1;> } ~
+   { : @⊥ })(unit)
+};
+
+`cfIsZero = { Any`x ~>> Bool :
+  `t = valTag(x);
+  ({ : t = "int"; ({ : x = 0; Bool.true } ~ { : Bool.false })(unit) } ~
+   { : t = "struct:CFrac";
+     ({ : x.rn = 0; x.inm = 0; Bool.true } ~ { : Bool.false })(unit)
+   } ~
+   { : Bool.false })(unit)
+};
+
+`cfIsOne = { Any`x ~>> Bool :
+  `t = valTag(x);
+  ({ : t = "int"; ({ : x = 1; Bool.true } ~ { : Bool.false })(unit) } ~
+   { : t = "struct:CFrac";
+     ({ : x.rn = 1; x.rd = 1; x.inm = 0; Bool.true } ~ { : Bool.false })(unit)
+   } ~
+   { : Bool.false })(unit)
+};
+
+`cfIsNegOne = { Any`x ~>> Bool :
+  `t = valTag(x);
+  ({ : t = "int"; ({ : x = 0 - 1; Bool.true } ~ { : Bool.false })(unit) } ~
+   { : t = "struct:CFrac";
+     ({ : x.rn = 0 - 1; x.rd = 1; x.inm = 0; Bool.true } ~ { : Bool.false })(unit)
+   } ~
+   { : Bool.false })(unit)
+};
+
+`cfAdd = { Any`a * Any`b ~>> Any :
+  `fa = asCFrac(a);
+  `fb = asCFrac(b);
+  (`rn, `rd) = ratAdd(fa.rn, fa.rd, fb.rn, fb.rd);
+  (`inm, `idn) = ratAdd(fa.inm, fa.idn, fb.inm, fb.idn);
+  cfMake(rn, rd, inm, idn)
+};
+
+`cfSub = { Any`a * Any`b ~>> Any :
+  `fa = asCFrac(a);
+  `fb = asCFrac(b);
+  (`rn, `rd) = ratSub(fa.rn, fa.rd, fb.rn, fb.rd);
+  (`inm, `idn) = ratSub(fa.inm, fa.idn, fb.inm, fb.idn);
+  cfMake(rn, rd, inm, idn)
+};
+
+`cfNeg = { Any`a ~>> Any :
+  `t = valTag(a);
+  ({ : t = "int"; 0 - a } ~
+   { :
+     `fa = asCFrac(a);
+     cfMake(0 - fa.rn, fa.rd, 0 - fa.inm, fa.idn)
+   })(unit)
+};
+
+`cfConj = { Any`a ~>> Any :
+  `t = valTag(a);
+  ({ : t = "int"; a } ~
+   { :
+     `fa = asCFrac(a);
+     cfMake(fa.rn, fa.rd, 0 - fa.inm, fa.idn)
+   })(unit)
+};
+
+`cfMul = { Any`a * Any`b ~>> Any :
+  ({ : valTag(a) = "int"; valTag(b) = "int"; a × b } ~
+   { :
+     `fa = asCFrac(a);
+     `fb = asCFrac(b);
+     (`ac_n, `ac_d) = ratMul(fa.rn, fa.rd, fb.rn, fb.rd);
+     (`bd_n, `bd_d) = ratMul(fa.inm, fa.idn, fb.inm, fb.idn);
+     (`rn, `rd) = ratSub(ac_n, ac_d, bd_n, bd_d);
+     (`ad_n, `ad_d) = ratMul(fa.rn, fa.rd, fb.inm, fb.idn);
+     (`bc_n, `bc_d) = ratMul(fa.inm, fa.idn, fb.rn, fb.rd);
+     (`inm, `idn) = ratAdd(ad_n, ad_d, bc_n, bc_d);
+     cfMake(rn, rd, inm, idn)
+   })(unit)
+};
+
+`cfDiv = { Any`a * Any`b ~>> Any :
+  `fa = asCFrac(a);
+  `fb = asCFrac(b);
+  ({ : fa.inm = 0; fb.inm = 0;
+     (`rn, `rd) = ratDiv(fa.rn, fa.rd, fb.rn, fb.rd);
+     cfMake(rn, rd, 0, 1)
+   } ~
+   { :
+     (`r2n, `r2d) = ratMul(fb.rn, fb.rd, fb.rn, fb.rd);
+     (`i2n, `i2d) = ratMul(fb.inm, fb.idn, fb.inm, fb.idn);
+     (`dn, `dd) = ratAdd(r2n, r2d, i2n, i2d);
+     dn ≠ 0;
+     (`ac_n, `ac_d) = ratMul(fa.rn, fa.rd, fb.rn, fb.rd);
+     (`bd_n, `bd_d) = ratMul(fa.inm, fa.idn, fb.inm, fb.idn);
+     (`numRn, `numRd) = ratAdd(ac_n, ac_d, bd_n, bd_d);
+     (`bc_n, `bc_d) = ratMul(fa.inm, fa.idn, fb.rn, fb.rd);
+     (`ad_n, `ad_d) = ratMul(fa.rn, fa.rd, fb.inm, fb.idn);
+     (`numIn, `numId) = ratSub(bc_n, bc_d, ad_n, ad_d);
+     (`rn, `rd) = ratDiv(numRn, numRd, dn, dd);
+     (`inm, `idn) = ratDiv(numIn, numId, dn, dd);
+     cfMake(rn, rd, inm, idn)
+   })(unit)
+};
+
+`cfPow = { Any`a * Int`k ~>> Any :
+  ({ : k = 0; 1 } ~
+   { :
+     `base = local(Any, ({ : k < 0; cfDiv(1, a) } ~ { : a })(unit));
+     `exp = local(Int, ({ : k < 0; 0 - k } ~ { : k })(unit));
+     `acc = local(Any, 1);
+     `loop = { :
+       ({ : exp.get <= 0; unit } ~
+        { :
+          ({ : bitAnd(exp.get, 1) = 1; acc := cfMul(acc.get, base.get) } ~ { : unit })(unit);
+          exp := bitShr(exp.get, 1);
+          ({ : exp.get > 0; base := cfMul(base.get, base.get) } ~ { : unit })(unit);
+          loop()
+        })(unit)
+     };
+     loop();
+     acc.get
+   })(unit)
+};
+
+`cfToFloat = { Any`x ~>> Float64 :
+  `t = valTag(x);
+  ({ : t = "float"; x } ~
+   { : t = "int"; intToFloat(x) } ~
+   { : t = "struct:CFrac"; x.inm = 0; floatDiv(intToFloat(x.rn), intToFloat(x.rd)) } ~
+   { : @⊥ })(unit)
+};
+
+# Compare two real exact numbers (`-1`, `0`, `+1`)
+`cfCmpReal = { Any`a * Any`b ~>> Int :
+  `fa = asCFrac(a);
+  `fb = asCFrac(b);
+  fa.inm = 0;
+  fb.inm = 0;
+  `lhs = fa.rn × fb.rd;
+  `rhs = fb.rn × fa.rd;
+  ({ : lhs < rhs; 0 - 1 } ~
+   { : lhs > rhs; 1 } ~
+   { : 0 })(unit)
+};
+
+`cfIsInt = { Any`x ~>> Bool :
+  `t = valTag(x);
+  ({ : t = "int"; Bool.true } ~
+   { : t = "struct:CFrac"; ({ : x.inm = 0; x.rd = 1; Bool.true } ~ { : Bool.false })(unit) } ~
+   { : Bool.false })(unit)
+};
+
+`ratToLatex = { Int`n * Int`d * Bool`useTfrac =>> String :
+  ({ : d = 1; toString(n) } ~
+   { : n < 0;
+     `cmd = ({ : useTfrac = Bool.true; "\\tfrac" } ~ { : "\\frac" })(unit);
+     "-" + cmd + "{" + toString(0 - n) + "}{" + toString(d) + "}"
+   } ~
+   { :
+     `cmd = ({ : useTfrac = Bool.true; "\\tfrac" } ~ { : "\\frac" })(unit);
+     cmd + "{" + toString(n) + "}{" + toString(d) + "}"
+   })(unit)
+};
+
+`cfToLatex = { Any`x * Bool`useTfrac ~>> String :
+  `f = asCFrac(x);
+  ({ : f.inm = 0; ratToLatex(f.rn, f.rd, useTfrac) } ~
+   { : f.rn = 0;
+     ({ : f.inm = 1; f.idn = 1; "i" } ~
+      { : f.inm = 0 - 1; f.idn = 1; "-i" } ~
+      { : ratToLatex(f.inm, f.idn, useTfrac) + " i" })(unit)
+   } ~
+   { :
+     `sgn = ({ : f.inm > 0; "+" } ~ { : "-" })(unit);
+     `ai = intAbsVal(f.inm);
+     `imS = ({ : ai = 1; f.idn = 1; "i" } ~ { : ratToLatex(ai, f.idn, useTfrac) + " i" })(unit);
+     "(" + ratToLatex(f.rn, f.rd, useTfrac) + " " + sgn + " " + imS + ")"
+   })(unit)
+};
+
+%^export all

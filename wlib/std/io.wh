@@ -21,5 +21,12 @@
 `eprint = $builtin.eprint;
 `cliArgs = $builtin.cliArgs;
 `runCmd = $builtin.runCmd;
+`readStdinLine = $builtin.readStdinLine;
+`readStdinBytes = $builtin.readStdinBytes;
+`writeStdout = $builtin.writeStdout;
+`makeDir = $builtin.makeDir;
+`removeFile = $builtin.removeFile;
+`getPid = $builtin.getPid;
+`whichBin = $builtin.whichBin;
 
 %^export all

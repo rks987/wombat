@@ -1,0 +1,872 @@
+# compiler_w/lint.wh -- Self-Hosted Precedence, Bracketing & Layout Linter (W001..W006)
+# Mirrors `src/wlint.py` in pure Wombat4:
+#   - W001: Missing semicolon / newline implicit space-call fusion
+#   - W002: Whitespace-vs-precedence contradiction (`1+2 × 3`)
+#   - W003: Tight call attached to mixfix/prefix subscript (`[Next]_vars(s, s')`)
+#   - W004: Unparenthesized mixed logical/temporal connectives (`A And% B Or% C`)
+#   - W005: Unparenthesized modal/negation prefix before connective (`□% A Implies% B`, `Not% A And% B`)
+#   - W006: Infix pipe `|` vs arithmetic trap (`x | f + 1`)
+#   - `formatParenthesized` for LSP Hover previews & diagnostics
+#   - `QuickFix` / `TextEdit` generation and `applyQuickFix`
+
+%^package wombat.compiler.lint
+
+%^import wombat.std.string
+%^import wombat.std.list
+%^import wombat.std.map
+%^import wombat.std.io
+%^import wombat.compiler.ast
+
+`TextEdit = < :
+  `startLine : Nat;
+  `startCol : Nat;
+  `endLine : Nat;
+  `endCol : Nat;
+  `newText : String;
+>;
+
+`QuickFix = < :
+  `title : String;
+  `edits : List(TextEdit);
+>;
+
+`LintDiagnostic = < :
+  `code : String;
+  `severity : String;
+  `message : String;
+  `filename : String;
+  `startLine : Nat;
+  `startCol : Nat;
+  `endLine : Nat;
+  `endCol : Nat;
+  `parsedAs : String;
+  `fixes : List(QuickFix);
+>;
+
+`lintDiagDisplay = { LintDiagnostic`d =>> String :
+  `loc = d.filename + ":" + toString(d.startLine) + ":" + toString(d.startCol + 1);
+  `extra = ({ : d.parsedAs.length > 0; "  [parsed as: " + d.parsedAs + "]" } ~ { : "" })(unit);
+  "[" + d.code + "] " + d.severity + " " + loc + ": " + d.message + extra
+};
+
+# --- Operator classification tables ---
+
+`OP_ADD = "{(75)[\"+\"](75)}";
+`OP_SUB = "{(75)[\"-\"](76)}";
+`OP_MUL = "{(80)[\"×\"](80)}";
+`OP_DIV = "{(80)[\"/\"](81)}";
+`OP_POW = "{(85)[\"^\"](84)}";
+`OP_APPROX_ADDSUB = "{(75)[\"+\'\"|\"-\'\" repeating1 prepend](75)}";
+`OP_APPROX_MULDIV = "{(80)[\"×\'\"|\"/\'\" repeating1 prepend](80)}";
+`OP_SCIW_ADDSUB = "{(75)[\"+\"|\"-\" repeating1 prepend](75)}";
+`OP_SCIW_MULDIV = "{(80)[\"*\"|\"/\" repeating1 prepend](80)}";
+`OP_SCIW_SOLVE = "{(80)[\"\\\\\"](81)}";
+`OP_SCIW_OUTER = "{(80)[\"⊗\" repeating1 prepend](80)}";
+`OP_SCIW_WEDGE = "{(78)[\"∧\" repeating1 prepend](78)}";
+`OP_SCIW_VEE = "{(78)[\"∨\" repeating1 prepend](78)}";
+`OP_SCIW_DOT = "{(79)[\"·\"](79)}";
+`OP_SCIW_LCONTRACT = "{(79)[\"⌋\"](79)}";
+`OP_SCIW_RCONTRACT = "{(79)[\"⌊\"](79)}";
+`OP_SCIW_SANDWICH = "{(82)[\">>>\"](81)}";
+`OP_SCIW_NEG = "{[\"-\"](82)}";
+`OP_SCIW_TRANSPOSE = "{(95)[\"ᵀ\"]}";
+`OP_SCIW_REVERSE = "{(95)[\"†\"]}";
+`OP_PIPE = "{(30)[\"|\"](29)}";
+`OP_FALLBACK = "{(74)[\"~\" ](74)}";
+`OP_FALLBACK_ALT = "{(74)[\"~\"](74)}";
+`OP_PRODUCT = "{(80)[\"*\" repeating1 prepend](80)}";
+`OP_COMMA = "{(40)[\",\" repeating1 prepend](40)}";
+`OP_SPECIFY_TYPE = "{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}";
+`OP_AND_PROP = "{(55)[\"And%\"](55)}";
+`OP_AND_PROOF = "{(55)[\"and%\"](55)}";
+`OP_OR_PROP = "{(54)[\"Or%\"](54)}";
+`OP_IMPLIES = "{(52)[\"Implies%\"](51)}";
+`OP_IFF = "{(51)[\"Iff%\"](51)}";
+`OP_LEADS_TO = "{(51)[\"↝%\"](50)}";
+`OP_UNTIL = "{(53)[\"Until%\"](52)}";
+`OP_WEAK_UNTIL = "{(53)[\"WeakUntil%\"](52)}";
+`OP_ALWAYS = "{[\"□%\"](95)}";
+`OP_EVENTUALLY = "{[\"◇%\"](95)}";
+`OP_EVENTUALLY_ALWAYS = "{[\"◇□%\"](95)}";
+`OP_ALWAYS_EVENTUALLY = "{[\"□◇%\"](95)}";
+`OP_STEP_STUTTER = "{[\"[\"] () [\"]_\"](95)}";
+`OP_STEP_STRICT = "{[\"⟨\"] () [\"⟩_\"](95)}";
+`OP_ASSIGN = "{(19)[\":=\"](18)}";
+`OP_ADD_ASSIGN = "{(19)[\"+:=\"](18)}";
+`OP_SUB_ASSIGN = "{(19)[\"-:=\"](18)}";
+`OP_MUL_ASSIGN = "{(19)[\"×:=\"](18)}";
+`OP_CMP_FAIL = "{(60)[\"<\"|\"<=\"|\">\"|\">=\"|\"≠\" repeating1 prepend](60)}";
+`OP_CMP_BOOL = "{(60)[\"<?\"|\"<=?\"|\">?\"|\">=?\"|\"=?\"|\"==\"|\"≠?\" repeating1 prepend](60)}";
+`OP_CMP_PROP = "{(60)[\"<%\"|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}";
+
+`INFIX_DISPLAY = emptyMap
+  .put(OP_ADD, "+")
+  .put(OP_SUB, "-")
+  .put(OP_MUL, "×")
+  .put(OP_DIV, "/")
+  .put(OP_POW, "^")
+  .put(OP_SCIW_SOLVE, "\\")
+  .put(OP_SCIW_DOT, "·")
+  .put(OP_SCIW_LCONTRACT, "⌋")
+  .put(OP_SCIW_RCONTRACT, "⌊")
+  .put(OP_SCIW_SANDWICH, ">>>")
+  .put(OP_PIPE, "|")
+  .put(OP_FALLBACK, "~")
+  .put(OP_FALLBACK_ALT, "~")
+  .put(OP_AND_PROP, "And%")
+  .put(OP_AND_PROOF, "and%")
+  .put(OP_OR_PROP, "Or%")
+  .put(OP_IMPLIES, "Implies%")
+  .put(OP_IFF, "Iff%")
+  .put(OP_LEADS_TO, "↝%")
+  .put(OP_UNTIL, "Until%")
+  .put(OP_WEAK_UNTIL, "WeakUntil%")
+  .put(OP_ASSIGN, ":=")
+  .put(OP_ADD_ASSIGN, "+:=")
+  .put(OP_SUB_ASSIGN, "-:=")
+  .put(OP_MUL_ASSIGN, "×:=")
+  .put("{(70)[\"=>\"](69)}", "=>")
+  .put("{(70)[\"=>>\"](69)}", "=>>")
+  .put("{(70)[\"<=>>\"](69)}", "<=>>")
+  .put("{(70)[\"<<=>>\"](69)}", "<<=>>")
+  .put("{(70)[\"~>\"](69)}", "~>")
+  .put("{(70)[\"~>>\"](69)}", "~>>")
+  .put("{(75)[\"∪\"](75)}", "∪")
+  .put("{(76)[\"∩\"](76)}", "∩")
+  .put("{(90)[\"//\"](91)}", "//")
+  .put("{(72)[\"->\"](71)}", "->");
+
+`PREFIX_DISPLAY = emptyMap
+  .put(OP_ALWAYS, "□%")
+  .put(OP_EVENTUALLY, "◇%")
+  .put(OP_EVENTUALLY_ALWAYS, "◇□%")
+  .put(OP_ALWAYS_EVENTUALLY, "□◇%")
+  .put("{[\"@\"](95)}", "@")
+  .put("{[\"∀%\"](95)}", "∀%")
+  .put("{[\"∃%\"](95)}", "∃%")
+  .put("{[\"∃!%\"](95)}", "∃!%")
+  .put("{[\"new\"](95)}", "new ")
+  .put(OP_SCIW_NEG, "-");
+
+`BINARY_WS_OPS = finSetFromList([
+  OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_POW,
+  OP_AND_PROP, OP_AND_PROOF, OP_OR_PROP, OP_IMPLIES, OP_IFF,
+  OP_LEADS_TO, OP_UNTIL, OP_WEAK_UNTIL, OP_PIPE
+]);
+
+`LOGIC_CONNECTIVES = finSetFromList([
+  OP_AND_PROP, OP_OR_PROP, OP_IMPLIES, OP_IFF,
+  OP_LEADS_TO, OP_UNTIL, OP_WEAK_UNTIL
+]);
+
+`MODAL_PREFIX_OPS = finSetFromList([
+  OP_ALWAYS, OP_EVENTUALLY, OP_EVENTUALLY_ALWAYS, OP_ALWAYS_EVENTUALLY
+]);
+
+`ASSIGN_OPS = finSetFromList([
+  OP_ASSIGN, OP_ADD_ASSIGN, OP_SUB_ASSIGN, OP_MUL_ASSIGN
+]);
+
+`CHAIN_OPS = finSetFromList([
+  OP_CMP_FAIL, OP_CMP_BOOL, OP_CMP_PROP,
+  OP_APPROX_ADDSUB, OP_APPROX_MULDIV,
+  OP_SCIW_ADDSUB, OP_SCIW_MULDIV
+]);
+
+# --- Helpers ---
+
+`lintOpId = { Any`node =>> String :
+  unwrapLevel(node) | (
+    { : $ = AstNode.call `p;
+      unwrapLevel(p.left) | (
+        { : $ = AstNode.ident `nm;
+          `ovIdx = indexOf(nm, "#ov", 0);
+          ({ : ovIdx >= 0; strSlice(nm, 0, ovIdx) } ~ { : nm })(unit)
+        } ~
+        { : "" }
+      )
+    } ~
+    { : "" }
+  )
+};
+
+# Returns `(isBin : Bool, op : String, lhs : Any, rhs : Any)` preserving child spans!
+`lintBinOperands = { Any`node =>> (Bool * String * Any * Any) :
+  `op = lintOpId(node);
+  ({ : INFIX_DISPLAY.has(op) = Bool.true;
+     unwrapLevel(node) | (
+       { : $ = AstNode.call `p;
+         unwrapLevel(p.right) | (
+           { : $ = AstNode.tuple `ms;
+             ({ : ms.length = 2; (Bool.true, op, ms.at(0), ms.at(1)) } ~
+              { : (Bool.false, "", unit, unit) })(unit)
+           } ~
+           { : (Bool.false, "", unit, unit) }
+         )
+       } ~
+       { : (Bool.false, "", unit, unit) }
+     )
+   } ~
+   { : (Bool.false, "", unit, unit) })(unit)
+};
+
+`lintUnpackTuple = { Any`node =>> List(Any) :
+  unwrapLevel(node) | (
+    { : $ = AstNode.tuple `ms; ms } ~
+    { : [node] }
+  )
+};
+
+`stripOuterQuotes = { String`s =>> String :
+  ({ : s.length >= 2; startsWith(s, "\"") = Bool.true; endsWith(s, "\"") = Bool.true;
+     strSlice(s, 1, s.length - 1) } ~
+   { : s })(unit)
+};
+
+# --- Fully-parenthesized expression formatter (for Hover & Diagnostics) ---
+
+`formatParenthesized = { Any`node * Nat`maxDepth =>> String :
+  ({ : maxDepth = 0; "..." } ~
+   { :
+     `d1 = maxDepth - 1;
+     `u = unwrapLevel(node);
+     u | (
+       { : $ = AstNode.literal `c; c } ~
+       { : $ = AstNode.ident `nm; nm } ~
+       { : $ = AstNode.newIdent `nm; "`" + nm } ~
+       { : $ = AstNode.freeIdent `nm; "``" + nm } ~
+       { : $ = AstNode.underscore _; "_" } ~
+       { : $ = AstNode.clParam _; "$" } ~
+       { : $ = AstNode.clRslt _; "$out" } ~
+       { : $ = AstNode.equal `p; "(" + formatParenthesized(p.left, d1) + " = " + formatParenthesized(p.right, d1) + ")" } ~
+       { : $ = AstNode.successTarget `e; "(| " + formatParenthesized(e, d1) + ")" } ~
+       { : $ = AstNode.tuple `ms;
+         ({ : ms.length = 0; "()" } ~
+          { : "(" + strJoin(", ", listMap({ Any`m =>> String : formatParenthesized(m, d1) }, ms)) + ")" })(unit)
+       } ~
+       { : $ = AstNode.closure _; "{ ... }" } ~
+       { : $ = AstNode.structType _; "< ... >" } ~
+       { : $ = AstNode.streamGen `sg; ({ : sg.isAction = Bool.true; "{~' ... }" } ~ { : "{' ... }" })(unit) } ~
+       { : $ = AstNode.forLoop `fl; "for " + formatParenthesized(fl.pattern, d1) + " in " + formatParenthesized(fl.streamExpr, d1) + " do ... od" } ~
+       { : $ = AstNode.foreach _; "foreach ... do ... od" } ~
+       { : $ = AstNode.semi `ss;
+         `takeN = ({ : ss.length > 3; 3 } ~ { : ss.length })(unit);
+         strJoin("; ", listMap({ Any`s =>> String : formatParenthesized(s, d1) }, listSlice(ss, 0, takeN)))
+       } ~
+       { : $ = AstNode.call `p;
+         `op = lintOpId(node);
+         (`isBin, `bop, `bl, `br) = lintBinOperands(node);
+         ({ : isBin = Bool.true;
+            "(" + formatParenthesized(bl, d1) + " " + INFIX_DISPLAY.get(bop) + " " + formatParenthesized(br, d1) + ")"
+          } ~
+          { : PREFIX_DISPLAY.has(op) = Bool.true;
+            "(" + PREFIX_DISPLAY.get(op) + formatParenthesized(p.right, d1) + ")"
+          } ~
+          { : ({ : op = OP_STEP_STUTTER; Bool.true } ~ { : op = OP_STEP_STRICT; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+            `ms = lintUnpackTuple(p.right);
+            ({ : ms.length = 2;
+               `aS = formatParenthesized(ms.at(0), d1);
+               `vS = formatParenthesized(ms.at(1), d1);
+               ({ : op = OP_STEP_STUTTER; "([" + aS + "]_" + vS + ")" } ~
+                { : "(⟨" + aS + "⟩_" + vS + ")" })(unit)
+             } ~
+             { : astToString(node) })(unit)
+          } ~
+          { : CHAIN_OPS.has(op) = Bool.true;
+            `ms = lintUnpackTuple(p.right);
+            ({ : ms.length = 2;
+               `opsM = lintUnpackTuple(ms.at(0));
+               `valsM = lintUnpackTuple(ms.at(1));
+               `parts = local List(String) [formatParenthesized(valsM.at(0), d1)];
+               `k = local Nat 0;
+               `cLoop = { :
+                 ({ : k.get < opsM.length; k.get + 1 < valsM.length;
+                    `osym = unwrapLevel(opsM.at(k.get)) | (
+                      { : $ = AstNode.literal `lc; stripOuterQuotes(lc) } ~
+                      { : astToString(opsM.at(k.get)) }
+                    );
+                    parts := listAppend(parts.get, osym);
+                    parts := listAppend(parts.get, formatParenthesized(valsM.at(k.get + 1), d1));
+                    k +:= 1;
+                    cLoop()
+                  } ~ { : unit })(unit)
+               };
+               cLoop();
+               "(" + strJoin(" ", parts.get) + ")"
+             } ~
+             { : astToString(node) })(unit)
+          } ~
+          { : op = OP_COMMA;
+            `ms = lintUnpackTuple(p.right);
+            "(" + strJoin(", ", listMap({ Any`m =>> String : formatParenthesized(m, d1) }, ms)) + ")"
+          } ~
+          { : op = OP_PRODUCT;
+            `ms = lintUnpackTuple(p.right);
+            "(" + strJoin(" * ", listMap({ Any`m =>> String : formatParenthesized(m, d1) }, ms)) + ")"
+          } ~
+          { : op = OP_SCIW_OUTER;
+            `ms = lintUnpackTuple(p.right);
+            "(" + strJoin(" ⊗ ", listMap({ Any`m =>> String : formatParenthesized(m, d1) }, ms)) + ")"
+          } ~
+          { : op = OP_SCIW_WEDGE;
+            `ms = lintUnpackTuple(p.right);
+            "(" + strJoin(" ∧ ", listMap({ Any`m =>> String : formatParenthesized(m, d1) }, ms)) + ")"
+          } ~
+          { : op = OP_SCIW_VEE;
+            `ms = lintUnpackTuple(p.right);
+            "(" + strJoin(" ∨ ", listMap({ Any`m =>> String : formatParenthesized(m, d1) }, ms)) + ")"
+          } ~
+          { : op = OP_SCIW_TRANSPOSE; "(" + formatParenthesized(p.right, d1) + "ᵀ)" } ~
+          { : op = OP_SCIW_REVERSE; "(" + formatParenthesized(p.right, d1) + "†)" } ~
+          { : op = OP_SPECIFY_TYPE;
+            `ms = lintUnpackTuple(p.right);
+            ({ : ms.length = 2;
+               `lhsM = lintUnpackTuple(ms.at(0));
+               `ls = strJoin(", ", listMap({ Any`m =>> String : formatParenthesized(m, d1) }, lhsM));
+               "(" + ls + " : " + formatParenthesized(ms.at(1), d1) + ")"
+             } ~ { : astToString(node) })(unit)
+          } ~
+          { :
+            `isDotField = unwrapLevel(p.right) | (
+              { : $ = AstNode.literal `lc; startsWith(lc, ".") } ~
+              { : Bool.false }
+            );
+            ({ : isDotField = Bool.true;
+               `lc = unwrapLevel(p.right) | ({ : $ = AstNode.literal `s; s } ~ { : "" });
+               formatParenthesized(p.left, d1) + lc
+             } ~
+             { :
+               `fnS = formatParenthesized(p.left, d1);
+               `argS = formatParenthesized(p.right, d1);
+               `spNode = getSpan(node);
+               `spArg = getSpan(p.right);
+               ({ : spNode.callKind = "call"; spArg.explicitParens = Bool.true;
+                    startsWith(argS, "(") = Bool.true; endsWith(argS, ")") = Bool.true;
+                  fnS + argS
+                } ~
+                { : "(" + fnS + " " + argS + ")" })(unit)
+             })(unit)
+          })(unit)
+       } ~
+       { : astToString(node) }
+     )
+   })(unit)
+};
+
+# --- AST Traversal & Detectors ---
+
+`lintChildren = { Any`node ~>> List(Any) :
+  `u = unwrapLevel(node);
+  u | (
+    { : $ = AstNode.closure `cd;
+      `out = local List(Any) [];
+      ({ : cd.hasDomain = Bool.true; out := listAppend(out.get, cd.domain) } ~ { : unit })(unit);
+      ({ : cd.hasCodomain = Bool.true; out := listAppend(out.get, cd.codomain) } ~ { : unit })(unit);
+      out := listAppend(out.get, cd.body);
+      out.get
+    } ~
+    { : $ = AstNode.structType `sd;
+      `out = local List(Any) [];
+      ({ : sd.hasParent = Bool.true; out := listAppend(out.get, sd.parent) } ~ { : unit })(unit);
+      out := listAppend(out.get, sd.body);
+      out.get
+    } ~
+    { : $ = AstNode.foreach `fe; listAppend(fe.bindings, fe.body) } ~
+    { : $ = AstNode.streamGen `sg;
+      ({ : sg.hasElem = Bool.true; [sg.elem, sg.body] } ~ { : [sg.body] })(unit)
+    } ~
+    { : $ = AstNode.forLoop `fl; [fl.pattern, fl.streamExpr, fl.body] } ~
+    { : $ = AstNode.semi `ss; ss } ~
+    { : $ = AstNode.tuple `ms; ms } ~
+    { : $ = AstNode.equal `p; [p.left, p.right] } ~
+    { : $ = AstNode.successTarget `e; [e] } ~
+    { : $ = AstNode.call `p; [p.left, p.right] } ~
+    { : [] }
+  )
+};
+
+`lintLineIndent = { Nat`lineNum * List(String)`sourceLines =>> Nat :
+  ({ : lineNum >= 1; lineNum <= sourceLines.length;
+     `s = sourceLines.at(lineNum - 1);
+     `n = s.length;
+     `i = local Nat 0;
+     `loop = { :
+       ({ : i.get < n;
+          `ch = s.charAt(i.get);
+          ({ : ch = " "; i +:= 1; loop() } ~
+           { : ch = "\t"; i +:= 1; loop() } ~
+           { : unit })(unit)
+        } ~ { : unit })(unit)
+     };
+     loop();
+     i.get
+   } ~ { : 0 })(unit)
+};
+
+`gapAroundBinaryOp = { Any`node * Any`lhs * Any`rhs * List(String)`sourceLines =>> (Bool * Nat * Nat) :
+  ({ : hasSpan(lhs) = Bool.true; hasSpan(rhs) = Bool.true; hasSpan(node) = Bool.true;
+     `ns = getSpan(node);
+     `ls = getSpan(lhs);
+     `rs = getSpan(rhs);
+     `line = ns.opLine;
+     ({ : line >= 1; line <= sourceLines.length; ls.endLine = line; rs.startLine = line; ns.opText.length > 0;
+        `opCol = ns.opCol;
+        `opEnd = opCol + ns.opText.length;
+        ({ : opCol >= ls.endCol; rs.startCol >= opEnd;
+           `srcLine = sourceLines.at(line - 1);
+           `leftSeg = strSlice(srcLine, ls.endCol, opCol);
+           `rightSeg = strSlice(srcLine, opEnd, rs.startCol);
+           ({ : strTrim(leftSeg).length = 0; strTrim(rightSeg).length = 0;
+              (Bool.true, leftSeg.length, rightSeg.length)
+            } ~ { : (Bool.false, 0, 0) })(unit)
+         } ~ { : (Bool.false, 0, 0) })(unit)
+      } ~ { : (Bool.false, 0, 0) })(unit)
+   } ~ { : (Bool.false, 0, 0) })(unit)
+};
+
+`wrapParensFix = { String`title * Any`node =>> (Bool * QuickFix) :
+  ({ : hasSpan(node) = Bool.true;
+     `sp = getSpan(node);
+     (Bool.true, @<QuickFix :
+       title = title;
+       edits = [
+         @<TextEdit : startLine = sp.startLine; startCol = sp.startCol; endLine = sp.startLine; endCol = sp.startCol; newText = "(";>,
+         @<TextEdit : startLine = sp.endLine; startCol = sp.endCol; endLine = sp.endLine; endCol = sp.endCol; newText = ")";>
+       ];
+     >)
+   } ~
+   { : (Bool.false, @<QuickFix : title = ""; edits = [];>) })(unit)
+};
+
+`looksLikeStmtStart = { Any`node =>> Bool :
+  `u = unwrapLevel(node);
+  `op = lintOpId(node);
+  ({ : ASSIGN_OPS.has(op) = Bool.true; Bool.true } ~
+   { : op = OP_SPECIFY_TYPE;
+     u | (
+       { : $ = AstNode.call `p;
+         `ms = lintUnpackTuple(p.right);
+         ({ : ms.length > 0;
+            `lhsMs = lintUnpackTuple(ms.at(0));
+            `first = ({ : lhsMs.length > 0; lhsMs.at(0) } ~ { : ms.at(0) })(unit);
+            unwrapLevel(first) | (
+              { : $ = AstNode.newIdent _; Bool.true } ~
+              { : $ = AstNode.freeIdent _; Bool.true } ~
+              { : Bool.false }
+            )
+          } ~ { : Bool.false })(unit)
+       } ~ { : Bool.false }
+     )
+   } ~
+   { :
+     u | (
+       { : $ = AstNode.newIdent _; Bool.true } ~
+       { : $ = AstNode.freeIdent _; Bool.true } ~
+       { : $ = AstNode.equal _; Bool.true } ~
+       { : $ = AstNode.foreach _; Bool.true } ~
+       { : $ = AstNode.forLoop _; Bool.true } ~
+       { : Bool.false }
+     )
+   })(unit)
+};
+
+`diagLt = { LintDiagnostic`a * LintDiagnostic`b =>> Bool :
+  ({ : a.startLine < b.startLine; Bool.true } ~
+   { : a.startLine > b.startLine; Bool.false } ~
+   { : a.startCol < b.startCol; Bool.true } ~
+   { : a.startCol > b.startCol; Bool.false } ~
+   { : a.code < b.code; Bool.true } ~
+   { : Bool.false })(unit)
+};
+
+`sortDiags = { List(LintDiagnostic)`xs ~>> List(LintDiagnostic) :
+  `out = local List(LintDiagnostic) [];
+  for `d in xs do
+    `cur = out.get;
+    `n = cur.length;
+    `ins = local List(LintDiagnostic) [];
+    `placed = local(Bool, Bool.false);
+    `i = local Nat 0;
+    `sLoop = { :
+      ({ : i.get >= n; unit } ~
+       { :
+         `el = cur.at(i.get);
+         ({ : placed.get = Bool.false; diagLt(d, el) = Bool.true;
+            ins := listAppend(ins.get, d);
+            placed := Bool.true
+          } ~ { : unit })(unit);
+         ins := listAppend(ins.get, el);
+         i +:= 1;
+         sLoop()
+       })(unit)
+    };
+    sLoop();
+    ({ : placed.get = Bool.false; ins := listAppend(ins.get, d) } ~ { : unit })(unit);
+    out := ins.get
+  od;
+  out.get
+};
+
+`lintAst = { Any`root * String`targetFile * String`sourceText ~>> List(LintDiagnostic) :
+  `normTarget = pathAbs(targetFile);
+  `sourceLines = strSplit(sourceText, "\n");
+  `diagsRef = local List(LintDiagnostic) [];
+  `seenRef = local FinSet(String) emptyFinSet;
+
+  `inTarget = { Any`node =>> Bool :
+    ({ : hasSpan(node) = Bool.true;
+       `sp = getSpan(node);
+       ({ : sp.file.length > 0; pathAbs(sp.file) = normTarget; Bool.true } ~ { : Bool.false })(unit)
+     } ~ { : Bool.false })(unit)
+  };
+
+  `emitDiag = { String`code * String`severity * Any`node * String`msg * String`parsedAs * List(QuickFix)`fixes ~>> Unit :
+    ({ : hasSpan(node) = Bool.true;
+       `sp = getSpan(node);
+       `key = code + ":" + toString(sp.startLine) + ":" + toString(sp.startCol);
+       ({ : seenRef.get.has(key) = Bool.false;
+          seenRef := seenRef.get.add(key);
+          `pa = ({ : parsedAs.length > 0; parsedAs } ~ { : formatParenthesized(node, 8) })(unit);
+          diagsRef := listAppend(diagsRef.get, @<LintDiagnostic :
+            code = code;
+            severity = severity;
+            message = msg;
+            filename = normTarget;
+            startLine = sp.startLine;
+            startCol = sp.startCol;
+            endLine = sp.endLine;
+            endCol = sp.endCol;
+            parsedAs = pa;
+            fixes = fixes;
+          >)
+        } ~ { : unit })(unit)
+     } ~ { : unit })(unit);
+    unit
+  };
+
+  `visitRef = local Any unit;
+
+  `visit = { Any`node * Nat`stmtIndent ~>> Unit :
+    `vfn = visitRef.get;
+    `u = unwrapLevel(node);
+    u | (
+      { : $ = AstNode.semi `ss;
+        for `st in ss do
+          `si = ({ : hasSpan(st) = Bool.true; lintLineIndent(getSpan(st).startLine, sourceLines) } ~
+                 { : stmtIndent })(unit);
+          vfn(st, si)
+        od;
+        unit
+      } ~
+      { :
+        ({ : inTarget(node) = Bool.true;
+           `spNode = getSpan(node);
+
+           # --- W001: Missing semicolon / newline implicit call fusion ---
+           u | (
+             { : $ = AstNode.call `cp;
+               ({ : spNode.callKind = "call"; hasSpan(cp.left) = Bool.true; hasSpan(cp.right) = Bool.true;
+                  `fnSp = getSpan(cp.left);
+                  `argSp = getSpan(cp.right);
+                  ({ : fnSp.endLine < argSp.startLine;
+                     `argInd = lintLineIndent(argSp.startLine, sourceLines);
+                     `argIsBlock = unwrapLevel(cp.right) | (
+                       { : $ = AstNode.closure _; Bool.true } ~
+                       { : $ = AstNode.structType _; Bool.true } ~
+                       { : Bool.false }
+                     );
+                     `shouldFlag = ({ : looksLikeStmtStart(cp.right) = Bool.true; Bool.true } ~
+                                    { : argInd <= stmtIndent; argIsBlock = Bool.false; argSp.explicitParens = Bool.false; Bool.true } ~
+                                    { : Bool.false })(unit);
+                     ({ : shouldFlag = Bool.true;
+                        `fix1 = @<QuickFix :
+                          title = "Insert missing ';' at end of line " + toString(fnSp.endLine);
+                          edits = [@<TextEdit : startLine = fnSp.endLine; startCol = fnSp.endCol; endLine = fnSp.endLine; endCol = fnSp.endCol; newText = ";";>];
+                        >;
+                        emitDiag("W001", "warning", node,
+                          "Possible missing ';' after line " + toString(fnSp.endLine) + ": lines fused into an implicit space procedure call.",
+                          "", [fix1])
+                      } ~ { : unit })(unit)
+                   } ~ { : unit })(unit)
+                } ~ { : unit })(unit)
+             } ~ { : unit }
+           );
+
+           (`isBinOut, `opOut, `lhsOut, `rhsOut) = lintBinOperands(node);
+
+           # --- W002: Whitespace-vs-precedence contradiction (`1+2 × 3`) ---
+           ({ : isBinOut = Bool.true; BINARY_WS_OPS.has(opOut) = Bool.true;
+              (`hasGapO, `gOL, `gOR) = gapAroundBinaryOp(node, lhsOut, rhsOut, sourceLines);
+              ({ : hasGapO = Bool.true;
+                 `outMin = ({ : gOL <= gOR; gOL } ~ { : gOR })(unit);
+                 `checkW2Side = { String`sideName * Any`child ~>> Unit :
+                   ({ : getSpan(child).explicitParens = Bool.false;
+                      (`isBinIn, `opIn, `inL, `inR) = lintBinOperands(child);
+                      ({ : isBinIn = Bool.true; BINARY_WS_OPS.has(opIn) = Bool.true; opIn ≠ opOut;
+                         (`hasGapI, `gIL, `gIR) = gapAroundBinaryOp(child, inL, inR, sourceLines);
+                         ({ : hasGapI = Bool.true;
+                            `inMin = ({ : gIL <= gIR; gIL } ~ { : gIR })(unit);
+                            ({ : inMin > outMin;
+                               `symOut = INFIX_DISPLAY.get(opOut);
+                               `symIn = INFIX_DISPLAY.get(opIn);
+                               `fixesW2 = local List(QuickFix) [];
+                               (`okFP, `fixParsed) = wrapParensFix("Parenthesize as parsed: wrap '" + symIn + "' subexpression", child);
+                               ({ : okFP = Bool.true; fixesW2 := listAppend(fixesW2.get, fixParsed) } ~ { : unit })(unit);
+                               ({ : sideName = "right"; hasSpan(lhsOut) = Bool.true; hasSpan(inL) = Bool.true;
+                                  `slL = getSpan(lhsOut);
+                                  `slInL = getSpan(inL);
+                                  fixesW2 := listAppend(fixesW2.get, @<QuickFix :
+                                    title = "Parenthesize as visually spaced: wrap '" + symOut + "' first";
+                                    edits = [
+                                      @<TextEdit : startLine = slL.startLine; startCol = slL.startCol; endLine = slL.startLine; endCol = slL.startCol; newText = "(";>,
+                                      @<TextEdit : startLine = slInL.endLine; startCol = slInL.endCol; endLine = slInL.endLine; endCol = slInL.endCol; newText = ")";>
+                                    ];
+                                  >)
+                                } ~
+                                { : sideName = "left"; hasSpan(inR) = Bool.true; hasSpan(rhsOut) = Bool.true;
+                                  `slInR = getSpan(inR);
+                                  `slR = getSpan(rhsOut);
+                                  fixesW2 := listAppend(fixesW2.get, @<QuickFix :
+                                    title = "Parenthesize as visually spaced: wrap '" + symOut + "' first";
+                                    edits = [
+                                      @<TextEdit : startLine = slInR.startLine; startCol = slInR.startCol; endLine = slInR.startLine; endCol = slInR.startCol; newText = "(";>,
+                                      @<TextEdit : startLine = slR.endLine; startCol = slR.endCol; endLine = slR.endLine; endCol = slR.endCol; newText = ")";>
+                                    ];
+                                  >)
+                                } ~ { : unit })(unit);
+                               emitDiag("W002", "warning", node,
+                                 "Spacing contradicts precedence: '" + symIn + "' binds tighter than '" + symOut + "' despite wider spacing.",
+                                 "", fixesW2.get)
+                             } ~ { : unit })(unit)
+                          } ~ { : unit })(unit)
+                       } ~ { : unit })(unit)
+                    } ~ { : unit })(unit);
+                   unit
+                 };
+                 checkW2Side("left", lhsOut);
+                 checkW2Side("right", rhsOut)
+               } ~ { : unit })(unit)
+            } ~ { : unit })(unit);
+
+           # --- W003: Tight call attached to `[A]_v` / `⟨A⟩_v` subscript ---
+           `opHere = lintOpId(node);
+           ({ : ({ : opHere = OP_STEP_STUTTER; Bool.true } ~ { : opHere = OP_STEP_STRICT; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+              u | (
+                { : $ = AstNode.call `cp;
+                  `ms = lintUnpackTuple(cp.right);
+                  ({ : ms.length = 2;
+                     `varsNode = ms.at(1);
+                     `varsSp = getSpan(varsNode);
+                     unwrapLevel(varsNode) | (
+                       { : $ = AstNode.call `vcp;
+                         `isDot = unwrapLevel(vcp.right) | ({ : $ = AstNode.literal `lc; startsWith(lc, ".") } ~ { : Bool.false });
+                         ({ : varsSp.callKind = "call"; varsSp.explicitParens = Bool.false; isDot = Bool.false;
+                            `fixesW3 = local List(QuickFix) [];
+                            ({ : hasSpan(vcp.left) = Bool.true;
+                               `vfSp = getSpan(vcp.left);
+                               fixesW3 := listAppend(fixesW3.get, @<QuickFix :
+                                 title = "Wrap step formula before applying arguments";
+                                 edits = [
+                                   @<TextEdit : startLine = spNode.startLine; startCol = spNode.startCol; endLine = spNode.startLine; endCol = spNode.startCol; newText = "(";>,
+                                   @<TextEdit : startLine = vfSp.endLine; startCol = vfSp.endCol; endLine = vfSp.endLine; endCol = vfSp.endCol; newText = ")";>
+                                 ];
+                               >)
+                             } ~ { : unit })(unit);
+                            emitDiag("W003", "warning", node,
+                              "Tight call binds inside the subscript of `[A]_v` / `⟨A⟩_v`; wrap `([A]_v)(...)` if applying the step formula.",
+                              "", fixesW3.get)
+                          } ~ { : unit })(unit)
+                       } ~ { : unit }
+                     )
+                   } ~ { : unit })(unit)
+                } ~ { : unit }
+              )
+            } ~ { : unit })(unit);
+
+           # --- W004: Unparenthesized mixed logical/temporal connectives ---
+           ({ : isBinOut = Bool.true; LOGIC_CONNECTIVES.has(opOut) = Bool.true;
+              `checkW4 = { Any`child ~>> Unit :
+                ({ : getSpan(child).explicitParens = Bool.false;
+                   (`isBinIn, `opIn, _, _) = lintBinOperands(child);
+                   ({ : isBinIn = Bool.true; LOGIC_CONNECTIVES.has(opIn) = Bool.true; opIn ≠ opOut;
+                      `symOut = INFIX_DISPLAY.get(opOut);
+                      `symIn = INFIX_DISPLAY.get(opIn);
+                      (`okF4, `fix4) = wrapParensFix("Add explicit parentheses around '" + symIn + "' subexpression", child);
+                      `f4List = ({ : okF4 = Bool.true; [fix4] } ~ { : [] })(unit);
+                      emitDiag("W004", "warning", node,
+                        "Mixed logical/temporal connectives '" + symOut + "' and '" + symIn + "' without parentheses.",
+                        "", f4List)
+                    } ~ { : unit })(unit)
+                 } ~ { : unit })(unit);
+                unit
+              };
+              checkW4(lhsOut);
+              checkW4(rhsOut)
+            } ~ { : unit })(unit);
+
+           # --- W005: Unparenthesized modal/negation prefix before connective ---
+           ({ : isBinOut = Bool.true; LOGIC_CONNECTIVES.has(opOut) = Bool.true;
+              getSpan(lhsOut).explicitParens = Bool.false;
+              `lhsOp = lintOpId(lhsOut);
+              `lhsU = unwrapLevel(lhsOut);
+              `isModal = ({ : MODAL_PREFIX_OPS.has(lhsOp) = Bool.true;
+                            lhsU | (
+                              { : $ = AstNode.call `lcp;
+                                `innerOp = lintOpId(lcp.right);
+                                ({ : innerOp = OP_STEP_STUTTER; Bool.false } ~
+                                 { : innerOp = OP_STEP_STRICT; Bool.false } ~
+                                 { : Bool.true })(unit)
+                              } ~ { : Bool.false }
+                            )
+                          } ~ { : Bool.false })(unit);
+              `isSpaceNot = lhsU | (
+                { : $ = AstNode.call `lcp;
+                  ({ : getSpan(lhsOut).callKind = "call"; getSpan(lcp.right).explicitParens = Bool.false;
+                     unwrapLevel(lcp.left) | ({ : $ = AstNode.ident `nm; ({ : nm = "Not%"; Bool.true } ~ { : Bool.false })(unit) } ~ { : Bool.false })
+                   } ~ { : Bool.false })(unit)
+                } ~ { : Bool.false }
+              );
+              ({ : ({ : isModal = Bool.true; Bool.true } ~ { : isSpaceNot = Bool.true; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
+                 `prefixLbl = ({ : PREFIX_DISPLAY.has(lhsOp) = Bool.true; PREFIX_DISPLAY.get(lhsOp) } ~ { : "Not%" })(unit);
+                 `symOut = INFIX_DISPLAY.get(opOut);
+                 `fixesW5 = local List(QuickFix) [];
+                 (`okFL, `fixLeft) = wrapParensFix("Clarify as (" + prefixLbl + " ...) " + symOut + " ...", lhsOut);
+                 ({ : okFL = Bool.true; fixesW5 := listAppend(fixesW5.get, fixLeft) } ~ { : unit })(unit);
+                 lhsU | (
+                   { : $ = AstNode.call `lcp;
+                     ({ : hasSpan(lcp.right) = Bool.true; hasSpan(rhsOut) = Bool.true;
+                        `inSp = getSpan(lcp.right);
+                        `rhSp = getSpan(rhsOut);
+                        fixesW5 := listAppend(fixesW5.get, @<QuickFix :
+                          title = "Scope '" + prefixLbl + "' over entire '" + symOut + "' expression";
+                          edits = [
+                            @<TextEdit : startLine = inSp.startLine; startCol = inSp.startCol; endLine = inSp.startLine; endCol = inSp.startCol; newText = "(";>,
+                            @<TextEdit : startLine = rhSp.endLine; startCol = rhSp.endCol; endLine = rhSp.endLine; endCol = rhSp.endCol; newText = ")";>
+                          ];
+                        >)
+                      } ~ { : unit })(unit)
+                   } ~ { : unit }
+                 );
+                 emitDiag("W005", "warning", node,
+                   "Prefix '" + prefixLbl + "' binds tighter than '" + symOut + "', applying only to the left operand.",
+                   "", fixesW5.get)
+               } ~ { : unit })(unit)
+            } ~ { : unit })(unit);
+
+           # --- W006: Infix pipe `|` vs arithmetic `+` trap (`x | f + 1`) ---
+           ({ : isBinOut = Bool.true; opOut = OP_PIPE; getSpan(rhsOut).explicitParens = Bool.false;
+              (`isBinR, `rhsOp, `rL, `rR) = lintBinOperands(rhsOut);
+              ({ : isBinR = Bool.true;
+                   ({ : rhsOp = OP_ADD; Bool.true } ~
+                    { : rhsOp = OP_SUB; Bool.true } ~
+                    { : rhsOp = OP_MUL; Bool.true } ~
+                    { : rhsOp = OP_DIV; Bool.true } ~
+                    { : Bool.false })(unit) = Bool.true;
+                 `rLIsLit = unwrapLevel(rL) | ({ : $ = AstNode.literal _; Bool.true } ~ { : Bool.false });
+                 `rRIsLit = unwrapLevel(rR) | ({ : $ = AstNode.literal _; Bool.true } ~ { : Bool.false });
+                 `isSusp = ({ : rhsOp ≠ OP_ADD; Bool.true } ~
+                            { : rLIsLit = Bool.true; Bool.true } ~
+                            { : rRIsLit = Bool.true; Bool.true } ~
+                            { : Bool.false })(unit);
+                 ({ : isSusp = Bool.true;
+                    `symR = INFIX_DISPLAY.get(rhsOp);
+                    `fixesW6 = local List(QuickFix) [];
+                    ({ : hasSpan(lhsOut) = Bool.true; hasSpan(rL) = Bool.true;
+                       `plSp = getSpan(lhsOut);
+                       `rlSp = getSpan(rL);
+                       fixesW6 := listAppend(fixesW6.get, @<QuickFix :
+                         title = "Parenthesize pipe first: (... | ...) " + symR + " ...";
+                         edits = [
+                           @<TextEdit : startLine = plSp.startLine; startCol = plSp.startCol; endLine = plSp.startLine; endCol = plSp.startCol; newText = "(";>,
+                           @<TextEdit : startLine = rlSp.endLine; startCol = rlSp.endCol; endLine = rlSp.endLine; endCol = rlSp.endCol; newText = ")";>
+                         ];
+                       >)
+                     } ~ { : unit })(unit);
+                    (`okFP6, `fixP6) = wrapParensFix("Parenthesize as parsed: ... | (... " + symR + " ...)", rhsOut);
+                    ({ : okFP6 = Bool.true; fixesW6 := listAppend(fixesW6.get, fixP6) } ~ { : unit })(unit);
+                    emitDiag("W006", "warning", node,
+                      "Infix '|' (prio 30) binds looser than '" + symR + "', so '" + symR + "' is evaluated inside the right-hand side of '|'.",
+                      "", fixesW6.get)
+                  } ~ { : unit })(unit)
+               } ~ { : unit })(unit)
+            } ~ { : unit })(unit)
+         } ~ { : unit })(unit);
+
+        for `ch in lintChildren(node) do
+          vfn(ch, stmtIndent)
+        od;
+        unit
+      }
+    )
+  };
+
+  visitRef := visit;
+  visit(root, 0);
+  sortDiags(diagsRef.get)
+};
+
+# Apply a QuickFix's TextEdits to `sourceText` (byte-offset exact, reverse order)
+`applyQuickFix = { String`sourceText * QuickFix`fix ~>> String :
+  `lines = strSplit(sourceText, "\n");
+  `offsets = local List(Nat) [0];
+  `acc = local Nat 0;
+  `nLines = lines.length;
+  `li = local Nat 0;
+  `offLoop = { :
+    ({ : li.get >= nLines; unit } ~
+     { :
+       `lnLen = lines.at(li.get).length;
+       `addNl = ({ : li.get + 1 < nLines; 1 } ~ { : 0 })(unit);
+       acc +:= lnLen + addNl;
+       offsets := listAppend(offsets.get, acc.get);
+       li +:= 1;
+       offLoop()
+     })(unit)
+  };
+  offLoop();
+
+  `toOff = { Nat`line * Nat`col =>> Nat :
+    `offs = offsets.get;
+    `idx = ({ : line = 0; 0 } ~
+            { : line - 1 >= offs.length; offs.length - 1 } ~
+            { : line - 1 })(unit);
+    offs.at(idx) + col
+  };
+
+  `spans = local List(Any) [];
+  for `e in fix.edits do
+    `sOff = toOff(e.startLine, e.startCol);
+    `eOff = toOff(e.endLine, e.endCol);
+    spans := listAppend(spans.get, (sOff, eOff, e.newText))
+  od;
+
+  # Sort spans descending by (sOff, eOff)
+  `sorted = local List(Any) [];
+  for `sp in spans.get do
+    (`s1, `e1, _) = sp;
+    `cur = sorted.get;
+    `next = local List(Any) [];
+    `placed = local(Bool, Bool.false);
+    for `el in cur do
+      (`s2, `e2, _) = el;
+      `gt = ({ : s1 > s2; Bool.true } ~ { : s1 = s2; e1 > e2; Bool.true } ~ { : Bool.false })(unit);
+      ({ : placed.get = Bool.false; gt = Bool.true;
+         next := listAppend(next.get, sp);
+         placed := Bool.true
+       } ~ { : unit })(unit);
+      next := listAppend(next.get, el)
+    od;
+    ({ : placed.get = Bool.false; next := listAppend(next.get, sp) } ~ { : unit })(unit);
+    sorted := next.get
+  od;
+
+  `out = local String sourceText;
+  for `sp in sorted.get do
+    (`sOff, `eOff, `rep) = sp;
+    `curStr = out.get;
+    out := strSlice(curStr, 0, sOff) + rep + strSlice(curStr, eOff, curStr.length)
+  od;
+  out.get
+};
+
+%^export all
