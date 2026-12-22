@@ -125,16 +125,19 @@ lines, which may appear before `%/include`):
 | Putting `@⊥` in a non-final `~` branch | `@⊥` fails the branch and silently falls through to the next branch! | Put `@⊥` only in the **final** branch of `~`, or return a `Bool` and guard after `~` |
 | `local List(T) fn(x)` | Space/juxtaposition is left-associative (`(List(T) fn)(x)`) | Always write `local(List(T), fn(x))` when initializing with a call or `.field` |
 | Calling `emptyMap(unit)` / `m.keys()` | `emptyMap`, `emptyFinSet`, and `m.keys` are **values/properties**, not functions | Write `emptyMap`, `emptyFinSet`, and `m.keys` |
+| Non-descending recursion in `=>>` | `=>>` is mechanically checked for structural descent (`totality.wh`) | Descend structurally on a parameter (or lexicographic pair), or use partial arrow `=>` |
+| `3 - 5` in a `Nat` context | `Nat` has partial `subNat` combining with `Int`'s `-` (`-2 : Int`) | Use `Int` when negative values are expected; in `Nat` contexts `3 - 5` fails cleanly |
+| Impure action inside `parMap`/`parFold` | Fork-join combinators statically forbid un-encapsulated `~>>` / I/O | Pass pure `=>>` or locally-encapsulated `~>>` (only touching private `local` slots) |
 
 ## 5. Mandatory Verification Workflow
 
-Always validate any Wombat4 file you create or edit before presenting it (if `build/wombat_c` is not built yet, run `make bootstrap` — pure C99 seed, zero Python):
+Always validate any Wombat4 file you create or edit before presenting it (if `build/wombat_c` is not built yet, run `make bootstrap` — pure C99 seed, zero Python). Pass `-I <ext_wlib>` for external packages such as `../wombat-sciw/wlib`:
 
 ```bash
 # 0. Bootstrap the native self-hosted compiler (zero Python; C99 seed -> Stage 2)
 make bootstrap
 
-# 1. Static check (types, narrowing, Topos/Class sizes, local effect promotion)
+# 1. Static check (types, Topos/Class sizes, memory, streams, totality, parallel purity, effect promotion)
 ./build/wombat_c check wlib path/to/file.w
 
 # 2. Run precedence/bracketing linter (W001..W006)
@@ -147,13 +150,16 @@ make bootstrap
 # 4. Run Mini-TLC TLA+ temporal model checker (for TlaSpec files)
 ./build/wombat_c check-tla wlib path/to/file.w
 
-# 5. Compile to a native C99 executable and run it
+# 5. Verify LAWS.wh / PROOF.w contracts (anti-weakening, zero user $TBS holes, Mini-TLC)
+./build/wombat_c verify-laws wlib path/to/laws_dir
+
+# 6. Compile to a native C99 executable and run it
 ./build/wombat_c build-c wlib runtime path/to/file.w /tmp/prog && /tmp/prog
 
-# 6. Build a live-verified Literate Wombat PDF (from #% LaTeX comments)
+# 7. Build a live-verified Literate Wombat PDF (pass -I ../wombat-sciw/wlib for sciw papers)
 ./build/wombat_c literate wlib runtime path/to/file.w path/to/file.pdf
 
-# 7. Start the native stdio JSON-RPC 2.0 LSP server
+# 8. Start the native stdio JSON-RPC 2.0 LSP server
 ./build/wombat_c lsp wlib
 ```
 
