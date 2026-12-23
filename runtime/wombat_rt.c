@@ -287,6 +287,7 @@ void w_rc_inc(WVal v) {
         case W_VARIANT: w_slab_ptr_inc(v.as.var); break;
         case W_CLOSURE: w_slab_ptr_inc(v.as.cl); break;
         case W_STREAM:  w_slab_ptr_inc(v.as.stream); break;
+        case W_F64ARR:  w_slab_ptr_inc(v.as.f64arr); break;
         default: break;
     }
 }
@@ -360,6 +361,13 @@ void w_rc_dec(WVal v) {
             w_slab_recycle(st);
             return;
         }
+        case W_F64ARR: {
+            WF64Arr *fa = v.as.f64arr;
+            if (!fa || !w_slab_ptr_dec_hit_zero(fa)) return;
+            if (fa->data) free(fa->data);
+            w_slab_recycle(fa);
+            return;
+        }
         default:
             return;
     }
@@ -376,6 +384,7 @@ static inline void *w_val_heap_ptr(WVal v) {
         case W_VARIANT: return v.as.var;
         case W_CLOSURE: return v.as.cl;
         case W_STREAM:  return v.as.stream;
+        case W_F64ARR:  return v.as.f64arr;
         default:        return NULL;
     }
 }
@@ -1136,6 +1145,13 @@ bool w_eq(WVal a, WVal b) {
             return a.as.stream == b.as.stream;
         case W_TYPE:
             return strcmp(a.as.type_name, b.as.type_name) == 0;
+        case W_F64ARR:
+            if (a.as.f64arr == b.as.f64arr) return true;
+            if (a.as.f64arr->len != b.as.f64arr->len) return false;
+            for (size_t i = 0; i < a.as.f64arr->len; i++) {
+                if (a.as.f64arr->data[i] != b.as.f64arr->data[i]) return false;
+            }
+            return true;
     }
     return false;
 }
@@ -1433,6 +1449,7 @@ static WRes w_thunk_fs_rem(WVal *env, WVal arg) { return w_finset_remove(env[0],
 static WRes w_thunk_fs_un(WVal *env, WVal arg) { return w_finset_union(env[0], arg); }
 static WRes w_thunk_fs_in(WVal *env, WVal arg) { return w_finset_inter(env[0], arg); }
 static WRes w_thunk_fs_df(WVal *env, WVal arg) { return w_finset_diff(env[0], arg); }
+static WRes w_thunk_f64_at(WVal *env, WVal arg) { return w_f64_get(env[0], arg); }
 static WRes w_thunk_reg_new(WVal *env, WVal arg) {
     if (arg.tag == W_TUPLE && arg.as.tup->len == 2 && arg.as.tup->items[0].tag == W_TYPE) {
         bool is_p = strncmp(arg.as.tup->items[0].as.type_name, "Pointer", 7) == 0;
@@ -1476,6 +1493,11 @@ WRes w_field_get(WVal obj, const char *atom) {
         if (strcmp(atom, ".length") == 0) return w_ok(w_int((int64_t)obj.as.list->len));
         if (strcmp(atom, ".at") == 0) return w_ok(w_closure_new(w_thunk_list_at, 1, &obj, "list.at"));
         return w_fail("unknown field on List");
+    }
+    if (obj.tag == W_F64ARR) {
+        if (strcmp(atom, ".length") == 0) return w_ok(w_int((int64_t)obj.as.f64arr->len));
+        if (strcmp(atom, ".at") == 0) return w_ok(w_closure_new(w_thunk_f64_at, 1, &obj, "f64arr.at"));
+        return w_fail("unknown field on Float64Array");
     }
     if (obj.tag == W_STR) {
         if (strcmp(atom, ".length") == 0) return w_ok(w_int((int64_t)obj.as.str->len));
@@ -1681,6 +1703,18 @@ WRes w_for_each(WVal iterable, WVal body_closure) {
         WVal *outs = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
         for (size_t i = 0; i < n; i++) {
             WRes r = w_call(body_closure, w_list_get_unchecked(iterable.as.list, i));
+            if (!r.ok) { free(outs); return r; }
+            outs[i] = r.val;
+        }
+        WVal res = w_list_new(n, outs);
+        free(outs);
+        return w_ok(res);
+    }
+    if (iterable.tag == W_F64ARR) {
+        size_t n = iterable.as.f64arr->len;
+        WVal *outs = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
+        for (size_t i = 0; i < n; i++) {
+            WRes r = w_call(body_closure, w_float(iterable.as.f64arr->data[i]));
             if (!r.ok) { free(outs); return r; }
             outs[i] = r.val;
         }
@@ -2245,6 +2279,7 @@ WRes w_list_at(WVal xs, WVal idx) {
     WRes dx = w_deref(xs), di = w_deref(idx);
     if (!dx.ok) return dx;
     if (!di.ok) return di;
+    if (dx.val.tag == W_F64ARR) return w_f64_get(dx.val, di.val);
     if (dx.val.tag != W_LIST || di.val.tag != W_INT) return w_fail("list.at type error");
     int64_t i = di.val.as.i;
     if (i < 0 || (size_t)i >= dx.val.as.list->len) return w_fail("list.at index out of bounds");
@@ -2254,6 +2289,7 @@ WRes w_list_at(WVal xs, WVal idx) {
 WRes w_list_length(WVal xs) {
     WRes dx = w_deref(xs);
     if (!dx.ok) return dx;
+    if (dx.val.tag == W_F64ARR) return w_ok(w_int((int64_t)dx.val.as.f64arr->len));
     if (dx.val.tag != W_LIST) return w_fail("list.length expects List");
     return w_ok(w_int((int64_t)dx.val.as.list->len));
 }
@@ -3462,6 +3498,66 @@ WRes w_math_tan(WVal x) {
     return w_ok(w_float(tan(d)));
 }
 
+WRes w_math_asin(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathAsin expects number");
+    return w_ok(w_float(asin(d)));
+}
+
+WRes w_math_acos(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathAcos expects number");
+    return w_ok(w_float(acos(d)));
+}
+
+WRes w_math_atan(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathAtan expects number");
+    return w_ok(w_float(atan(d)));
+}
+
+WRes w_math_sinh(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathSinh expects number");
+    return w_ok(w_float(sinh(d)));
+}
+
+WRes w_math_cosh(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathCosh expects number");
+    return w_ok(w_float(cosh(d)));
+}
+
+WRes w_math_tanh(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathTanh expects number");
+    return w_ok(w_float(tanh(d)));
+}
+
+WRes w_math_next_down(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathNextDown expects number");
+    return w_ok(w_float(nextafter(d, -HUGE_VAL)));
+}
+
+WRes w_math_next_up(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_fail("mathNextUp expects number");
+    return w_ok(w_float(nextafter(d, HUGE_VAL)));
+}
+
+WRes w_math_is_nan(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_ok(w_bool(false));
+    return w_ok(w_bool(isnan(d) != 0));
+}
+
+WRes w_math_is_inf(WVal x) {
+    WRes dx = w_deref(x); if (!dx.ok) return dx;
+    double d; if (!w_as_double(dx.val, &d)) return w_ok(w_bool(false));
+    return w_ok(w_bool(isinf(d) != 0));
+}
+
 WRes w_math_exp(WVal x) {
     WRes dx = w_deref(x); if (!dx.ok) return dx;
     double d; if (!w_as_double(dx.val, &d)) return w_fail("mathExp expects number");
@@ -3630,6 +3726,7 @@ WRes w_val_tag(WVal x) {
         case W_FINSET: return w_ok(w_str_cstr("finset"));
         case W_CLOSURE: return w_ok(w_str_cstr("closure"));
         case W_STREAM: return w_ok(w_str_cstr("stream"));
+        case W_F64ARR: return w_ok(w_str_cstr("f64arr"));
         case W_STRUCT: {
             const char *tn = (v.as.st && v.as.st->type_name) ? v.as.st->type_name : "Record";
             size_t len = 7 + strlen(tn);
@@ -3775,7 +3872,788 @@ void w_fprint_val(FILE *fp, WVal v) {
         case W_TYPE:
             fprintf(fp, "<type:%s>", v.as.type_name);
             break;
+        case W_F64ARR:
+            fputc('[', fp);
+            for (size_t i = 0; i < v.as.f64arr->len; i++) {
+                if (i > 0) fputs(", ", fp);
+                fprintf(fp, "%g", v.as.f64arr->data[i]);
+            }
+            fputc(']', fp);
+            break;
     }
+}
+
+/* -------------------------------------------------------------------------
+ * Unboxed Contiguous Float64Array, Shewchuk Exact Sum & Dense C99 LinAlg
+ * ------------------------------------------------------------------------- */
+
+WVal w_f64arr_alloc(size_t n) {
+    WF64Arr *fa = (WF64Arr *)w_slab_alloc_obj(sizeof(WF64Arr), W_OBJ_F64ARR, false);
+    fa->len = n;
+    fa->data = n ? (double *)w_xmalloc(n * sizeof(double)) : NULL;
+    WVal v;
+    v.tag = W_F64ARR;
+    v.as.f64arr = fa;
+    return v;
+}
+
+WRes w_f64_new(WVal n_val, WVal fill_val) {
+    WRes dn = w_deref(n_val), df = w_deref(fill_val);
+    if (!dn.ok) return dn;
+    if (!df.ok) return df;
+    if (dn.val.tag != W_INT || dn.val.as.i < 0) return w_fail("f64New expects non-negative Int length");
+    double fv;
+    if (!w_as_double(df.val, &fv)) return w_fail("f64New expects numeric fill");
+    size_t n = (size_t)dn.val.as.i;
+    WVal out = w_f64arr_alloc(n);
+    for (size_t i = 0; i < n; i++) out.as.f64arr->data[i] = fv;
+    return w_ok(out);
+}
+
+WRes w_f64_from_list(WVal xs) {
+    WRes dx = w_deref(xs); if (!dx.ok) return dx;
+    if (dx.val.tag == W_F64ARR) return w_ok(dx.val);
+    if (dx.val.tag != W_LIST) return w_fail("f64FromList expects List or Float64Array");
+    size_t n = dx.val.as.list->len;
+    WVal out = w_f64arr_alloc(n);
+    for (size_t i = 0; i < n; i++) {
+        WVal it = w_list_get_unchecked(dx.val.as.list, i);
+        double d;
+        if (!w_as_double(it, &d)) { w_rc_dec(out); return w_fail("f64FromList expects numeric elements"); }
+        out.as.f64arr->data[i] = d;
+    }
+    return w_ok(out);
+}
+
+WRes w_f64_to_list(WVal arr) {
+    WRes da = w_deref(arr); if (!da.ok) return da;
+    if (da.val.tag == W_LIST) return w_ok(da.val);
+    if (da.val.tag != W_F64ARR) return w_fail("f64ToList expects Float64Array");
+    size_t n = da.val.as.f64arr->len;
+    WVal *items = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
+    for (size_t i = 0; i < n; i++) items[i] = w_float(da.val.as.f64arr->data[i]);
+    WVal r = w_list_new(n, items);
+    free(items);
+    return w_ok(r);
+}
+
+WRes w_f64_len(WVal arr) {
+    WRes da = w_deref(arr); if (!da.ok) return da;
+    if (da.val.tag == W_F64ARR) return w_ok(w_int((int64_t)da.val.as.f64arr->len));
+    if (da.val.tag == W_LIST) return w_ok(w_int((int64_t)da.val.as.list->len));
+    return w_fail("f64Len expects Float64Array");
+}
+
+WRes w_f64_get(WVal arr, WVal idx) {
+    WRes da = w_deref(arr), di = w_deref(idx);
+    if (!da.ok) return da;
+    if (!di.ok) return di;
+    if (da.val.tag != W_F64ARR || di.val.tag != W_INT) return w_fail("f64Get type error");
+    int64_t k = di.val.as.i;
+    if (k < 0 || (size_t)k >= da.val.as.f64arr->len) return w_fail("f64Get index out of bounds");
+    return w_ok(w_float(da.val.as.f64arr->data[(size_t)k]));
+}
+
+WRes w_f64_set(WVal arr, WVal idx, WVal val) {
+    WRes da = w_deref(arr), di = w_deref(idx), dv = w_deref(val);
+    if (!da.ok) return da;
+    if (!di.ok) return di;
+    if (!dv.ok) return dv;
+    if (da.val.tag != W_F64ARR || di.val.tag != W_INT) return w_fail("f64Set type error");
+    double fv;
+    if (!w_as_double(dv.val, &fv)) return w_fail("f64Set expects numeric value");
+    int64_t k = di.val.as.i;
+    size_t n = da.val.as.f64arr->len;
+    if (k < 0 || (size_t)k >= n) return w_fail("f64Set index out of bounds");
+    WVal out = w_f64arr_alloc(n);
+    if (n) memcpy(out.as.f64arr->data, da.val.as.f64arr->data, n * sizeof(double));
+    out.as.f64arr->data[(size_t)k] = fv;
+    return w_ok(out);
+}
+
+WRes w_f64_set_uniq(WVal arr, WVal idx, WVal val) {
+    WRes da = w_deref(arr), di = w_deref(idx), dv = w_deref(val);
+    if (!da.ok) return da;
+    if (!di.ok) return di;
+    if (!dv.ok) return dv;
+    if (da.val.tag != W_F64ARR || di.val.tag != W_INT) return w_fail("f64Set type error");
+    double fv;
+    if (!w_as_double(dv.val, &fv)) return w_fail("f64Set expects numeric value");
+    int64_t k = di.val.as.i;
+    size_t n = da.val.as.f64arr->len;
+    if (k < 0 || (size_t)k >= n) return w_fail("f64Set index out of bounds");
+    if (w_val_is_unique(da.val)) {
+        da.val.as.f64arr->data[(size_t)k] = fv;
+        w_tl_heap()->stats.inplace_reuses++;
+        return w_ok(da.val);
+    }
+    return w_f64_set(da.val, di.val, dv.val);
+}
+
+WRes w_f64_slice(WVal arr, WVal a, WVal b) {
+    WRes da = w_deref(arr), lo = w_deref(a), hi = w_deref(b);
+    if (!da.ok) return da;
+    if (!lo.ok) return lo;
+    if (!hi.ok) return hi;
+    if (da.val.tag != W_F64ARR || lo.val.tag != W_INT || hi.val.tag != W_INT) return w_fail("f64Slice type error");
+    size_t n = da.val.as.f64arr->len;
+    int64_t s = lo.val.as.i, e = hi.val.as.i;
+    if (s < 0) s = 0;
+    if (e < s) e = s;
+    if ((size_t)s > n) s = (int64_t)n;
+    if ((size_t)e > n) e = (int64_t)n;
+    size_t len = (size_t)(e - s);
+    WVal out = w_f64arr_alloc(len);
+    if (len) memcpy(out.as.f64arr->data, da.val.as.f64arr->data + (size_t)s, len * sizeof(double));
+    return w_ok(out);
+}
+
+WRes w_f64_concat(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_F64ARR || db.val.tag != W_F64ARR) return w_fail("f64Concat expects Float64Arrays");
+    size_t na = da.val.as.f64arr->len, nb = db.val.as.f64arr->len;
+    WVal out = w_f64arr_alloc(na + nb);
+    if (na) memcpy(out.as.f64arr->data, da.val.as.f64arr->data, na * sizeof(double));
+    if (nb) memcpy(out.as.f64arr->data + na, db.val.as.f64arr->data, nb * sizeof(double));
+    return w_ok(out);
+}
+
+/* Exact Shewchuk adaptive floating-point summation (single final rounding) */
+static double w_shewchuk_sum_raw(const double *xs, size_t n) {
+    size_t cap = 32, np = 0;
+    double *partials = (double *)w_xmalloc(cap * sizeof(double));
+    for (size_t idx = 0; idx < n; idx++) {
+        double x = xs[idx];
+        if (!isfinite(x)) {
+            double s = x;
+            for (size_t k = idx + 1; k < n; k++) s += xs[k];
+            for (size_t k = 0; k < np; k++) s += partials[k];
+            free(partials);
+            return s;
+        }
+        size_t i = 0;
+        for (size_t j = 0; j < np; j++) {
+            double y = partials[j];
+            if (fabs(x) < fabs(y)) { double tmp = x; x = y; y = tmp; }
+            double hi = x + y;
+            double lo = y - (hi - x);
+            if (lo != 0.0) partials[i++] = lo;
+            x = hi;
+        }
+        if (i >= cap) { cap *= 2; partials = (double *)w_xrealloc(partials, cap * sizeof(double)); }
+        if (x != 0.0) partials[i++] = x;
+        np = i;
+    }
+    double hi = 0.0;
+    if (np > 0) {
+        size_t k = np;
+        hi = partials[--k];
+        while (k > 0) {
+            double x = hi;
+            double y = partials[--k];
+            hi = x + y;
+            double lo = y - (hi - x);
+            if (lo != 0.0) {
+                if (k > 0 && ((lo < 0.0 && partials[k - 1] < 0.0) || (lo > 0.0 && partials[k - 1] > 0.0))) {
+                    double yr = lo * 2.0;
+                    double x2 = hi + yr;
+                    if (yr == x2 - hi) hi = x2;
+                }
+                break;
+            }
+        }
+    }
+    free(partials);
+    return hi;
+}
+
+WRes w_f64_sum(WVal xs) {
+    WRes dx = w_deref(xs); if (!dx.ok) return dx;
+    if (dx.val.tag == W_F64ARR) {
+        return w_ok(w_float(w_shewchuk_sum_raw(dx.val.as.f64arr->data, dx.val.as.f64arr->len)));
+    }
+    if (dx.val.tag == W_LIST) {
+        size_t n = dx.val.as.list->len;
+        double *buf = n ? (double *)w_xmalloc(n * sizeof(double)) : NULL;
+        for (size_t i = 0; i < n; i++) {
+            double d;
+            if (!w_as_double(w_list_get_unchecked(dx.val.as.list, i), &d)) {
+                free(buf);
+                return w_fail("f64Sum expects numeric elements");
+            }
+            buf[i] = d;
+        }
+        double res = w_shewchuk_sum_raw(buf, n);
+        free(buf);
+        return w_ok(w_float(res));
+    }
+    return w_fail("f64Sum expects Float64Array or List");
+}
+
+WRes w_f64_add(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_F64ARR || db.val.tag != W_F64ARR) return w_fail("f64Add expects Float64Arrays");
+    size_t n = da.val.as.f64arr->len;
+    if (db.val.as.f64arr->len != n) return w_fail("f64Add length mismatch");
+    WVal out = w_f64arr_alloc(n);
+    const double *pa = da.val.as.f64arr->data, *pb = db.val.as.f64arr->data;
+    double *po = out.as.f64arr->data;
+    for (size_t i = 0; i < n; i++) po[i] = pa[i] + pb[i];
+    return w_ok(out);
+}
+
+WRes w_f64_sub(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_F64ARR || db.val.tag != W_F64ARR) return w_fail("f64Sub expects Float64Arrays");
+    size_t n = da.val.as.f64arr->len;
+    if (db.val.as.f64arr->len != n) return w_fail("f64Sub length mismatch");
+    WVal out = w_f64arr_alloc(n);
+    const double *pa = da.val.as.f64arr->data, *pb = db.val.as.f64arr->data;
+    double *po = out.as.f64arr->data;
+    for (size_t i = 0; i < n; i++) po[i] = pa[i] - pb[i];
+    return w_ok(out);
+}
+
+WRes w_f64_scale(WVal a, WVal s) {
+    WRes da = w_deref(a), ds = w_deref(s);
+    if (!da.ok) return da;
+    if (!ds.ok) return ds;
+    if (da.val.tag != W_F64ARR) return w_fail("f64Scale expects Float64Array");
+    double fv;
+    if (!w_as_double(ds.val, &fv)) return w_fail("f64Scale expects numeric scalar");
+    size_t n = da.val.as.f64arr->len;
+    WVal out = w_f64arr_alloc(n);
+    const double *pa = da.val.as.f64arr->data;
+    double *po = out.as.f64arr->data;
+    for (size_t i = 0; i < n; i++) po[i] = pa[i] * fv;
+    return w_ok(out);
+}
+
+WRes w_f64_dot(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    if (da.val.tag != W_F64ARR || db.val.tag != W_F64ARR) return w_fail("f64Dot expects Float64Arrays");
+    size_t n = da.val.as.f64arr->len;
+    if (db.val.as.f64arr->len != n) return w_fail("f64Dot length mismatch");
+    const double *pa = da.val.as.f64arr->data, *pb = db.val.as.f64arr->data;
+    double acc = 0.0;
+    for (size_t i = 0; i < n; i++) acc += pa[i] * pb[i];
+    return w_ok(w_float(acc));
+}
+
+WRes w_f64_norm(WVal a) {
+    WRes da = w_deref(a); if (!da.ok) return da;
+    if (da.val.tag != W_F64ARR) return w_fail("f64Norm expects Float64Array");
+    size_t n = da.val.as.f64arr->len;
+    const double *pa = da.val.as.f64arr->data;
+    double scale = 0.0, ssq = 1.0;
+    for (size_t i = 0; i < n; i++) {
+        double ax = fabs(pa[i]);
+        if (ax != 0.0) {
+            if (scale < ax) {
+                double r = scale / ax;
+                ssq = 1.0 + ssq * r * r;
+                scale = ax;
+            } else {
+                double r = ax / scale;
+                ssq += r * r;
+            }
+        }
+    }
+    return w_ok(w_float(scale * sqrt(ssq)));
+}
+
+WRes w_f64_axpy(WVal alpha, WVal x, WVal y) {
+    WRes dal = w_deref(alpha), dx = w_deref(x), dy = w_deref(y);
+    if (!dal.ok) return dal;
+    if (!dx.ok) return dx;
+    if (!dy.ok) return dy;
+    double a;
+    if (!w_as_double(dal.val, &a)) return w_fail("f64Axpy expects numeric alpha");
+    if (dx.val.tag != W_F64ARR || dy.val.tag != W_F64ARR) return w_fail("f64Axpy expects Float64Arrays");
+    size_t n = dx.val.as.f64arr->len;
+    if (dy.val.as.f64arr->len != n) return w_fail("f64Axpy length mismatch");
+    WVal out = w_f64arr_alloc(n);
+    const double *px = dx.val.as.f64arr->data, *py = dy.val.as.f64arr->data;
+    double *po = out.as.f64arr->data;
+    for (size_t i = 0; i < n; i++) po[i] = a * px[i] + py[i];
+    return w_ok(out);
+}
+
+WRes w_f64_transpose(WVal a, WVal nr_val, WVal nc_val) {
+    WRes da = w_deref(a), dr = w_deref(nr_val), dc = w_deref(nc_val);
+    if (!da.ok) return da;
+    if (!dr.ok) return dr;
+    if (!dc.ok) return dc;
+    if (da.val.tag != W_F64ARR || dr.val.tag != W_INT || dc.val.tag != W_INT) return w_fail("f64Transpose type error");
+    if (dr.val.as.i < 0 || dc.val.as.i < 0) return w_fail("f64Transpose negative dim");
+    size_t nr = (size_t)dr.val.as.i, nc = (size_t)dc.val.as.i;
+    if (da.val.as.f64arr->len != nr * nc) return w_fail("f64Transpose size mismatch");
+    WVal out = w_f64arr_alloc(nr * nc);
+    const double *pa = da.val.as.f64arr->data;
+    double *po = out.as.f64arr->data;
+    for (size_t r = 0; r < nr; r++) {
+        for (size_t c = 0; c < nc; c++) {
+            po[c * nr + r] = pa[r * nc + c];
+        }
+    }
+    return w_ok(out);
+}
+
+WRes w_f64_gemm(WVal arg) {
+    WRes r0 = w_tuple_get(arg, 0), r1 = w_tuple_get(arg, 1), r2 = w_tuple_get(arg, 2),
+         r3 = w_tuple_get(arg, 3), r4 = w_tuple_get(arg, 4);
+    if (!r0.ok) return r0;
+    if (!r1.ok) return r1;
+    if (!r2.ok) return r2;
+    if (!r3.ok) return r3;
+    if (!r4.ok) return r4;
+    WRes da = w_deref(r0.val), db = w_deref(r1.val), dm = w_deref(r2.val), dk = w_deref(r3.val), dn = w_deref(r4.val);
+    if (!da.ok || !db.ok || !dm.ok || !dk.ok || !dn.ok) return w_fail("f64Gemm deref failed");
+    if (da.val.tag != W_F64ARR || db.val.tag != W_F64ARR || dm.val.tag != W_INT || dk.val.tag != W_INT || dn.val.tag != W_INT)
+        return w_fail("f64Gemm type error");
+    if (dm.val.as.i < 0 || dk.val.as.i < 0 || dn.val.as.i < 0) return w_fail("f64Gemm negative dim");
+    size_t m = (size_t)dm.val.as.i, k = (size_t)dk.val.as.i, n = (size_t)dn.val.as.i;
+    if (da.val.as.f64arr->len != m * k || db.val.as.f64arr->len != k * n) return w_fail("f64Gemm size mismatch");
+    WVal out = w_f64arr_alloc(m * n);
+    double *C = out.as.f64arr->data;
+    const double *A = da.val.as.f64arr->data, *B = db.val.as.f64arr->data;
+    if (m > 0 && n > 0) memset(C, 0, m * n * sizeof(double));
+    for (size_t i = 0; i < m; i++) {
+        double *ci = C + i * n;
+        for (size_t t = 0; t < k; t++) {
+            double ait = A[i * k + t];
+            if (ait == 0.0) continue;
+            const double *bt = B + t * n;
+            for (size_t j = 0; j < n; j++) ci[j] += ait * bt[j];
+        }
+    }
+    return w_ok(out);
+}
+
+WRes w_f64_gemv(WVal arg) {
+    WRes r0 = w_tuple_get(arg, 0), r1 = w_tuple_get(arg, 1), r2 = w_tuple_get(arg, 2), r3 = w_tuple_get(arg, 3);
+    if (!r0.ok) return r0;
+    if (!r1.ok) return r1;
+    if (!r2.ok) return r2;
+    if (!r3.ok) return r3;
+    WRes da = w_deref(r0.val), dx = w_deref(r1.val), dm = w_deref(r2.val), dn = w_deref(r3.val);
+    if (!da.ok || !dx.ok || !dm.ok || !dn.ok) return w_fail("f64Gemv deref failed");
+    if (da.val.tag != W_F64ARR || dx.val.tag != W_F64ARR || dm.val.tag != W_INT || dn.val.tag != W_INT)
+        return w_fail("f64Gemv type error");
+    if (dm.val.as.i < 0 || dn.val.as.i < 0) return w_fail("f64Gemv negative dim");
+    size_t m = (size_t)dm.val.as.i, n = (size_t)dn.val.as.i;
+    if (da.val.as.f64arr->len != m * n || dx.val.as.f64arr->len != n) return w_fail("f64Gemv size mismatch");
+    WVal out = w_f64arr_alloc(m);
+    const double *A = da.val.as.f64arr->data, *X = dx.val.as.f64arr->data;
+    double *Y = out.as.f64arr->data;
+    for (size_t i = 0; i < m; i++) {
+        double acc = 0.0;
+        const double *ai = A + i * n;
+        for (size_t j = 0; j < n; j++) acc += ai[j] * X[j];
+        Y[i] = acc;
+    }
+    return w_ok(out);
+}
+
+/* Partial-pivoted LU solve for A (n x n) * X (n x m) = B (n x m) */
+static bool w_lu_solve_raw(const double *A, const double *B, size_t n, size_t m, double *X) {
+    if (n == 0) return true;
+    double *lu = (double *)w_xmalloc(n * n * sizeof(double));
+    size_t *piv = (size_t *)w_xmalloc(n * sizeof(size_t));
+    memcpy(lu, A, n * n * sizeof(double));
+    for (size_t i = 0; i < n; i++) piv[i] = i;
+    for (size_t c = 0; c < n; c++) {
+        size_t pr = c;
+        double maxv = fabs(lu[c * n + c]);
+        for (size_t r = c + 1; r < n; r++) {
+            double v = fabs(lu[r * n + c]);
+            if (v > maxv) { maxv = v; pr = r; }
+        }
+        if (maxv < 1e-14) { free(lu); free(piv); return false; }
+        if (pr != c) {
+            size_t tp = piv[c]; piv[c] = piv[pr]; piv[pr] = tp;
+            for (size_t k = 0; k < n; k++) {
+                double t = lu[c * n + k]; lu[c * n + k] = lu[pr * n + k]; lu[pr * n + k] = t;
+            }
+        }
+        double diag = lu[c * n + c];
+        for (size_t r = c + 1; r < n; r++) {
+            double fac = lu[r * n + c] / diag;
+            lu[r * n + c] = fac;
+            for (size_t k = c + 1; k < n; k++) lu[r * n + k] -= fac * lu[c * n + k];
+        }
+    }
+    for (size_t col = 0; col < m; col++) {
+        for (size_t i = 0; i < n; i++) {
+            double s = B[piv[i] * m + col];
+            for (size_t j = 0; j < i; j++) s -= lu[i * n + j] * X[j * m + col];
+            X[i * m + col] = s;
+        }
+        for (size_t ii = n; ii > 0; ii--) {
+            size_t i = ii - 1;
+            double s = X[i * m + col];
+            for (size_t j = i + 1; j < n; j++) s -= lu[i * n + j] * X[j * m + col];
+            X[i * m + col] = s / lu[i * n + i];
+        }
+    }
+    free(lu);
+    free(piv);
+    return true;
+}
+
+WRes w_f64_lu_solve(WVal arg) {
+    WRes r0 = w_tuple_get(arg, 0), r1 = w_tuple_get(arg, 1), r2 = w_tuple_get(arg, 2), r3 = w_tuple_get(arg, 3);
+    if (!r0.ok) return r0;
+    if (!r1.ok) return r1;
+    if (!r2.ok) return r2;
+    if (!r3.ok) return r3;
+    WRes da = w_deref(r0.val), db = w_deref(r1.val), dn = w_deref(r2.val), dm = w_deref(r3.val);
+    if (!da.ok || !db.ok || !dn.ok || !dm.ok) return w_fail("f64LuSolve deref failed");
+    if (da.val.tag != W_F64ARR || db.val.tag != W_F64ARR || dn.val.tag != W_INT || dm.val.tag != W_INT)
+        return w_fail("f64LuSolve type error");
+    if (dn.val.as.i < 0 || dm.val.as.i < 0) return w_fail("f64LuSolve negative dim");
+    size_t n = (size_t)dn.val.as.i, m = (size_t)dm.val.as.i;
+    if (da.val.as.f64arr->len != n * n || db.val.as.f64arr->len != n * m) return w_fail("f64LuSolve size mismatch");
+    WVal sol = w_f64arr_alloc(n * m);
+    bool ok = w_lu_solve_raw(da.val.as.f64arr->data, db.val.as.f64arr->data, n, m, sol.as.f64arr->data);
+    if (!ok) {
+        w_rc_dec(sol);
+        return w_ok(w_pair(w_bool(false), w_f64arr_alloc(0)));
+    }
+    return w_ok(w_pair(w_bool(true), sol));
+}
+
+WRes w_f64_det(WVal a, WVal n_val) {
+    WRes da = w_deref(a), dn = w_deref(n_val);
+    if (!da.ok) return da;
+    if (!dn.ok) return dn;
+    if (da.val.tag != W_F64ARR || dn.val.tag != W_INT || dn.val.as.i < 0) return w_fail("f64Det type error");
+    size_t n = (size_t)dn.val.as.i;
+    if (da.val.as.f64arr->len != n * n) return w_fail("f64Det size mismatch");
+    if (n == 0) return w_ok(w_float(1.0));
+    double *lu = (double *)w_xmalloc(n * n * sizeof(double));
+    memcpy(lu, da.val.as.f64arr->data, n * n * sizeof(double));
+    double det = 1.0;
+    for (size_t c = 0; c < n; c++) {
+        size_t pr = c;
+        double maxv = fabs(lu[c * n + c]);
+        for (size_t r = c + 1; r < n; r++) {
+            double v = fabs(lu[r * n + c]);
+            if (v > maxv) { maxv = v; pr = r; }
+        }
+        if (maxv < 1e-14) { free(lu); return w_ok(w_float(0.0)); }
+        if (pr != c) {
+            det = -det;
+            for (size_t k = c; k < n; k++) {
+                double t = lu[c * n + k]; lu[c * n + k] = lu[pr * n + k]; lu[pr * n + k] = t;
+            }
+        }
+        double diag = lu[c * n + c];
+        det *= diag;
+        for (size_t r = c + 1; r < n; r++) {
+            double fac = lu[r * n + c] / diag;
+            for (size_t k = c + 1; k < n; k++) lu[r * n + k] -= fac * lu[c * n + k];
+        }
+    }
+    free(lu);
+    return w_ok(w_float(det));
+}
+
+WRes w_f64_inv(WVal a, WVal n_val) {
+    WRes da = w_deref(a), dn = w_deref(n_val);
+    if (!da.ok) return da;
+    if (!dn.ok) return dn;
+    if (da.val.tag != W_F64ARR || dn.val.tag != W_INT || dn.val.as.i < 0) return w_fail("f64Inv type error");
+    size_t n = (size_t)dn.val.as.i;
+    if (da.val.as.f64arr->len != n * n) return w_fail("f64Inv size mismatch");
+    double *eye = n ? (double *)calloc(n * n, sizeof(double)) : NULL;
+    for (size_t i = 0; i < n; i++) eye[i * n + i] = 1.0;
+    WVal sol = w_f64arr_alloc(n * n);
+    bool ok = w_lu_solve_raw(da.val.as.f64arr->data, eye, n, n, sol.as.f64arr->data);
+    free(eye);
+    if (!ok) { w_rc_dec(sol); return w_fail("f64Inv: singular matrix"); }
+    return w_ok(sol);
+}
+
+WRes w_f64_cholesky(WVal a, WVal n_val) {
+    WRes da = w_deref(a), dn = w_deref(n_val);
+    if (!da.ok) return da;
+    if (!dn.ok) return dn;
+    if (da.val.tag != W_F64ARR || dn.val.tag != W_INT || dn.val.as.i < 0) return w_fail("f64Cholesky type error");
+    size_t n = (size_t)dn.val.as.i;
+    if (da.val.as.f64arr->len != n * n) return w_fail("f64Cholesky size mismatch");
+    WVal L = w_f64arr_alloc(n * n);
+    double *ld = L.as.f64arr->data;
+    const double *ad = da.val.as.f64arr->data;
+    if (n > 0) memset(ld, 0, n * n * sizeof(double));
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = 0; j <= i; j++) {
+            double s = ad[i * n + j];
+            for (size_t k = 0; k < j; k++) s -= ld[i * n + k] * ld[j * n + k];
+            if (i == j) {
+                if (s <= 0.0) {
+                    w_rc_dec(L);
+                    return w_ok(w_pair(w_bool(false), w_f64arr_alloc(0)));
+                }
+                ld[i * n + i] = sqrt(s);
+            } else {
+                ld[i * n + j] = s / ld[j * n + j];
+            }
+        }
+    }
+    return w_ok(w_pair(w_bool(true), L));
+}
+
+/* Reduced Householder QR: A (m x n) = Q (m x k) * R (k x n), k = min(m, n) */
+WRes w_f64_qr(WVal a, WVal m_val, WVal n_val) {
+    WRes da = w_deref(a), dm = w_deref(m_val), dn = w_deref(n_val);
+    if (!da.ok) return da;
+    if (!dm.ok) return dm;
+    if (!dn.ok) return dn;
+    if (da.val.tag != W_F64ARR || dm.val.tag != W_INT || dn.val.tag != W_INT || dm.val.as.i < 0 || dn.val.as.i < 0)
+        return w_fail("f64Qr type error");
+    size_t m = (size_t)dm.val.as.i, n = (size_t)dn.val.as.i;
+    if (da.val.as.f64arr->len != m * n) return w_fail("f64Qr size mismatch");
+    size_t k = m < n ? m : n;
+    double *Rfull = (m > 0 && n > 0) ? (double *)w_xmalloc(m * n * sizeof(double)) : NULL;
+    if (m > 0 && n > 0) memcpy(Rfull, da.val.as.f64arr->data, m * n * sizeof(double));
+    double *Qfull = (m > 0) ? (double *)calloc(m * m, sizeof(double)) : NULL;
+    for (size_t i = 0; i < m; i++) Qfull[i * m + i] = 1.0;
+    double *v = m ? (double *)w_xmalloc(m * sizeof(double)) : NULL;
+    for (size_t j = 0; j < k; j++) {
+        double norm2 = 0.0;
+        for (size_t i = j; i < m; i++) {
+            double x = Rfull[i * n + j];
+            v[i] = x;
+            norm2 += x * x;
+        }
+        double normx = sqrt(norm2);
+        if (normx < 1e-15) continue;
+        double sgn = (v[j] >= 0.0) ? 1.0 : -1.0;
+        v[j] += sgn * normx;
+        double vtv = 0.0;
+        for (size_t i = j; i < m; i++) vtv += v[i] * v[i];
+        if (vtv < 1e-30) continue;
+        double beta = 2.0 / vtv;
+        for (size_t col = j; col < n; col++) {
+            double dot = 0.0;
+            for (size_t i = j; i < m; i++) dot += v[i] * Rfull[i * n + col];
+            double fac = beta * dot;
+            for (size_t i = j; i < m; i++) Rfull[i * n + col] -= fac * v[i];
+        }
+        for (size_t row = 0; row < m; row++) {
+            double dot = 0.0;
+            for (size_t i = j; i < m; i++) dot += Qfull[row * m + i] * v[i];
+            double fac = beta * dot;
+            for (size_t i = j; i < m; i++) Qfull[row * m + i] -= fac * v[i];
+        }
+    }
+    WVal Qout = w_f64arr_alloc(m * k);
+    WVal Rout = w_f64arr_alloc(k * n);
+    for (size_t i = 0; i < m; i++) {
+        for (size_t c = 0; c < k; c++) Qout.as.f64arr->data[i * k + c] = Qfull[i * m + c];
+    }
+    for (size_t i = 0; i < k; i++) {
+        for (size_t c = 0; c < n; c++) Rout.as.f64arr->data[i * n + c] = (c < i) ? 0.0 : Rfull[i * n + c];
+    }
+    free(Rfull); free(Qfull); free(v);
+    return w_ok(w_pair(Qout, Rout));
+}
+
+/* Cyclic Jacobi symmetric eigendecomposition: A (n x n) = V * diag(w) * V^T */
+static void w_jacobi_sym_eig_raw(double *A, double *V, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = 0; j < n; j++) V[i * n + j] = (i == j) ? 1.0 : 0.0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = i + 1; j < n; j++) {
+            double avg = 0.5 * (A[i * n + j] + A[j * n + i]);
+            A[i * n + j] = avg;
+            A[j * n + i] = avg;
+        }
+    }
+    for (int sweep = 0; sweep < 100; sweep++) {
+        double off = 0.0;
+        for (size_t p = 0; p < n; p++) {
+            for (size_t q = p + 1; q < n; q++) off += A[p * n + q] * A[p * n + q];
+        }
+        if (sqrt(2.0 * off) < 1e-14) break;
+        for (size_t p = 0; p < n; p++) {
+            for (size_t q = p + 1; q < n; q++) {
+                double apq = A[p * n + q];
+                if (fabs(apq) < 1e-16) continue;
+                double app = A[p * n + p], aqq = A[q * n + q];
+                double tau = (aqq - app) / (2.0 * apq);
+                double t = (tau >= 0.0) ? (1.0 / (tau + sqrt(1.0 + tau * tau)))
+                                        : (-1.0 / (-tau + sqrt(1.0 + tau * tau)));
+                double c = 1.0 / sqrt(1.0 + t * t);
+                double s = t * c;
+                A[p * n + p] = app - t * apq;
+                A[q * n + q] = aqq + t * apq;
+                A[p * n + q] = 0.0;
+                A[q * n + p] = 0.0;
+                for (size_t r = 0; r < n; r++) {
+                    if (r == p || r == q) continue;
+                    double arp = A[r * n + p], arq = A[r * n + q];
+                    A[r * n + p] = c * arp - s * arq;
+                    A[p * n + r] = A[r * n + p];
+                    A[r * n + q] = s * arp + c * arq;
+                    A[q * n + r] = A[r * n + q];
+                }
+                for (size_t r = 0; r < n; r++) {
+                    double vrp = V[r * n + p], vrq = V[r * n + q];
+                    V[r * n + p] = c * vrp - s * vrq;
+                    V[r * n + q] = s * vrp + c * vrq;
+                }
+            }
+        }
+    }
+}
+
+WRes w_f64_sym_eig(WVal a, WVal n_val) {
+    WRes da = w_deref(a), dn = w_deref(n_val);
+    if (!da.ok) return da;
+    if (!dn.ok) return dn;
+    if (da.val.tag != W_F64ARR || dn.val.tag != W_INT || dn.val.as.i < 0) return w_fail("f64SymEig type error");
+    size_t n = (size_t)dn.val.as.i;
+    if (da.val.as.f64arr->len != n * n) return w_fail("f64SymEig size mismatch");
+    double *work = (n > 0) ? (double *)w_xmalloc(n * n * sizeof(double)) : NULL;
+    if (n > 0) memcpy(work, da.val.as.f64arr->data, n * n * sizeof(double));
+    WVal vecs = w_f64arr_alloc(n * n);
+    WVal vals = w_f64arr_alloc(n);
+    if (n > 0) {
+        w_jacobi_sym_eig_raw(work, vecs.as.f64arr->data, n);
+        for (size_t i = 0; i < n; i++) vals.as.f64arr->data[i] = work[i * n + i];
+        double *wd = vals.as.f64arr->data;
+        double *vd = vecs.as.f64arr->data;
+        for (size_t i = 0; i < n; i++) {
+            size_t mi = i;
+            for (size_t j = i + 1; j < n; j++) {
+                if (wd[j] < wd[mi]) mi = j;
+            }
+            if (mi != i) {
+                double tw = wd[i]; wd[i] = wd[mi]; wd[mi] = tw;
+                for (size_t r = 0; r < n; r++) {
+                    double tv = vd[r * n + i]; vd[r * n + i] = vd[r * n + mi]; vd[r * n + mi] = tv;
+                }
+            }
+        }
+    }
+    free(work);
+    return w_ok(w_pair(vals, vecs));
+}
+
+/* One-sided Jacobi SVD for m >= n: A (m x n) = U (m x n) * diag(S) * V^T (n x n) */
+static void w_svd_tall_raw(const double *A, size_t m, size_t n, double *U, double *S, double *V) {
+    memcpy(U, A, m * n * sizeof(double));
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = 0; j < n; j++) V[i * n + j] = (i == j) ? 1.0 : 0.0;
+    }
+    for (int sweep = 0; sweep < 80; sweep++) {
+        int rotated = 0;
+        for (size_t p = 0; p < n; p++) {
+            for (size_t q = p + 1; q < n; q++) {
+                double a = 0.0, b = 0.0, g = 0.0;
+                for (size_t i = 0; i < m; i++) {
+                    double up = U[i * n + p], uq = U[i * n + q];
+                    a += up * up;
+                    b += uq * uq;
+                    g += up * uq;
+                }
+                double tol = 1e-14 * sqrt(a * b);
+                if (fabs(g) <= tol) continue;
+                rotated = 1;
+                double zeta = (b - a) / (2.0 * g);
+                double t = (zeta >= 0.0) ? (1.0 / (zeta + sqrt(1.0 + zeta * zeta)))
+                                         : (-1.0 / (-zeta + sqrt(1.0 + zeta * zeta)));
+                double c = 1.0 / sqrt(1.0 + t * t);
+                double s = c * t;
+                for (size_t i = 0; i < m; i++) {
+                    double up = U[i * n + p], uq = U[i * n + q];
+                    U[i * n + p] = c * up - s * uq;
+                    U[i * n + q] = s * up + c * uq;
+                }
+                for (size_t i = 0; i < n; i++) {
+                    double vp = V[i * n + p], vq = V[i * n + q];
+                    V[i * n + p] = c * vp - s * vq;
+                    V[i * n + q] = s * vp + c * vq;
+                }
+            }
+        }
+        if (!rotated) break;
+    }
+    for (size_t j = 0; j < n; j++) {
+        double nrm = 0.0;
+        for (size_t i = 0; i < m; i++) nrm += U[i * n + j] * U[i * n + j];
+        nrm = sqrt(nrm);
+        S[j] = nrm;
+        if (nrm > 1e-15) {
+            for (size_t i = 0; i < m; i++) U[i * n + j] /= nrm;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        size_t mi = i;
+        for (size_t j = i + 1; j < n; j++) {
+            if (S[j] > S[mi]) mi = j;
+        }
+        if (mi != i) {
+            double ts = S[i]; S[i] = S[mi]; S[mi] = ts;
+            for (size_t r = 0; r < m; r++) {
+                double tu = U[r * n + i]; U[r * n + i] = U[r * n + mi]; U[r * n + mi] = tu;
+            }
+            for (size_t r = 0; r < n; r++) {
+                double tv = V[r * n + i]; V[r * n + i] = V[r * n + mi]; V[r * n + mi] = tv;
+            }
+        }
+    }
+}
+
+WRes w_f64_svd(WVal a, WVal m_val, WVal n_val) {
+    WRes da = w_deref(a), dm = w_deref(m_val), dn = w_deref(n_val);
+    if (!da.ok) return da;
+    if (!dm.ok) return dm;
+    if (!dn.ok) return dn;
+    if (da.val.tag != W_F64ARR || dm.val.tag != W_INT || dn.val.tag != W_INT || dm.val.as.i < 0 || dn.val.as.i < 0)
+        return w_fail("f64Svd type error");
+    size_t m = (size_t)dm.val.as.i, n = (size_t)dn.val.as.i;
+    if (da.val.as.f64arr->len != m * n) return w_fail("f64Svd size mismatch");
+    size_t k = m < n ? m : n;
+    WVal Uout = w_f64arr_alloc(m * k);
+    WVal Sout = w_f64arr_alloc(k);
+    WVal Vtout = w_f64arr_alloc(k * n);
+    if (k > 0) {
+        if (m >= n) {
+            double *V = (double *)w_xmalloc(n * n * sizeof(double));
+            w_svd_tall_raw(da.val.as.f64arr->data, m, n, Uout.as.f64arr->data, Sout.as.f64arr->data, V);
+            for (size_t i = 0; i < n; i++) {
+                for (size_t j = 0; j < n; j++) Vtout.as.f64arr->data[i * n + j] = V[j * n + i];
+            }
+            free(V);
+        } else {
+            double *At = (double *)w_xmalloc(n * m * sizeof(double));
+            const double *Ad = da.val.as.f64arr->data;
+            for (size_t i = 0; i < m; i++) {
+                for (size_t j = 0; j < n; j++) At[j * m + i] = Ad[i * n + j];
+            }
+            double *VtRaw = (double *)w_xmalloc(n * m * sizeof(double));
+            w_svd_tall_raw(At, n, m, VtRaw, Sout.as.f64arr->data, Uout.as.f64arr->data);
+            for (size_t i = 0; i < m; i++) {
+                for (size_t j = 0; j < n; j++) Vtout.as.f64arr->data[i * n + j] = VtRaw[j * m + i];
+            }
+            free(At);
+            free(VtRaw);
+        }
+    }
+    WVal items[3] = { Uout, Sout, Vtout };
+    return w_ok(w_tuple_new(3, items));
 }
 
 /* -------------------------------------------------------------------------

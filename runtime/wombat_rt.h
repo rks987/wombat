@@ -35,7 +35,8 @@ typedef enum {
     W_REF,
     W_REGION,
     W_STREAM,
-    W_TYPE
+    W_TYPE,
+    W_F64ARR
 } WTag;
 
 typedef enum {
@@ -56,6 +57,7 @@ typedef struct WStruct WStruct;
 typedef struct WVariant WVariant;
 typedef struct WClosure WClosure;
 typedef struct WStream WStream;
+typedef struct WF64Arr WF64Arr;
 
 typedef struct {
     uint32_t slot_id;
@@ -84,6 +86,7 @@ struct WVal {
         uint32_t region_id;
         WStream *stream;
         const char *type_name;
+        WF64Arr *f64arr;
     } as;
 };
 
@@ -177,6 +180,11 @@ struct WStream {
     void *state;
 };
 
+struct WF64Arr {
+    size_t len;
+    double *data;
+};
+
 /* --- Result Helpers --- */
 static inline WRes w_ok(WVal v) {
     WRes r;
@@ -250,7 +258,8 @@ typedef enum {
     W_OBJ_STRUCT = 8,
     W_OBJ_VARIANT = 9,
     W_OBJ_CLOSURE = 10,
-    W_OBJ_STREAM = 11
+    W_OBJ_STREAM = 11,
+    W_OBJ_F64ARR = 12
 } WObjKind;
 
 #define W_RC_MASK            ((uint64_t)0x00FFFFFFULL)
@@ -511,6 +520,12 @@ WRes w_math_sqrt(WVal x);
 WRes w_math_sin(WVal x);
 WRes w_math_cos(WVal x);
 WRes w_math_tan(WVal x);
+WRes w_math_asin(WVal x);
+WRes w_math_acos(WVal x);
+WRes w_math_atan(WVal x);
+WRes w_math_sinh(WVal x);
+WRes w_math_cosh(WVal x);
+WRes w_math_tanh(WVal x);
 WRes w_math_exp(WVal x);
 WRes w_math_log(WVal x);
 WRes w_math_abs(WVal x);
@@ -518,11 +533,44 @@ WRes w_math_atan2(WVal y, WVal x);
 WRes w_math_pow(WVal a, WVal b);
 WRes w_math_floor(WVal x);
 WRes w_math_round(WVal x);
+WRes w_math_next_down(WVal x);
+WRes w_math_next_up(WVal x);
+WRes w_math_is_nan(WVal x);
+WRes w_math_is_inf(WVal x);
 WRes w_int_to_float(WVal x);
 WRes w_float_to_int(WVal x);
 WRes w_float_div(WVal a, WVal b);
 WRes w_float_format(WVal x);
 WRes w_int_mod(WVal a, WVal b);
+
+/* --- Unboxed Contiguous Float64Array & Dense C99 Linear Algebra Kernels --- */
+WVal w_f64arr_alloc(size_t n);
+WRes w_f64_new(WVal n_val, WVal fill_val);
+WRes w_f64_from_list(WVal xs);
+WRes w_f64_to_list(WVal arr);
+WRes w_f64_len(WVal arr);
+WRes w_f64_get(WVal arr, WVal idx);
+WRes w_f64_set(WVal arr, WVal idx, WVal val);
+WRes w_f64_set_uniq(WVal arr, WVal idx, WVal val);
+WRes w_f64_slice(WVal arr, WVal a, WVal b);
+WRes w_f64_concat(WVal a, WVal b);
+WRes w_f64_sum(WVal xs);
+WRes w_f64_add(WVal a, WVal b);
+WRes w_f64_sub(WVal a, WVal b);
+WRes w_f64_scale(WVal a, WVal s);
+WRes w_f64_dot(WVal a, WVal b);
+WRes w_f64_norm(WVal a);
+WRes w_f64_axpy(WVal alpha, WVal x, WVal y);
+WRes w_f64_transpose(WVal a, WVal nr, WVal nc);
+WRes w_f64_gemm(WVal arg);
+WRes w_f64_gemv(WVal arg);
+WRes w_f64_lu_solve(WVal arg);
+WRes w_f64_det(WVal a, WVal n_val);
+WRes w_f64_inv(WVal a, WVal n_val);
+WRes w_f64_cholesky(WVal a, WVal n_val);
+WRes w_f64_qr(WVal a, WVal m_val, WVal n_val);
+WRes w_f64_sym_eig(WVal a, WVal n_val);
+WRes w_f64_svd(WVal a, WVal m_val, WVal n_val);
 
 WRes w_bit_and(WVal a, WVal b);
 WRes w_bit_or(WVal a, WVal b);

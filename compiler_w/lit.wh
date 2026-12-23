@@ -224,6 +224,18 @@
             kind = "table"; content = ""; label = ""; varName = vnm; headers = hdrs; lineNo = lineNo.get;
           >)
         } ~
+        { : startsWith(cmd, "@figure ") = Bool.true;
+          flushProse(unit);
+          `spec = strTrim(strSlice(cmd, 8, cmd.length));
+          `colPos = litLastIndexOf(spec, ":");
+          (`cap, `vnm) = ({ : colPos >= 0;
+                            (strTrim(strSlice(spec, 0, colPos)), strTrim(strSlice(spec, colPos + 1, spec.length)))
+                          } ~
+                          { : ("", spec) })(unit);
+          blocksRef := listAppend(blocksRef.get, @<LitBlock :
+            kind = "figure"; content = ""; label = cap; varName = vnm; headers = []; lineNo = lineNo.get;
+          >)
+        } ~
         { : proseBuf := listAppend(proseBuf.get, body) })(unit)
      } ~
      { :
@@ -416,6 +428,8 @@
      `verifySeen = local(FinSet(String), emptyFinSet);
      `tableSpecs = local List(Any) [];
      `tabIdx = local Nat 0;
+     `figSpecs = local List(Any) [];
+     `figIdx = local Nat 0;
 
      `addEvalVar = { String`v ~>> Unit :
        ({ : evalSeen.get.has(v) = Bool.false;
@@ -435,6 +449,10 @@
         { : blk.kind = "table";
           tableSpecs := listAppend(tableSpecs.get, ("t" + toString(tabIdx.get), blk.varName, blk.headers));
           tabIdx +:= 1
+        } ~
+        { : blk.kind = "figure";
+          figSpecs := listAppend(figSpecs.get, (figIdx.get, blk.varName, blk.label));
+          figIdx +:= 1
         } ~
         { : blk.kind = "prose";
           for `iv in extractInlineVars(blk.content) do addEvalVar(iv) od
@@ -494,6 +512,12 @@
        epLines := listAppend(epLines.get,
          "wlitTabs__ := listAppend(wlitTabs__.get, (" + litQuoteWombatStr(tk) + ", JsonVal.jStr(" + tabCall + ")));")
      od;
+     for `fs in figSpecs.get do
+       (`fi, `fv, `fcap) = fs;
+       `figPath = tmpBase + "_fig_" + toString(fi) + ".svg";
+       epLines := listAppend(epLines.get,
+         "writeFile(" + litQuoteWombatStr(figPath) + ", ({ : valTag(" + fv + ") = \"struct:PlotVal\"; " + fv + ".svg } ~ { : valTag(" + fv + ") = \"str\"; " + fv + " } ~ { : toString(" + fv + ") })(unit));")
+     od;
      epLines := listAppend(epLines.get,
        "writeFile(" + litQuoteWombatStr(tmpJson) + ", jsonEncode(jObjPairs([(\"vals\", jObjPairs(wlitVals__.get)), (\"isTrue\", jObjPairs(wlitIsTrue__.get)), (\"bools\", jObjPairs(wlitBools__.get)), (\"tables\", jObjPairs(wlitTabs__.get))])));");
      epLines := listAppend(epLines.get, "unit");
@@ -551,6 +575,7 @@
                  `bodyParts = local List(String) [];
                  `verOk = local(Bool, Bool.true);
                  `tCursor = local Nat 0;
+                 `fCursor = local Nat 0;
                  for `blk in doc.blocks do
                    ({ : verOk.get = Bool.false; unit } ~
                     { : blk.kind = "prose";
@@ -578,6 +603,13 @@
                       `tk = "t" + toString(tCursor.get);
                       tCursor +:= 1;
                       bodyParts := listAppend(bodyParts.get, jAsStr(jGet(jTabs, tk), ""))
+                    } ~
+                    { : blk.kind = "figure";
+                      `figRel = "wlit_" + pidStr + "_fig_" + toString(fCursor.get) + ".svg";
+                      fCursor +:= 1;
+                      `capLine = ({ : blk.label.length > 0; "\\caption{" + interpolateProse(blk.label, valsMap.get) + "}\n" } ~ { : "" })(unit);
+                      bodyParts := listAppend(bodyParts.get,
+                        "\\begin{figure}[h]\n\\centering\n\\includegraphics[width=\\linewidth]{" + figRel + "}\n" + capLine + "\\end{figure}")
                     } ~ { : unit })(unit)
                  od;
 
@@ -591,7 +623,7 @@
 
                     `pre = local(List(String), [
                       "\\documentclass[11pt]{article}",
-                      "\\usepackage{amsmath,amssymb,booktabs}",
+                      "\\usepackage{amsmath,amssymb,booktabs,graphicx}",
                       "\\usepackage[margin=2.2cm]{geometry}",
                       "\\title{" + doc.title + "}"
                     ]);
@@ -672,6 +704,10 @@
                              writeFile(typPath, fullTyp);
                              `trc = runCmd([typstBin, "compile", typPath, pdfAbs]);
                              removeFile(typPath);
+                             for `fs in figSpecs.get do
+                               (`fi, `fv, `fcap) = fs;
+                               removeFile(tmpBase + "_fig_" + toString(fi) + ".svg")
+                             od;
                              ({ : trc = 0;
                                 print("[literate] PDF (pandoc+typst) -> " + pdfAbs);
                                 Bool.true
