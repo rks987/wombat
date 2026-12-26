@@ -108,6 +108,7 @@
 `{(75)["+"](75)} = $builtin.addOrCombine;
 `{(74)["~" ](74)} = $builtin.fallbackCombine;
 `{(75)["-"](76)} = $builtin.subtract;
+`{["-"](82)} = $builtin.negate;
 `subNat = $builtin.subNat;
 `{(80)["×"](80)} = $builtin.multiply;
 `{(80)["/"](81)} = $builtin.divide;
@@ -257,6 +258,16 @@ Neq%(T)(``x:T, ``y:T) = Not%(Eq%(T)(x, y));
 >;
 `Monoid = < Semigroup :
   `hasUnit% : ∃!%{ T`u =>> Prop : ∀%{ T`x =>> Prop : op(x, u) =% x =% op(u, x) } };
+>;
+# Extension of Monoid defining the canonical identity (`unit`) and unique partial
+# two-sided inverse (`inv : T => T`), refined to total `inv : T =>> T` in `Group`.
+# On an additive CommutativeMonoid (`op` = `+`, `unit` = `zero`), this specializes
+# to `{ T => T : $ + $out = zero }`, backing prefix `-` across the type lattice:
+# e.g. `-0` succeeds with `0 : Nat`, while `-3` fails on `Nat`, picks up `Int`'s
+# total negation to yield `-3 : Int`, and fails cleanly in any `Nat` context.
+`MonoidWithInv = < Monoid :
+  `unit : T = hasUnit%.pickIt;
+  `inv : T => T = { T => T : op($, $out) = unit; op($out, $) = unit };
 >;
 `CommutativeMonoid = < Monoid :
   `comm : ∀%{ T`x * T`y =>> Prop : op(x, y) =% op(y, x) };

@@ -97,6 +97,8 @@ static WVal g_parseFileResult;
 static WVal g_parseFile;
 static WVal g_OP_ADD;
 static WVal g_OP_SUB;
+static WVal g_OP_NEG;
+static WVal g_OP_NEG_OV1;
 static WVal g_OP_MUL;
 static WVal g_OP_DIV;
 static WVal g_OP_POW;
@@ -372,6 +374,7 @@ static WVal g_T_OP_IN_PROP;
 static WVal g_T_OP_LIST_LIT;
 static WVal g_T_OP_ADD;
 static WVal g_T_OP_SUB;
+static WVal g_T_OP_NEG;
 static WVal g_T_OP_MUL;
 static WVal g_T_OP_DIV;
 static WVal g_T_OP_POW;
@@ -36239,76 +36242,114 @@ static WRes w_emitCall_271(WVal *env, WVal arg) {
     }
     if (!_fbo30) {
     size_t _fbtx1193 = w_tx_begin();
-    WVal _ta1194[2] = {_callNode6, g_OP_POW};
-    WRes _call1195 = w_call(g_isOp, w_tuple_new(2, _ta1194)); if (!_call1195.ok) { _fbe29 = _call1195; goto _fbfail1191; }
-    WRes _eq1196 = w_eq_or_fail(_call1195.val, w_bool(true)); if (!_eq1196.ok) { _fbe29 = _eq1196; goto _fbfail1191; }
-    WRes _fld1197 = w_field_get(env[7], ".get"); if (!_fld1197.ok) { _fbe29 = _fld1197; goto _fbfail1191; }
-    WRes _mhs1198 = w_method_has(_fld1197.val, w_str_new("sciwPow", 7)); if (!_mhs1198.ok) { _fbe29 = _mhs1198; goto _fbfail1191; }
-    WRes _eq1199 = w_eq_or_fail(_mhs1198.val, w_bool(true)); if (!_eq1199.ok) { _fbe29 = _eq1199; goto _fbfail1191; }
-    WVal _fba1200 = _param24; (void)_fba1200;
-    WVal _fbr1201 = w_unit();
-    WRes _fbe1202 = w_fail("fallback exhausted");
-    bool _fbo1203 = false;
-    if (!_fbo1203) {
+    WVal _fba1194 = w_unit(); (void)_fba1194;
+    WVal _fbr1195 = w_unit();
+    WRes _fbe1196 = w_fail("fallback exhausted");
+    bool _fbo1197 = false;
+    if (!_fbo1197) {
+    size_t _fbtx1200 = w_tx_begin();
+    WVal _ta1201[2] = {_callNode6, g_OP_NEG};
+    WRes _call1202 = w_call(g_isOp, w_tuple_new(2, _ta1201)); if (!_call1202.ok) { _fbe1196 = _call1202; goto _fbfail1198; }
+    WRes _eq1203 = w_eq_or_fail(_call1202.val, w_bool(true)); if (!_eq1203.ok) { _fbe1196 = _eq1203; goto _fbfail1198; }
+    w_tx_commit(_fbtx1200);
+    _fbr1195 = w_bool(true);
+    _fbo1197 = true;
+    goto _fbdone1199;
+    _fbfail1198: ;
+    w_tx_rollback(_fbtx1200);
+    _fbdone1199: ;
+    }
+    if (!_fbo1197) {
     size_t _fbtx1206 = w_tx_begin();
-    WRes _vd1207 = w_deref(_fba1200); if (!_vd1207.ok) { _fbe1202 = _vd1207; goto _fbfail1204; }
-    if (_vd1207.val.tag != W_VARIANT || strcmp(_vd1207.val.as.var->tag, ".tuple") != 0) { _fbe1202 = w_fail("variant mismatch"); goto _fbfail1204; }
-    WVal _xs1208 = _vd1207.val.as.var->payload; (void)_xs1208;
+    WVal _ta1207[2] = {_callNode6, g_OP_NEG_OV1};
+    WRes _call1208 = w_call(g_isOp, w_tuple_new(2, _ta1207)); if (!_call1208.ok) { _fbe1196 = _call1208; goto _fbfail1204; }
+    WRes _eq1209 = w_eq_or_fail(_call1208.val, w_bool(true)); if (!_eq1209.ok) { _fbe1196 = _eq1209; goto _fbfail1204; }
     w_tx_commit(_fbtx1206);
-    _fbr1201 = _xs1208;
-    _fbo1203 = true;
+    _fbr1195 = w_bool(true);
+    _fbo1197 = true;
     goto _fbdone1205;
     _fbfail1204: ;
     w_tx_rollback(_fbtx1206);
     _fbdone1205: ;
     }
-    if (!_fbo1203) {
-    _fbr1201 = w_list_empty();
-    _fbo1203 = true;
+    if (!_fbo1197) {
+    _fbr1195 = w_bool(false);
+    _fbo1197 = true;
     }
-    if (!_fbo1203) { _fbe29 = _fbe1202; goto _fbfail1191; }
-    (void)_fbr1201;
-    WVal _parts1212 = _fbr1201; (void)_parts1212;
-    WRes _mat1213 = w_list_at(_parts1212, w_int(0LL)); if (!_mat1213.ok) { _fbe29 = _mat1213; goto _fbfail1191; }
-    WVal _ta1214[5] = {_mat1213.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    if (!_fbo1197) { _fbe29 = _fbe1196; goto _fbfail1191; }
+    (void)_fbr1195;
+    WRes _eq1213 = w_eq_or_fail(_fbr1195, w_bool(true)); if (!_eq1213.ok) { _fbe29 = _eq1213; goto _fbfail1191; }
+    WVal _ta1214[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
     WRes _call1215 = w_call(_callEE26, w_tuple_new(5, _ta1214)); if (!_call1215.ok) { _fbe29 = _call1215; goto _fbfail1191; }
     WVal _eqr1216 = _call1215.val;
     WRes _pt1217 = w_tuple_get(_eqr1216, 0); if (!_pt1217.ok) { _fbe29 = _pt1217; goto _fbfail1191; }
-    WVal _lv1218 = _pt1217.val; (void)_lv1218;
+    WVal _av1218 = _pt1217.val; (void)_av1218;
     WRes _pt1219 = w_tuple_get(_eqr1216, 1); if (!_pt1219.ok) { _fbe29 = _pt1219; goto _fbfail1191; }
     WVal _c11220 = _pt1219.val; (void)_c11220;
-    WRes _mat1221 = w_list_at(_parts1212, w_int(1LL)); if (!_mat1221.ok) { _fbe29 = _mat1221; goto _fbfail1191; }
-    WVal _ta1222[5] = {_mat1221.val, _c11220, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1223 = w_call(_callEE26, w_tuple_new(5, _ta1222)); if (!_call1223.ok) { _fbe29 = _call1223; goto _fbfail1191; }
-    WVal _eqr1224 = _call1223.val;
-    WRes _pt1225 = w_tuple_get(_eqr1224, 0); if (!_pt1225.ok) { _fbe29 = _pt1225; goto _fbfail1191; }
-    WVal _rv1226 = _pt1225.val; (void)_rv1226;
-    WRes _pt1227 = w_tuple_get(_eqr1224, 1); if (!_pt1227.ok) { _fbe29 = _pt1227; goto _fbfail1191; }
-    WVal _c21228 = _pt1227.val; (void)_c21228;
-    WVal _ta1229[2] = {_c21228, w_str_new("spw", 3)};
-    WRes _call1230 = w_call(env[2], w_tuple_new(2, _ta1229)); if (!_call1230.ok) { _fbe29 = _call1230; goto _fbfail1191; }
-    WVal _eqr1231 = _call1230.val;
-    WRes _pt1232 = w_tuple_get(_eqr1231, 0); if (!_pt1232.ok) { _fbe29 = _pt1232; goto _fbfail1191; }
-    WVal _r1233 = _pt1232.val; (void)_r1233;
-    WRes _pt1234 = w_tuple_get(_eqr1231, 1); if (!_pt1234.ok) { _fbe29 = _pt1234; goto _fbfail1191; }
-    WVal _c31235 = _pt1234.val; (void)_c31235;
-    WRes _fld1236 = w_field_get(env[7], ".get"); if (!_fld1236.ok) { _fbe29 = _fld1236; goto _fbfail1191; }
-    WRes _mgt1237 = w_map_get(_fld1236.val, w_str_new("sciwPow", 7)); if (!_mgt1237.ok) { _fbe29 = _mgt1237; goto _fbfail1191; }
-    WRes _add1238 = w_add(_rv1226, w_str_new(")); ", 4)); if (!_add1238.ok) { _fbe29 = _add1238; goto _fbfail1191; }
-    WRes _add1239 = w_add(w_str_new(", ", 2), _add1238.val); if (!_add1239.ok) { _fbe29 = _add1239; goto _fbfail1191; }
-    WRes _add1240 = w_add(_lv1218, _add1239.val); if (!_add1240.ok) { _fbe29 = _add1240; goto _fbfail1191; }
-    WRes _add1241 = w_add(w_str_new(", w_pair(", 9), _add1240.val); if (!_add1241.ok) { _fbe29 = _add1241; goto _fbfail1191; }
-    WRes _add1242 = w_add(_mgt1237.val, _add1241.val); if (!_add1242.ok) { _fbe29 = _add1242; goto _fbfail1191; }
-    WRes _add1243 = w_add(w_str_new(" = w_call(", 10), _add1242.val); if (!_add1243.ok) { _fbe29 = _add1243; goto _fbfail1191; }
-    WRes _add1244 = w_add(_r1233, _add1243.val); if (!_add1244.ok) { _fbe29 = _add1244; goto _fbfail1191; }
-    WRes _add1245 = w_add(w_str_new("WRes ", 5), _add1244.val); if (!_add1245.ok) { _fbe29 = _add1245; goto _fbfail1191; }
-    WVal _ta1246[3] = {_c31235, _add1245.val, _r1233};
-    WRes _call1247 = w_call(env[3], w_tuple_new(3, _ta1246)); if (!_call1247.ok) { _fbe29 = _call1247; goto _fbfail1191; }
-    WVal _c41248 = _call1247.val; (void)_c41248;
-    WRes _add1249 = w_add(_r1233, w_str_new(".val", 4)); if (!_add1249.ok) { _fbe29 = _add1249; goto _fbfail1191; }
-    WVal _ta1250[2] = {_add1249.val, _c41248};
+    WVal _fba1221 = w_unit(); (void)_fba1221;
+    WVal _fbr1222 = w_unit();
+    WRes _fbe1223 = w_fail("fallback exhausted");
+    bool _fbo1224 = false;
+    if (!_fbo1224) {
+    size_t _fbtx1227 = w_tx_begin();
+    WRes _fld1228 = w_field_get(env[7], ".get"); if (!_fld1228.ok) { _fbe1223 = _fld1228; goto _fbfail1225; }
+    WRes _mhs1229 = w_method_has(_fld1228.val, w_str_new("sciwNeg", 7)); if (!_mhs1229.ok) { _fbe1223 = _mhs1229; goto _fbfail1225; }
+    WRes _eq1230 = w_eq_or_fail(_mhs1229.val, w_bool(true)); if (!_eq1230.ok) { _fbe1223 = _eq1230; goto _fbfail1225; }
+    WVal _ta1231[2] = {_c11220, w_str_new("sng", 3)};
+    WRes _call1232 = w_call(env[2], w_tuple_new(2, _ta1231)); if (!_call1232.ok) { _fbe1223 = _call1232; goto _fbfail1225; }
+    WVal _eqr1233 = _call1232.val;
+    WRes _pt1234 = w_tuple_get(_eqr1233, 0); if (!_pt1234.ok) { _fbe1223 = _pt1234; goto _fbfail1225; }
+    WVal _r1235 = _pt1234.val; (void)_r1235;
+    WRes _pt1236 = w_tuple_get(_eqr1233, 1); if (!_pt1236.ok) { _fbe1223 = _pt1236; goto _fbfail1225; }
+    WVal _c21237 = _pt1236.val; (void)_c21237;
+    WRes _fld1238 = w_field_get(env[7], ".get"); if (!_fld1238.ok) { _fbe1223 = _fld1238; goto _fbfail1225; }
+    WRes _mgt1239 = w_map_get(_fld1238.val, w_str_new("sciwNeg", 7)); if (!_mgt1239.ok) { _fbe1223 = _mgt1239; goto _fbfail1225; }
+    WRes _add1240 = w_add(_av1218, w_str_new("); ", 3)); if (!_add1240.ok) { _fbe1223 = _add1240; goto _fbfail1225; }
+    WRes _add1241 = w_add(w_str_new(", ", 2), _add1240.val); if (!_add1241.ok) { _fbe1223 = _add1241; goto _fbfail1225; }
+    WRes _add1242 = w_add(_mgt1239.val, _add1241.val); if (!_add1242.ok) { _fbe1223 = _add1242; goto _fbfail1225; }
+    WRes _add1243 = w_add(w_str_new(" = w_call(", 10), _add1242.val); if (!_add1243.ok) { _fbe1223 = _add1243; goto _fbfail1225; }
+    WRes _add1244 = w_add(_r1235, _add1243.val); if (!_add1244.ok) { _fbe1223 = _add1244; goto _fbfail1225; }
+    WRes _add1245 = w_add(w_str_new("WRes ", 5), _add1244.val); if (!_add1245.ok) { _fbe1223 = _add1245; goto _fbfail1225; }
+    WVal _ta1246[3] = {_c21237, _add1245.val, _r1235};
+    WRes _call1247 = w_call(env[3], w_tuple_new(3, _ta1246)); if (!_call1247.ok) { _fbe1223 = _call1247; goto _fbfail1225; }
+    WVal _c31248 = _call1247.val; (void)_c31248;
+    WRes _add1249 = w_add(_r1235, w_str_new(".val", 4)); if (!_add1249.ok) { _fbe1223 = _add1249; goto _fbfail1225; }
+    WVal _ta1250[2] = {_add1249.val, _c31248};
+    w_tx_commit(_fbtx1227);
+    _fbr1222 = w_tuple_new(2, _ta1250);
+    _fbo1224 = true;
+    goto _fbdone1226;
+    _fbfail1225: ;
+    w_tx_rollback(_fbtx1227);
+    _fbdone1226: ;
+    }
+    if (!_fbo1224) {
+    WVal _ta1254[2] = {_c11220, w_str_new("ng", 2)};
+    WRes _call1255 = w_call(env[2], w_tuple_new(2, _ta1254)); if (!_call1255.ok) { _fbe1223 = _call1255; goto _fbfail1251; }
+    WVal _eqr1256 = _call1255.val;
+    WRes _pt1257 = w_tuple_get(_eqr1256, 0); if (!_pt1257.ok) { _fbe1223 = _pt1257; goto _fbfail1251; }
+    WVal _r1258 = _pt1257.val; (void)_r1258;
+    WRes _pt1259 = w_tuple_get(_eqr1256, 1); if (!_pt1259.ok) { _fbe1223 = _pt1259; goto _fbfail1251; }
+    WVal _c21260 = _pt1259.val; (void)_c21260;
+    WRes _add1261 = w_add(_av1218, w_str_new("); ", 3)); if (!_add1261.ok) { _fbe1223 = _add1261; goto _fbfail1251; }
+    WRes _add1262 = w_add(w_str_new(" = w_neg(", 9), _add1261.val); if (!_add1262.ok) { _fbe1223 = _add1262; goto _fbfail1251; }
+    WRes _add1263 = w_add(_r1258, _add1262.val); if (!_add1263.ok) { _fbe1223 = _add1263; goto _fbfail1251; }
+    WRes _add1264 = w_add(w_str_new("WRes ", 5), _add1263.val); if (!_add1264.ok) { _fbe1223 = _add1264; goto _fbfail1251; }
+    WVal _ta1265[3] = {_c21260, _add1264.val, _r1258};
+    WRes _call1266 = w_call(env[3], w_tuple_new(3, _ta1265)); if (!_call1266.ok) { _fbe1223 = _call1266; goto _fbfail1251; }
+    WVal _c31267 = _call1266.val; (void)_c31267;
+    WRes _add1268 = w_add(_r1258, w_str_new(".val", 4)); if (!_add1268.ok) { _fbe1223 = _add1268; goto _fbfail1251; }
+    WVal _ta1269[2] = {_add1268.val, _c31267};
+    _fbr1222 = w_tuple_new(2, _ta1269);
+    _fbo1224 = true;
+    goto _fbdone1252;
+    _fbfail1251: ;
+    _fbdone1252: ;
+    }
+    if (!_fbo1224) { _fbe29 = _fbe1223; goto _fbfail1191; }
+    (void)_fbr1222;
     w_tx_commit(_fbtx1193);
-    _fbr28 = w_tuple_new(2, _ta1250);
+    _fbr28 = _fbr1222;
     _fbo30 = true;
     goto _fbdone1192;
     _fbfail1191: ;
@@ -36316,202 +36357,159 @@ static WRes w_emitCall_271(WVal *env, WVal arg) {
     _fbdone1192: ;
     }
     if (!_fbo30) {
-    size_t _fbtx1253 = w_tx_begin();
-    WVal _fba1254 = w_unit(); (void)_fba1254;
-    WVal _fbr1255 = w_unit();
-    WRes _fbe1256 = w_fail("fallback exhausted");
-    bool _fbo1257 = false;
-    if (!_fbo1257) {
-    size_t _fbtx1260 = w_tx_begin();
-    WVal _ta1261[2] = {_callNode6, g_OP_SUB};
-    WRes _call1262 = w_call(g_isOp, w_tuple_new(2, _ta1261)); if (!_call1262.ok) { _fbe1256 = _call1262; goto _fbfail1258; }
-    WRes _eq1263 = w_eq_or_fail(_call1262.val, w_bool(true)); if (!_eq1263.ok) { _fbe1256 = _eq1263; goto _fbfail1258; }
-    w_tx_commit(_fbtx1260);
-    _fbr1255 = w_bool(true);
-    _fbo1257 = true;
-    goto _fbdone1259;
-    _fbfail1258: ;
-    w_tx_rollback(_fbtx1260);
-    _fbdone1259: ;
-    }
-    if (!_fbo1257) {
-    size_t _fbtx1266 = w_tx_begin();
-    WVal _ta1267[2] = {_callNode6, g_OP_MUL};
-    WRes _call1268 = w_call(g_isOp, w_tuple_new(2, _ta1267)); if (!_call1268.ok) { _fbe1256 = _call1268; goto _fbfail1264; }
-    WRes _eq1269 = w_eq_or_fail(_call1268.val, w_bool(true)); if (!_eq1269.ok) { _fbe1256 = _eq1269; goto _fbfail1264; }
-    w_tx_commit(_fbtx1266);
-    _fbr1255 = w_bool(true);
-    _fbo1257 = true;
-    goto _fbdone1265;
-    _fbfail1264: ;
-    w_tx_rollback(_fbtx1266);
-    _fbdone1265: ;
-    }
-    if (!_fbo1257) {
     size_t _fbtx1272 = w_tx_begin();
-    WVal _ta1273[2] = {_callNode6, g_OP_DIV};
-    WRes _call1274 = w_call(g_isOp, w_tuple_new(2, _ta1273)); if (!_call1274.ok) { _fbe1256 = _call1274; goto _fbfail1270; }
-    WRes _eq1275 = w_eq_or_fail(_call1274.val, w_bool(true)); if (!_eq1275.ok) { _fbe1256 = _eq1275; goto _fbfail1270; }
+    WVal _ta1273[2] = {_callNode6, g_OP_POW};
+    WRes _call1274 = w_call(g_isOp, w_tuple_new(2, _ta1273)); if (!_call1274.ok) { _fbe29 = _call1274; goto _fbfail1270; }
+    WRes _eq1275 = w_eq_or_fail(_call1274.val, w_bool(true)); if (!_eq1275.ok) { _fbe29 = _eq1275; goto _fbfail1270; }
+    WRes _fld1276 = w_field_get(env[7], ".get"); if (!_fld1276.ok) { _fbe29 = _fld1276; goto _fbfail1270; }
+    WRes _mhs1277 = w_method_has(_fld1276.val, w_str_new("sciwPow", 7)); if (!_mhs1277.ok) { _fbe29 = _mhs1277; goto _fbfail1270; }
+    WRes _eq1278 = w_eq_or_fail(_mhs1277.val, w_bool(true)); if (!_eq1278.ok) { _fbe29 = _eq1278; goto _fbfail1270; }
+    WVal _fba1279 = _param24; (void)_fba1279;
+    WVal _fbr1280 = w_unit();
+    WRes _fbe1281 = w_fail("fallback exhausted");
+    bool _fbo1282 = false;
+    if (!_fbo1282) {
+    size_t _fbtx1285 = w_tx_begin();
+    WRes _vd1286 = w_deref(_fba1279); if (!_vd1286.ok) { _fbe1281 = _vd1286; goto _fbfail1283; }
+    if (_vd1286.val.tag != W_VARIANT || strcmp(_vd1286.val.as.var->tag, ".tuple") != 0) { _fbe1281 = w_fail("variant mismatch"); goto _fbfail1283; }
+    WVal _xs1287 = _vd1286.val.as.var->payload; (void)_xs1287;
+    w_tx_commit(_fbtx1285);
+    _fbr1280 = _xs1287;
+    _fbo1282 = true;
+    goto _fbdone1284;
+    _fbfail1283: ;
+    w_tx_rollback(_fbtx1285);
+    _fbdone1284: ;
+    }
+    if (!_fbo1282) {
+    _fbr1280 = w_list_empty();
+    _fbo1282 = true;
+    }
+    if (!_fbo1282) { _fbe29 = _fbe1281; goto _fbfail1270; }
+    (void)_fbr1280;
+    WVal _parts1291 = _fbr1280; (void)_parts1291;
+    WRes _mat1292 = w_list_at(_parts1291, w_int(0LL)); if (!_mat1292.ok) { _fbe29 = _mat1292; goto _fbfail1270; }
+    WVal _ta1293[5] = {_mat1292.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1294 = w_call(_callEE26, w_tuple_new(5, _ta1293)); if (!_call1294.ok) { _fbe29 = _call1294; goto _fbfail1270; }
+    WVal _eqr1295 = _call1294.val;
+    WRes _pt1296 = w_tuple_get(_eqr1295, 0); if (!_pt1296.ok) { _fbe29 = _pt1296; goto _fbfail1270; }
+    WVal _lv1297 = _pt1296.val; (void)_lv1297;
+    WRes _pt1298 = w_tuple_get(_eqr1295, 1); if (!_pt1298.ok) { _fbe29 = _pt1298; goto _fbfail1270; }
+    WVal _c11299 = _pt1298.val; (void)_c11299;
+    WRes _mat1300 = w_list_at(_parts1291, w_int(1LL)); if (!_mat1300.ok) { _fbe29 = _mat1300; goto _fbfail1270; }
+    WVal _ta1301[5] = {_mat1300.val, _c11299, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1302 = w_call(_callEE26, w_tuple_new(5, _ta1301)); if (!_call1302.ok) { _fbe29 = _call1302; goto _fbfail1270; }
+    WVal _eqr1303 = _call1302.val;
+    WRes _pt1304 = w_tuple_get(_eqr1303, 0); if (!_pt1304.ok) { _fbe29 = _pt1304; goto _fbfail1270; }
+    WVal _rv1305 = _pt1304.val; (void)_rv1305;
+    WRes _pt1306 = w_tuple_get(_eqr1303, 1); if (!_pt1306.ok) { _fbe29 = _pt1306; goto _fbfail1270; }
+    WVal _c21307 = _pt1306.val; (void)_c21307;
+    WVal _ta1308[2] = {_c21307, w_str_new("spw", 3)};
+    WRes _call1309 = w_call(env[2], w_tuple_new(2, _ta1308)); if (!_call1309.ok) { _fbe29 = _call1309; goto _fbfail1270; }
+    WVal _eqr1310 = _call1309.val;
+    WRes _pt1311 = w_tuple_get(_eqr1310, 0); if (!_pt1311.ok) { _fbe29 = _pt1311; goto _fbfail1270; }
+    WVal _r1312 = _pt1311.val; (void)_r1312;
+    WRes _pt1313 = w_tuple_get(_eqr1310, 1); if (!_pt1313.ok) { _fbe29 = _pt1313; goto _fbfail1270; }
+    WVal _c31314 = _pt1313.val; (void)_c31314;
+    WRes _fld1315 = w_field_get(env[7], ".get"); if (!_fld1315.ok) { _fbe29 = _fld1315; goto _fbfail1270; }
+    WRes _mgt1316 = w_map_get(_fld1315.val, w_str_new("sciwPow", 7)); if (!_mgt1316.ok) { _fbe29 = _mgt1316; goto _fbfail1270; }
+    WRes _add1317 = w_add(_rv1305, w_str_new(")); ", 4)); if (!_add1317.ok) { _fbe29 = _add1317; goto _fbfail1270; }
+    WRes _add1318 = w_add(w_str_new(", ", 2), _add1317.val); if (!_add1318.ok) { _fbe29 = _add1318; goto _fbfail1270; }
+    WRes _add1319 = w_add(_lv1297, _add1318.val); if (!_add1319.ok) { _fbe29 = _add1319; goto _fbfail1270; }
+    WRes _add1320 = w_add(w_str_new(", w_pair(", 9), _add1319.val); if (!_add1320.ok) { _fbe29 = _add1320; goto _fbfail1270; }
+    WRes _add1321 = w_add(_mgt1316.val, _add1320.val); if (!_add1321.ok) { _fbe29 = _add1321; goto _fbfail1270; }
+    WRes _add1322 = w_add(w_str_new(" = w_call(", 10), _add1321.val); if (!_add1322.ok) { _fbe29 = _add1322; goto _fbfail1270; }
+    WRes _add1323 = w_add(_r1312, _add1322.val); if (!_add1323.ok) { _fbe29 = _add1323; goto _fbfail1270; }
+    WRes _add1324 = w_add(w_str_new("WRes ", 5), _add1323.val); if (!_add1324.ok) { _fbe29 = _add1324; goto _fbfail1270; }
+    WVal _ta1325[3] = {_c31314, _add1324.val, _r1312};
+    WRes _call1326 = w_call(env[3], w_tuple_new(3, _ta1325)); if (!_call1326.ok) { _fbe29 = _call1326; goto _fbfail1270; }
+    WVal _c41327 = _call1326.val; (void)_c41327;
+    WRes _add1328 = w_add(_r1312, w_str_new(".val", 4)); if (!_add1328.ok) { _fbe29 = _add1328; goto _fbfail1270; }
+    WVal _ta1329[2] = {_add1328.val, _c41327};
     w_tx_commit(_fbtx1272);
-    _fbr1255 = w_bool(true);
-    _fbo1257 = true;
+    _fbr28 = w_tuple_new(2, _ta1329);
+    _fbo30 = true;
     goto _fbdone1271;
     _fbfail1270: ;
     w_tx_rollback(_fbtx1272);
     _fbdone1271: ;
     }
-    if (!_fbo1257) {
-    size_t _fbtx1278 = w_tx_begin();
-    WVal _ta1279[2] = {_callNode6, g_OP_POW};
-    WRes _call1280 = w_call(g_isOp, w_tuple_new(2, _ta1279)); if (!_call1280.ok) { _fbe1256 = _call1280; goto _fbfail1276; }
-    WRes _eq1281 = w_eq_or_fail(_call1280.val, w_bool(true)); if (!_eq1281.ok) { _fbe1256 = _eq1281; goto _fbfail1276; }
-    w_tx_commit(_fbtx1278);
-    _fbr1255 = w_bool(true);
-    _fbo1257 = true;
-    goto _fbdone1277;
-    _fbfail1276: ;
-    w_tx_rollback(_fbtx1278);
-    _fbdone1277: ;
-    }
-    if (!_fbo1257) {
-    _fbr1255 = w_bool(false);
-    _fbo1257 = true;
-    }
-    if (!_fbo1257) { _fbe29 = _fbe1256; goto _fbfail1251; }
-    (void)_fbr1255;
-    WRes _eq1285 = w_eq_or_fail(_fbr1255, w_bool(true)); if (!_eq1285.ok) { _fbe29 = _eq1285; goto _fbfail1251; }
-    WVal _fba1286 = w_unit(); (void)_fba1286;
-    WVal _fbr1287 = w_unit();
-    WRes _fbe1288 = w_fail("fallback exhausted");
-    bool _fbo1289 = false;
-    if (!_fbo1289) {
-    size_t _fbtx1292 = w_tx_begin();
-    WVal _ta1293[2] = {_callNode6, g_OP_SUB};
-    WRes _call1294 = w_call(g_isOp, w_tuple_new(2, _ta1293)); if (!_call1294.ok) { _fbe1288 = _call1294; goto _fbfail1290; }
-    WRes _eq1295 = w_eq_or_fail(_call1294.val, w_bool(true)); if (!_eq1295.ok) { _fbe1288 = _eq1295; goto _fbfail1290; }
-    w_tx_commit(_fbtx1292);
-    _fbr1287 = w_str_new("w_sub", 5);
-    _fbo1289 = true;
-    goto _fbdone1291;
-    _fbfail1290: ;
-    w_tx_rollback(_fbtx1292);
-    _fbdone1291: ;
-    }
-    if (!_fbo1289) {
-    size_t _fbtx1298 = w_tx_begin();
-    WVal _ta1299[2] = {_callNode6, g_OP_MUL};
-    WRes _call1300 = w_call(g_isOp, w_tuple_new(2, _ta1299)); if (!_call1300.ok) { _fbe1288 = _call1300; goto _fbfail1296; }
-    WRes _eq1301 = w_eq_or_fail(_call1300.val, w_bool(true)); if (!_eq1301.ok) { _fbe1288 = _eq1301; goto _fbfail1296; }
-    w_tx_commit(_fbtx1298);
-    _fbr1287 = w_str_new("w_mul", 5);
-    _fbo1289 = true;
-    goto _fbdone1297;
-    _fbfail1296: ;
-    w_tx_rollback(_fbtx1298);
-    _fbdone1297: ;
-    }
-    if (!_fbo1289) {
-    size_t _fbtx1304 = w_tx_begin();
-    WVal _ta1305[2] = {_callNode6, g_OP_DIV};
-    WRes _call1306 = w_call(g_isOp, w_tuple_new(2, _ta1305)); if (!_call1306.ok) { _fbe1288 = _call1306; goto _fbfail1302; }
-    WRes _eq1307 = w_eq_or_fail(_call1306.val, w_bool(true)); if (!_eq1307.ok) { _fbe1288 = _eq1307; goto _fbfail1302; }
-    w_tx_commit(_fbtx1304);
-    _fbr1287 = w_str_new("w_div", 5);
-    _fbo1289 = true;
-    goto _fbdone1303;
-    _fbfail1302: ;
-    w_tx_rollback(_fbtx1304);
-    _fbdone1303: ;
-    }
-    if (!_fbo1289) {
-    _fbr1287 = w_str_new("w_pow", 5);
-    _fbo1289 = true;
-    }
-    if (!_fbo1289) { _fbe29 = _fbe1288; goto _fbfail1251; }
-    (void)_fbr1287;
-    WVal _cfn1311 = _fbr1287; (void)_cfn1311;
-    WVal _fba1312 = _param24; (void)_fba1312;
-    WVal _fbr1313 = w_unit();
-    WRes _fbe1314 = w_fail("fallback exhausted");
-    bool _fbo1315 = false;
-    if (!_fbo1315) {
-    size_t _fbtx1318 = w_tx_begin();
-    WRes _vd1319 = w_deref(_fba1312); if (!_vd1319.ok) { _fbe1314 = _vd1319; goto _fbfail1316; }
-    if (_vd1319.val.tag != W_VARIANT || strcmp(_vd1319.val.as.var->tag, ".tuple") != 0) { _fbe1314 = w_fail("variant mismatch"); goto _fbfail1316; }
-    WVal _xs1320 = _vd1319.val.as.var->payload; (void)_xs1320;
-    w_tx_commit(_fbtx1318);
-    _fbr1313 = _xs1320;
-    _fbo1315 = true;
-    goto _fbdone1317;
-    _fbfail1316: ;
-    w_tx_rollback(_fbtx1318);
-    _fbdone1317: ;
-    }
-    if (!_fbo1315) {
-    _fbr1313 = w_list_empty();
-    _fbo1315 = true;
-    }
-    if (!_fbo1315) { _fbe29 = _fbe1314; goto _fbfail1251; }
-    (void)_fbr1313;
-    WVal _parts1324 = _fbr1313; (void)_parts1324;
-    WRes _mat1325 = w_list_at(_parts1324, w_int(0LL)); if (!_mat1325.ok) { _fbe29 = _mat1325; goto _fbfail1251; }
-    WVal _ta1326[5] = {_mat1325.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1327 = w_call(_callEE26, w_tuple_new(5, _ta1326)); if (!_call1327.ok) { _fbe29 = _call1327; goto _fbfail1251; }
-    WVal _eqr1328 = _call1327.val;
-    WRes _pt1329 = w_tuple_get(_eqr1328, 0); if (!_pt1329.ok) { _fbe29 = _pt1329; goto _fbfail1251; }
-    WVal _lv1330 = _pt1329.val; (void)_lv1330;
-    WRes _pt1331 = w_tuple_get(_eqr1328, 1); if (!_pt1331.ok) { _fbe29 = _pt1331; goto _fbfail1251; }
-    WVal _c11332 = _pt1331.val; (void)_c11332;
-    WRes _mat1333 = w_list_at(_parts1324, w_int(1LL)); if (!_mat1333.ok) { _fbe29 = _mat1333; goto _fbfail1251; }
-    WVal _ta1334[5] = {_mat1333.val, _c11332, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1335 = w_call(_callEE26, w_tuple_new(5, _ta1334)); if (!_call1335.ok) { _fbe29 = _call1335; goto _fbfail1251; }
-    WVal _eqr1336 = _call1335.val;
-    WRes _pt1337 = w_tuple_get(_eqr1336, 0); if (!_pt1337.ok) { _fbe29 = _pt1337; goto _fbfail1251; }
-    WVal _rv1338 = _pt1337.val; (void)_rv1338;
-    WRes _pt1339 = w_tuple_get(_eqr1336, 1); if (!_pt1339.ok) { _fbe29 = _pt1339; goto _fbfail1251; }
-    WVal _c21340 = _pt1339.val; (void)_c21340;
-    WVal _ta1341[2] = {_c21340, w_str_new("ar", 2)};
-    WRes _call1342 = w_call(env[2], w_tuple_new(2, _ta1341)); if (!_call1342.ok) { _fbe29 = _call1342; goto _fbfail1251; }
-    WVal _eqr1343 = _call1342.val;
-    WRes _pt1344 = w_tuple_get(_eqr1343, 0); if (!_pt1344.ok) { _fbe29 = _pt1344; goto _fbfail1251; }
-    WVal _r1345 = _pt1344.val; (void)_r1345;
-    WRes _pt1346 = w_tuple_get(_eqr1343, 1); if (!_pt1346.ok) { _fbe29 = _pt1346; goto _fbfail1251; }
-    WVal _c31347 = _pt1346.val; (void)_c31347;
-    WRes _add1348 = w_add(_rv1338, w_str_new("); ", 3)); if (!_add1348.ok) { _fbe29 = _add1348; goto _fbfail1251; }
-    WRes _add1349 = w_add(w_str_new(", ", 2), _add1348.val); if (!_add1349.ok) { _fbe29 = _add1349; goto _fbfail1251; }
-    WRes _add1350 = w_add(_lv1330, _add1349.val); if (!_add1350.ok) { _fbe29 = _add1350; goto _fbfail1251; }
-    WRes _add1351 = w_add(w_str_new("(", 1), _add1350.val); if (!_add1351.ok) { _fbe29 = _add1351; goto _fbfail1251; }
-    WRes _add1352 = w_add(_cfn1311, _add1351.val); if (!_add1352.ok) { _fbe29 = _add1352; goto _fbfail1251; }
-    WRes _add1353 = w_add(w_str_new(" = ", 3), _add1352.val); if (!_add1353.ok) { _fbe29 = _add1353; goto _fbfail1251; }
-    WRes _add1354 = w_add(_r1345, _add1353.val); if (!_add1354.ok) { _fbe29 = _add1354; goto _fbfail1251; }
-    WRes _add1355 = w_add(w_str_new("WRes ", 5), _add1354.val); if (!_add1355.ok) { _fbe29 = _add1355; goto _fbfail1251; }
-    WVal _ta1356[3] = {_c31347, _add1355.val, _r1345};
-    WRes _call1357 = w_call(env[3], w_tuple_new(3, _ta1356)); if (!_call1357.ok) { _fbe29 = _call1357; goto _fbfail1251; }
-    WVal _c41358 = _call1357.val; (void)_c41358;
-    WRes _add1359 = w_add(_r1345, w_str_new(".val", 4)); if (!_add1359.ok) { _fbe29 = _add1359; goto _fbfail1251; }
-    WVal _ta1360[2] = {_add1359.val, _c41358};
-    w_tx_commit(_fbtx1253);
-    _fbr28 = w_tuple_new(2, _ta1360);
-    _fbo30 = true;
-    goto _fbdone1252;
-    _fbfail1251: ;
-    w_tx_rollback(_fbtx1253);
-    _fbdone1252: ;
-    }
     if (!_fbo30) {
-    size_t _fbtx1363 = w_tx_begin();
-    uint32_t _fbown1364 = w_new_owner(0, false);
+    size_t _fbtx1332 = w_tx_begin();
+    WVal _fba1333 = w_unit(); (void)_fba1333;
+    WVal _fbr1334 = w_unit();
+    WRes _fbe1335 = w_fail("fallback exhausted");
+    bool _fbo1336 = false;
+    if (!_fbo1336) {
+    size_t _fbtx1339 = w_tx_begin();
+    WVal _ta1340[2] = {_callNode6, g_OP_SUB};
+    WRes _call1341 = w_call(g_isOp, w_tuple_new(2, _ta1340)); if (!_call1341.ok) { _fbe1335 = _call1341; goto _fbfail1337; }
+    WRes _eq1342 = w_eq_or_fail(_call1341.val, w_bool(true)); if (!_eq1342.ok) { _fbe1335 = _eq1342; goto _fbfail1337; }
+    w_tx_commit(_fbtx1339);
+    _fbr1334 = w_bool(true);
+    _fbo1336 = true;
+    goto _fbdone1338;
+    _fbfail1337: ;
+    w_tx_rollback(_fbtx1339);
+    _fbdone1338: ;
+    }
+    if (!_fbo1336) {
+    size_t _fbtx1345 = w_tx_begin();
+    WVal _ta1346[2] = {_callNode6, g_OP_MUL};
+    WRes _call1347 = w_call(g_isOp, w_tuple_new(2, _ta1346)); if (!_call1347.ok) { _fbe1335 = _call1347; goto _fbfail1343; }
+    WRes _eq1348 = w_eq_or_fail(_call1347.val, w_bool(true)); if (!_eq1348.ok) { _fbe1335 = _eq1348; goto _fbfail1343; }
+    w_tx_commit(_fbtx1345);
+    _fbr1334 = w_bool(true);
+    _fbo1336 = true;
+    goto _fbdone1344;
+    _fbfail1343: ;
+    w_tx_rollback(_fbtx1345);
+    _fbdone1344: ;
+    }
+    if (!_fbo1336) {
+    size_t _fbtx1351 = w_tx_begin();
+    WVal _ta1352[2] = {_callNode6, g_OP_DIV};
+    WRes _call1353 = w_call(g_isOp, w_tuple_new(2, _ta1352)); if (!_call1353.ok) { _fbe1335 = _call1353; goto _fbfail1349; }
+    WRes _eq1354 = w_eq_or_fail(_call1353.val, w_bool(true)); if (!_eq1354.ok) { _fbe1335 = _eq1354; goto _fbfail1349; }
+    w_tx_commit(_fbtx1351);
+    _fbr1334 = w_bool(true);
+    _fbo1336 = true;
+    goto _fbdone1350;
+    _fbfail1349: ;
+    w_tx_rollback(_fbtx1351);
+    _fbdone1350: ;
+    }
+    if (!_fbo1336) {
+    size_t _fbtx1357 = w_tx_begin();
+    WVal _ta1358[2] = {_callNode6, g_OP_POW};
+    WRes _call1359 = w_call(g_isOp, w_tuple_new(2, _ta1358)); if (!_call1359.ok) { _fbe1335 = _call1359; goto _fbfail1355; }
+    WRes _eq1360 = w_eq_or_fail(_call1359.val, w_bool(true)); if (!_eq1360.ok) { _fbe1335 = _eq1360; goto _fbfail1355; }
+    w_tx_commit(_fbtx1357);
+    _fbr1334 = w_bool(true);
+    _fbo1336 = true;
+    goto _fbdone1356;
+    _fbfail1355: ;
+    w_tx_rollback(_fbtx1357);
+    _fbdone1356: ;
+    }
+    if (!_fbo1336) {
+    _fbr1334 = w_bool(false);
+    _fbo1336 = true;
+    }
+    if (!_fbo1336) { _fbe29 = _fbe1335; goto _fbfail1330; }
+    (void)_fbr1334;
+    WRes _eq1364 = w_eq_or_fail(_fbr1334, w_bool(true)); if (!_eq1364.ok) { _fbe29 = _eq1364; goto _fbfail1330; }
     WVal _fba1365 = w_unit(); (void)_fba1365;
     WVal _fbr1366 = w_unit();
     WRes _fbe1367 = w_fail("fallback exhausted");
     bool _fbo1368 = false;
     if (!_fbo1368) {
     size_t _fbtx1371 = w_tx_begin();
-    WVal _ta1372[2] = {_callNode6, g_OP_APPROX_ADDSUB};
+    WVal _ta1372[2] = {_callNode6, g_OP_SUB};
     WRes _call1373 = w_call(g_isOp, w_tuple_new(2, _ta1372)); if (!_call1373.ok) { _fbe1367 = _call1373; goto _fbfail1369; }
     WRes _eq1374 = w_eq_or_fail(_call1373.val, w_bool(true)); if (!_eq1374.ok) { _fbe1367 = _eq1374; goto _fbfail1369; }
     w_tx_commit(_fbtx1371);
-    _fbr1366 = w_bool(true);
+    _fbr1366 = w_str_new("w_sub", 5);
     _fbo1368 = true;
     goto _fbdone1370;
     _fbfail1369: ;
@@ -36520,11 +36518,11 @@ static WRes w_emitCall_271(WVal *env, WVal arg) {
     }
     if (!_fbo1368) {
     size_t _fbtx1377 = w_tx_begin();
-    WVal _ta1378[2] = {_callNode6, g_OP_APPROX_MULDIV};
+    WVal _ta1378[2] = {_callNode6, g_OP_MUL};
     WRes _call1379 = w_call(g_isOp, w_tuple_new(2, _ta1378)); if (!_call1379.ok) { _fbe1367 = _call1379; goto _fbfail1375; }
     WRes _eq1380 = w_eq_or_fail(_call1379.val, w_bool(true)); if (!_eq1380.ok) { _fbe1367 = _eq1380; goto _fbfail1375; }
     w_tx_commit(_fbtx1377);
-    _fbr1366 = w_bool(true);
+    _fbr1366 = w_str_new("w_mul", 5);
     _fbo1368 = true;
     goto _fbdone1376;
     _fbfail1375: ;
@@ -36532,265 +36530,250 @@ static WRes w_emitCall_271(WVal *env, WVal arg) {
     _fbdone1376: ;
     }
     if (!_fbo1368) {
-    _fbr1366 = w_bool(false);
+    size_t _fbtx1383 = w_tx_begin();
+    WVal _ta1384[2] = {_callNode6, g_OP_DIV};
+    WRes _call1385 = w_call(g_isOp, w_tuple_new(2, _ta1384)); if (!_call1385.ok) { _fbe1367 = _call1385; goto _fbfail1381; }
+    WRes _eq1386 = w_eq_or_fail(_call1385.val, w_bool(true)); if (!_eq1386.ok) { _fbe1367 = _eq1386; goto _fbfail1381; }
+    w_tx_commit(_fbtx1383);
+    _fbr1366 = w_str_new("w_div", 5);
+    _fbo1368 = true;
+    goto _fbdone1382;
+    _fbfail1381: ;
+    w_tx_rollback(_fbtx1383);
+    _fbdone1382: ;
+    }
+    if (!_fbo1368) {
+    _fbr1366 = w_str_new("w_pow", 5);
     _fbo1368 = true;
     }
-    if (!_fbo1368) { _fbe29 = _fbe1367; goto _fbfail1361; }
+    if (!_fbo1368) { _fbe29 = _fbe1367; goto _fbfail1330; }
     (void)_fbr1366;
-    WRes _eq1384 = w_eq_or_fail(_fbr1366, w_bool(true)); if (!_eq1384.ok) { _fbe29 = _eq1384; goto _fbfail1361; }
-    WVal _fba1385 = _param24; (void)_fba1385;
-    WVal _fbr1386 = w_unit();
-    WRes _fbe1387 = w_fail("fallback exhausted");
-    bool _fbo1388 = false;
-    if (!_fbo1388) {
-    size_t _fbtx1391 = w_tx_begin();
-    WRes _vd1392 = w_deref(_fba1385); if (!_vd1392.ok) { _fbe1387 = _vd1392; goto _fbfail1389; }
-    if (_vd1392.val.tag != W_VARIANT || strcmp(_vd1392.val.as.var->tag, ".tuple") != 0) { _fbe1387 = w_fail("variant mismatch"); goto _fbfail1389; }
-    WVal _xs1393 = _vd1392.val.as.var->payload; (void)_xs1393;
-    w_tx_commit(_fbtx1391);
-    _fbr1386 = _xs1393;
-    _fbo1388 = true;
-    goto _fbdone1390;
-    _fbfail1389: ;
-    w_tx_rollback(_fbtx1391);
-    _fbdone1390: ;
+    WVal _cfn1390 = _fbr1366; (void)_cfn1390;
+    WVal _fba1391 = _param24; (void)_fba1391;
+    WVal _fbr1392 = w_unit();
+    WRes _fbe1393 = w_fail("fallback exhausted");
+    bool _fbo1394 = false;
+    if (!_fbo1394) {
+    size_t _fbtx1397 = w_tx_begin();
+    WRes _vd1398 = w_deref(_fba1391); if (!_vd1398.ok) { _fbe1393 = _vd1398; goto _fbfail1395; }
+    if (_vd1398.val.tag != W_VARIANT || strcmp(_vd1398.val.as.var->tag, ".tuple") != 0) { _fbe1393 = w_fail("variant mismatch"); goto _fbfail1395; }
+    WVal _xs1399 = _vd1398.val.as.var->payload; (void)_xs1399;
+    w_tx_commit(_fbtx1397);
+    _fbr1392 = _xs1399;
+    _fbo1394 = true;
+    goto _fbdone1396;
+    _fbfail1395: ;
+    w_tx_rollback(_fbtx1397);
+    _fbdone1396: ;
     }
-    if (!_fbo1388) {
-    _fbr1386 = w_list_empty();
-    _fbo1388 = true;
+    if (!_fbo1394) {
+    _fbr1392 = w_list_empty();
+    _fbo1394 = true;
     }
-    if (!_fbo1388) { _fbe29 = _fbe1387; goto _fbfail1361; }
-    (void)_fbr1386;
-    WVal _pm1397 = _fbr1386; (void)_pm1397;
-    WRes _mat1398 = w_list_at(_pm1397, w_int(0LL)); if (!_mat1398.ok) { _fbe29 = _mat1398; goto _fbfail1361; }
-    WRes _call1399 = w_call(g_unwrapLevel, _mat1398.val); if (!_call1399.ok) { _fbe29 = _call1399; goto _fbfail1361; }
-    WVal _fba1400 = _call1399.val; (void)_fba1400;
-    WVal _fbr1401 = w_unit();
-    WRes _fbe1402 = w_fail("fallback exhausted");
-    bool _fbo1403 = false;
-    if (!_fbo1403) {
-    size_t _fbtx1406 = w_tx_begin();
-    WRes _vd1407 = w_deref(_fba1400); if (!_vd1407.ok) { _fbe1402 = _vd1407; goto _fbfail1404; }
-    if (_vd1407.val.tag != W_VARIANT || strcmp(_vd1407.val.as.var->tag, ".tuple") != 0) { _fbe1402 = w_fail("variant mismatch"); goto _fbfail1404; }
-    WVal _xs1408 = _vd1407.val.as.var->payload; (void)_xs1408;
-    w_tx_commit(_fbtx1406);
-    _fbr1401 = _xs1408;
-    _fbo1403 = true;
-    goto _fbdone1405;
-    _fbfail1404: ;
-    w_tx_rollback(_fbtx1406);
-    _fbdone1405: ;
-    }
-    if (!_fbo1403) {
-    WRes _mat1412 = w_list_at(_pm1397, w_int(0LL)); if (!_mat1412.ok) { _fbe1402 = _mat1412; goto _fbfail1409; }
-    WVal _la1413[1] = {_mat1412.val};
-    _fbr1401 = w_list_new(1, _la1413);
-    _fbo1403 = true;
-    goto _fbdone1410;
-    _fbfail1409: ;
-    _fbdone1410: ;
-    }
-    if (!_fbo1403) { _fbe29 = _fbe1402; goto _fbfail1361; }
-    (void)_fbr1401;
-    WVal _opsM1414 = _fbr1401; (void)_opsM1414;
-    WRes _mat1415 = w_list_at(_pm1397, w_int(1LL)); if (!_mat1415.ok) { _fbe29 = _mat1415; goto _fbfail1361; }
-    WRes _call1416 = w_call(g_unwrapLevel, _mat1415.val); if (!_call1416.ok) { _fbe29 = _call1416; goto _fbfail1361; }
-    WVal _fba1417 = _call1416.val; (void)_fba1417;
-    WVal _fbr1418 = w_unit();
-    WRes _fbe1419 = w_fail("fallback exhausted");
-    bool _fbo1420 = false;
-    if (!_fbo1420) {
-    size_t _fbtx1423 = w_tx_begin();
-    WRes _vd1424 = w_deref(_fba1417); if (!_vd1424.ok) { _fbe1419 = _vd1424; goto _fbfail1421; }
-    if (_vd1424.val.tag != W_VARIANT || strcmp(_vd1424.val.as.var->tag, ".tuple") != 0) { _fbe1419 = w_fail("variant mismatch"); goto _fbfail1421; }
-    WVal _xs1425 = _vd1424.val.as.var->payload; (void)_xs1425;
-    w_tx_commit(_fbtx1423);
-    _fbr1418 = _xs1425;
-    _fbo1420 = true;
-    goto _fbdone1422;
-    _fbfail1421: ;
-    w_tx_rollback(_fbtx1423);
-    _fbdone1422: ;
-    }
-    if (!_fbo1420) {
-    WRes _mat1429 = w_list_at(_pm1397, w_int(1LL)); if (!_mat1429.ok) { _fbe1419 = _mat1429; goto _fbfail1426; }
-    WVal _la1430[1] = {_mat1429.val};
-    _fbr1418 = w_list_new(1, _la1430);
-    _fbo1420 = true;
-    goto _fbdone1427;
-    _fbfail1426: ;
-    _fbdone1427: ;
-    }
-    if (!_fbo1420) { _fbe29 = _fbe1419; goto _fbfail1361; }
-    (void)_fbr1418;
-    WVal _valsM1431 = _fbr1418; (void)_valsM1431;
-    WRes _mat1432 = w_list_at(_valsM1431, w_int(0LL)); if (!_mat1432.ok) { _fbe29 = _mat1432; goto _fbfail1361; }
-    WVal _ta1433[5] = {_mat1432.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1434 = w_call(_callEE26, w_tuple_new(5, _ta1433)); if (!_call1434.ok) { _fbe29 = _call1434; goto _fbfail1361; }
-    WVal _eqr1435 = _call1434.val;
-    WRes _pt1436 = w_tuple_get(_eqr1435, 0); if (!_pt1436.ok) { _fbe29 = _pt1436; goto _fbfail1361; }
-    WVal _acc01437 = _pt1436.val; (void)_acc01437;
-    WRes _pt1438 = w_tuple_get(_eqr1435, 1); if (!_pt1438.ok) { _fbe29 = _pt1438; goto _fbfail1361; }
-    WVal _c11439 = _pt1438.val; (void)_c11439;
-    WRes _al1440 = w_alloc(W_LT_LOCAL, _fbown1364, true, _acc01437, false); if (!_al1440.ok) { _fbe29 = _al1440; goto _fbfail1361; }
-    WVal _accRef1441 = _al1440.val; (void)_accRef1441;
-    WRes _al1442 = w_alloc(W_LT_LOCAL, _fbown1364, true, _c11439, false); if (!_al1442.ok) { _fbe29 = _al1442; goto _fbfail1361; }
-    WVal _cCur1443 = _al1442.val; (void)_cCur1443;
-    WRes _al1444 = w_alloc(W_LT_LOCAL, _fbown1364, true, w_int(0LL), false); if (!_al1444.ok) { _fbe29 = _al1444; goto _fbfail1361; }
-    WVal _i1445 = _al1444.val; (void)_i1445;
-    WRes _fdi1446 = w_deref(_opsM1414); if (!_fdi1446.ok) { _fbe29 = _fdi1446; goto _fbfail1361; }
-    if (_fdi1446.val.tag == W_LIST) {
-    WList *_fl1447 = _fdi1446.val.as.list;
-    for (size_t _fi1448 = 0; _fi1448 < _fl1447->len; _fi1448++) {
-    WVal _fit1449 = w_list_get_unchecked(_fl1447, _fi1448); (void)_fit1449;
-    WVal _opN1450 = _fit1449; (void)_opN1450;
-    WRes _call1451 = w_call(g_stripLitQuotes, _opN1450); if (!_call1451.ok) { _fbe29 = _call1451; goto _fbfail1361; }
-    WVal _osym1452 = _call1451.val; (void)_osym1452;
-    WVal _fba1453 = w_unit(); (void)_fba1453;
-    WVal _fbr1454 = w_unit();
-    WRes _fbe1455 = w_fail("fallback exhausted");
-    bool _fbo1456 = false;
-    if (!_fbo1456) {
-    size_t _fbtx1459 = w_tx_begin();
-    WRes _eq1460 = w_eq_or_fail(_osym1452, w_str_new("+'", 2)); if (!_eq1460.ok) { _fbe1455 = _eq1460; goto _fbfail1457; }
-    w_tx_commit(_fbtx1459);
-    _fbr1454 = w_str_new("w_add", 5);
-    _fbo1456 = true;
-    goto _fbdone1458;
-    _fbfail1457: ;
-    w_tx_rollback(_fbtx1459);
-    _fbdone1458: ;
-    }
-    if (!_fbo1456) {
-    size_t _fbtx1463 = w_tx_begin();
-    WRes _eq1464 = w_eq_or_fail(_osym1452, w_str_new("-'", 2)); if (!_eq1464.ok) { _fbe1455 = _eq1464; goto _fbfail1461; }
-    w_tx_commit(_fbtx1463);
-    _fbr1454 = w_str_new("w_sub", 5);
-    _fbo1456 = true;
-    goto _fbdone1462;
-    _fbfail1461: ;
-    w_tx_rollback(_fbtx1463);
-    _fbdone1462: ;
-    }
-    if (!_fbo1456) {
-    size_t _fbtx1467 = w_tx_begin();
-    WRes _eq1468 = w_eq_or_fail(_osym1452, w_str_new("×'", 3)); if (!_eq1468.ok) { _fbe1455 = _eq1468; goto _fbfail1465; }
-    w_tx_commit(_fbtx1467);
-    _fbr1454 = w_str_new("w_mul", 5);
-    _fbo1456 = true;
-    goto _fbdone1466;
-    _fbfail1465: ;
-    w_tx_rollback(_fbtx1467);
-    _fbdone1466: ;
-    }
-    if (!_fbo1456) {
-    _fbr1454 = w_str_new("w_div", 5);
-    _fbo1456 = true;
-    }
-    if (!_fbo1456) { _fbe29 = _fbe1455; goto _fbfail1361; }
-    (void)_fbr1454;
-    WVal _cfn1472 = _fbr1454; (void)_cfn1472;
-    WRes _fld1473 = w_field_get(_i1445, ".get"); if (!_fld1473.ok) { _fbe29 = _fld1473; goto _fbfail1361; }
-    WRes _add1474 = w_add(_fld1473.val, w_int(1LL)); if (!_add1474.ok) { _fbe29 = _add1474; goto _fbfail1361; }
-    WRes _mat1475 = w_list_at(_valsM1431, _add1474.val); if (!_mat1475.ok) { _fbe29 = _mat1475; goto _fbfail1361; }
-    WRes _fld1476 = w_field_get(_cCur1443, ".get"); if (!_fld1476.ok) { _fbe29 = _fld1476; goto _fbfail1361; }
-    WVal _ta1477[5] = {_mat1475.val, _fld1476.val, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1478 = w_call(_callEE26, w_tuple_new(5, _ta1477)); if (!_call1478.ok) { _fbe29 = _call1478; goto _fbfail1361; }
-    WVal _eqr1479 = _call1478.val;
-    WRes _pt1480 = w_tuple_get(_eqr1479, 0); if (!_pt1480.ok) { _fbe29 = _pt1480; goto _fbfail1361; }
-    WVal _rv1481 = _pt1480.val; (void)_rv1481;
-    WRes _pt1482 = w_tuple_get(_eqr1479, 1); if (!_pt1482.ok) { _fbe29 = _pt1482; goto _fbfail1361; }
-    WVal _c21483 = _pt1482.val; (void)_c21483;
-    WVal _ta1484[2] = {_c21483, w_str_new("ap", 2)};
-    WRes _call1485 = w_call(env[2], w_tuple_new(2, _ta1484)); if (!_call1485.ok) { _fbe29 = _call1485; goto _fbfail1361; }
-    WVal _eqr1486 = _call1485.val;
-    WRes _pt1487 = w_tuple_get(_eqr1486, 0); if (!_pt1487.ok) { _fbe29 = _pt1487; goto _fbfail1361; }
-    WVal _r1488 = _pt1487.val; (void)_r1488;
-    WRes _pt1489 = w_tuple_get(_eqr1486, 1); if (!_pt1489.ok) { _fbe29 = _pt1489; goto _fbfail1361; }
-    WVal _c31490 = _pt1489.val; (void)_c31490;
-    WRes _fld1491 = w_field_get(_accRef1441, ".get"); if (!_fld1491.ok) { _fbe29 = _fld1491; goto _fbfail1361; }
-    WRes _add1492 = w_add(_rv1481, w_str_new("); ", 3)); if (!_add1492.ok) { _fbe29 = _add1492; goto _fbfail1361; }
-    WRes _add1493 = w_add(w_str_new(", ", 2), _add1492.val); if (!_add1493.ok) { _fbe29 = _add1493; goto _fbfail1361; }
-    WRes _add1494 = w_add(_fld1491.val, _add1493.val); if (!_add1494.ok) { _fbe29 = _add1494; goto _fbfail1361; }
-    WRes _add1495 = w_add(w_str_new("(", 1), _add1494.val); if (!_add1495.ok) { _fbe29 = _add1495; goto _fbfail1361; }
-    WRes _add1496 = w_add(_cfn1472, _add1495.val); if (!_add1496.ok) { _fbe29 = _add1496; goto _fbfail1361; }
-    WRes _add1497 = w_add(w_str_new(" = ", 3), _add1496.val); if (!_add1497.ok) { _fbe29 = _add1497; goto _fbfail1361; }
-    WRes _add1498 = w_add(_r1488, _add1497.val); if (!_add1498.ok) { _fbe29 = _add1498; goto _fbfail1361; }
-    WRes _add1499 = w_add(w_str_new("WRes ", 5), _add1498.val); if (!_add1499.ok) { _fbe29 = _add1499; goto _fbfail1361; }
-    WVal _ta1500[3] = {_c31490, _add1499.val, _r1488};
-    WRes _call1501 = w_call(env[3], w_tuple_new(3, _ta1500)); if (!_call1501.ok) { _fbe29 = _call1501; goto _fbfail1361; }
-    WRes _wr1502 = w_write_ref(_cCur1443, _call1501.val); if (!_wr1502.ok) { _fbe29 = _wr1502; goto _fbfail1361; }
-    WRes _add1503 = w_add(_r1488, w_str_new(".val", 4)); if (!_add1503.ok) { _fbe29 = _add1503; goto _fbfail1361; }
-    WRes _wr1504 = w_write_ref(_accRef1441, _add1503.val); if (!_wr1504.ok) { _fbe29 = _wr1504; goto _fbfail1361; }
-    WRes _cwr1505 = w_compound_assign("+", _i1445, w_int(1LL)); if (!_cwr1505.ok) { _fbe29 = _cwr1505; goto _fbfail1361; }
-    }
-    } else {
-    WVal _cl1506 = w_closure_new_empty(w_for_body_275, 7, "for_body");
-    _cl1506.as.cl->env[0] = _callEE26;
-    _cl1506.as.cl->env[1] = _valsM1431;
-    _cl1506.as.cl->env[2] = _i1445;
-    _cl1506.as.cl->env[3] = _cCur1443;
-    _cl1506.as.cl->env[4] = env[2];
-    _cl1506.as.cl->env[5] = env[3];
-    _cl1506.as.cl->env[6] = _accRef1441;
-    WRes _for1508 = w_for_each(_fdi1446.val, _cl1506); if (!_for1508.ok) { _fbe29 = _for1508; goto _fbfail1361; }
-    }
-    WRes _fld1509 = w_field_get(_accRef1441, ".get"); if (!_fld1509.ok) { _fbe29 = _fld1509; goto _fbfail1361; }
-    WRes _fld1510 = w_field_get(_cCur1443, ".get"); if (!_fld1510.ok) { _fbe29 = _fld1510; goto _fbfail1361; }
-    WVal _ta1511[2] = {_fld1509.val, _fld1510.val};
-    WRes _esc1512 = w_check_no_escape_from_owner(w_tuple_new(2, _ta1511), _fbown1364);
-    if (!_esc1512.ok) { _fbe29 = _esc1512; goto _fbfail1361; }
-    w_close_owner(_fbown1364);
-    w_tx_commit(_fbtx1363);
-    _fbr28 = w_tuple_new(2, _ta1511);
+    if (!_fbo1394) { _fbe29 = _fbe1393; goto _fbfail1330; }
+    (void)_fbr1392;
+    WVal _parts1403 = _fbr1392; (void)_parts1403;
+    WRes _mat1404 = w_list_at(_parts1403, w_int(0LL)); if (!_mat1404.ok) { _fbe29 = _mat1404; goto _fbfail1330; }
+    WVal _ta1405[5] = {_mat1404.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1406 = w_call(_callEE26, w_tuple_new(5, _ta1405)); if (!_call1406.ok) { _fbe29 = _call1406; goto _fbfail1330; }
+    WVal _eqr1407 = _call1406.val;
+    WRes _pt1408 = w_tuple_get(_eqr1407, 0); if (!_pt1408.ok) { _fbe29 = _pt1408; goto _fbfail1330; }
+    WVal _lv1409 = _pt1408.val; (void)_lv1409;
+    WRes _pt1410 = w_tuple_get(_eqr1407, 1); if (!_pt1410.ok) { _fbe29 = _pt1410; goto _fbfail1330; }
+    WVal _c11411 = _pt1410.val; (void)_c11411;
+    WRes _mat1412 = w_list_at(_parts1403, w_int(1LL)); if (!_mat1412.ok) { _fbe29 = _mat1412; goto _fbfail1330; }
+    WVal _ta1413[5] = {_mat1412.val, _c11411, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1414 = w_call(_callEE26, w_tuple_new(5, _ta1413)); if (!_call1414.ok) { _fbe29 = _call1414; goto _fbfail1330; }
+    WVal _eqr1415 = _call1414.val;
+    WRes _pt1416 = w_tuple_get(_eqr1415, 0); if (!_pt1416.ok) { _fbe29 = _pt1416; goto _fbfail1330; }
+    WVal _rv1417 = _pt1416.val; (void)_rv1417;
+    WRes _pt1418 = w_tuple_get(_eqr1415, 1); if (!_pt1418.ok) { _fbe29 = _pt1418; goto _fbfail1330; }
+    WVal _c21419 = _pt1418.val; (void)_c21419;
+    WVal _ta1420[2] = {_c21419, w_str_new("ar", 2)};
+    WRes _call1421 = w_call(env[2], w_tuple_new(2, _ta1420)); if (!_call1421.ok) { _fbe29 = _call1421; goto _fbfail1330; }
+    WVal _eqr1422 = _call1421.val;
+    WRes _pt1423 = w_tuple_get(_eqr1422, 0); if (!_pt1423.ok) { _fbe29 = _pt1423; goto _fbfail1330; }
+    WVal _r1424 = _pt1423.val; (void)_r1424;
+    WRes _pt1425 = w_tuple_get(_eqr1422, 1); if (!_pt1425.ok) { _fbe29 = _pt1425; goto _fbfail1330; }
+    WVal _c31426 = _pt1425.val; (void)_c31426;
+    WRes _add1427 = w_add(_rv1417, w_str_new("); ", 3)); if (!_add1427.ok) { _fbe29 = _add1427; goto _fbfail1330; }
+    WRes _add1428 = w_add(w_str_new(", ", 2), _add1427.val); if (!_add1428.ok) { _fbe29 = _add1428; goto _fbfail1330; }
+    WRes _add1429 = w_add(_lv1409, _add1428.val); if (!_add1429.ok) { _fbe29 = _add1429; goto _fbfail1330; }
+    WRes _add1430 = w_add(w_str_new("(", 1), _add1429.val); if (!_add1430.ok) { _fbe29 = _add1430; goto _fbfail1330; }
+    WRes _add1431 = w_add(_cfn1390, _add1430.val); if (!_add1431.ok) { _fbe29 = _add1431; goto _fbfail1330; }
+    WRes _add1432 = w_add(w_str_new(" = ", 3), _add1431.val); if (!_add1432.ok) { _fbe29 = _add1432; goto _fbfail1330; }
+    WRes _add1433 = w_add(_r1424, _add1432.val); if (!_add1433.ok) { _fbe29 = _add1433; goto _fbfail1330; }
+    WRes _add1434 = w_add(w_str_new("WRes ", 5), _add1433.val); if (!_add1434.ok) { _fbe29 = _add1434; goto _fbfail1330; }
+    WVal _ta1435[3] = {_c31426, _add1434.val, _r1424};
+    WRes _call1436 = w_call(env[3], w_tuple_new(3, _ta1435)); if (!_call1436.ok) { _fbe29 = _call1436; goto _fbfail1330; }
+    WVal _c41437 = _call1436.val; (void)_c41437;
+    WRes _add1438 = w_add(_r1424, w_str_new(".val", 4)); if (!_add1438.ok) { _fbe29 = _add1438; goto _fbfail1330; }
+    WVal _ta1439[2] = {_add1438.val, _c41437};
+    w_tx_commit(_fbtx1332);
+    _fbr28 = w_tuple_new(2, _ta1439);
     _fbo30 = true;
-    goto _fbdone1362;
-    _fbfail1361: ;
-    w_close_owner(_fbown1364);
-    w_tx_rollback(_fbtx1363);
-    _fbdone1362: ;
+    goto _fbdone1331;
+    _fbfail1330: ;
+    w_tx_rollback(_fbtx1332);
+    _fbdone1331: ;
     }
     if (!_fbo30) {
-    size_t _fbtx1515 = w_tx_begin();
-    WVal _ta1516[2] = {_callNode6, g_OP_PIPE};
-    WRes _call1517 = w_call(g_isOp, w_tuple_new(2, _ta1516)); if (!_call1517.ok) { _fbe29 = _call1517; goto _fbfail1513; }
-    WRes _eq1518 = w_eq_or_fail(_call1517.val, w_bool(true)); if (!_eq1518.ok) { _fbe29 = _eq1518; goto _fbfail1513; }
-    WVal _fba1519 = _param24; (void)_fba1519;
-    WVal _fbr1520 = w_unit();
-    WRes _fbe1521 = w_fail("fallback exhausted");
-    bool _fbo1522 = false;
-    if (!_fbo1522) {
-    size_t _fbtx1525 = w_tx_begin();
-    WRes _vd1526 = w_deref(_fba1519); if (!_vd1526.ok) { _fbe1521 = _vd1526; goto _fbfail1523; }
-    if (_vd1526.val.tag != W_VARIANT || strcmp(_vd1526.val.as.var->tag, ".tuple") != 0) { _fbe1521 = w_fail("variant mismatch"); goto _fbfail1523; }
-    WVal _xs1527 = _vd1526.val.as.var->payload; (void)_xs1527;
-    w_tx_commit(_fbtx1525);
-    _fbr1520 = _xs1527;
-    _fbo1522 = true;
-    goto _fbdone1524;
-    _fbfail1523: ;
-    w_tx_rollback(_fbtx1525);
-    _fbdone1524: ;
+    size_t _fbtx1442 = w_tx_begin();
+    uint32_t _fbown1443 = w_new_owner(0, false);
+    WVal _fba1444 = w_unit(); (void)_fba1444;
+    WVal _fbr1445 = w_unit();
+    WRes _fbe1446 = w_fail("fallback exhausted");
+    bool _fbo1447 = false;
+    if (!_fbo1447) {
+    size_t _fbtx1450 = w_tx_begin();
+    WVal _ta1451[2] = {_callNode6, g_OP_APPROX_ADDSUB};
+    WRes _call1452 = w_call(g_isOp, w_tuple_new(2, _ta1451)); if (!_call1452.ok) { _fbe1446 = _call1452; goto _fbfail1448; }
+    WRes _eq1453 = w_eq_or_fail(_call1452.val, w_bool(true)); if (!_eq1453.ok) { _fbe1446 = _eq1453; goto _fbfail1448; }
+    w_tx_commit(_fbtx1450);
+    _fbr1445 = w_bool(true);
+    _fbo1447 = true;
+    goto _fbdone1449;
+    _fbfail1448: ;
+    w_tx_rollback(_fbtx1450);
+    _fbdone1449: ;
     }
-    if (!_fbo1522) {
-    _fbr1520 = w_list_empty();
-    _fbo1522 = true;
+    if (!_fbo1447) {
+    size_t _fbtx1456 = w_tx_begin();
+    WVal _ta1457[2] = {_callNode6, g_OP_APPROX_MULDIV};
+    WRes _call1458 = w_call(g_isOp, w_tuple_new(2, _ta1457)); if (!_call1458.ok) { _fbe1446 = _call1458; goto _fbfail1454; }
+    WRes _eq1459 = w_eq_or_fail(_call1458.val, w_bool(true)); if (!_eq1459.ok) { _fbe1446 = _eq1459; goto _fbfail1454; }
+    w_tx_commit(_fbtx1456);
+    _fbr1445 = w_bool(true);
+    _fbo1447 = true;
+    goto _fbdone1455;
+    _fbfail1454: ;
+    w_tx_rollback(_fbtx1456);
+    _fbdone1455: ;
     }
-    if (!_fbo1522) { _fbe29 = _fbe1521; goto _fbfail1513; }
-    (void)_fbr1520;
-    WVal _parts1531 = _fbr1520; (void)_parts1531;
+    if (!_fbo1447) {
+    _fbr1445 = w_bool(false);
+    _fbo1447 = true;
+    }
+    if (!_fbo1447) { _fbe29 = _fbe1446; goto _fbfail1440; }
+    (void)_fbr1445;
+    WRes _eq1463 = w_eq_or_fail(_fbr1445, w_bool(true)); if (!_eq1463.ok) { _fbe29 = _eq1463; goto _fbfail1440; }
+    WVal _fba1464 = _param24; (void)_fba1464;
+    WVal _fbr1465 = w_unit();
+    WRes _fbe1466 = w_fail("fallback exhausted");
+    bool _fbo1467 = false;
+    if (!_fbo1467) {
+    size_t _fbtx1470 = w_tx_begin();
+    WRes _vd1471 = w_deref(_fba1464); if (!_vd1471.ok) { _fbe1466 = _vd1471; goto _fbfail1468; }
+    if (_vd1471.val.tag != W_VARIANT || strcmp(_vd1471.val.as.var->tag, ".tuple") != 0) { _fbe1466 = w_fail("variant mismatch"); goto _fbfail1468; }
+    WVal _xs1472 = _vd1471.val.as.var->payload; (void)_xs1472;
+    w_tx_commit(_fbtx1470);
+    _fbr1465 = _xs1472;
+    _fbo1467 = true;
+    goto _fbdone1469;
+    _fbfail1468: ;
+    w_tx_rollback(_fbtx1470);
+    _fbdone1469: ;
+    }
+    if (!_fbo1467) {
+    _fbr1465 = w_list_empty();
+    _fbo1467 = true;
+    }
+    if (!_fbo1467) { _fbe29 = _fbe1466; goto _fbfail1440; }
+    (void)_fbr1465;
+    WVal _pm1476 = _fbr1465; (void)_pm1476;
+    WRes _mat1477 = w_list_at(_pm1476, w_int(0LL)); if (!_mat1477.ok) { _fbe29 = _mat1477; goto _fbfail1440; }
+    WRes _call1478 = w_call(g_unwrapLevel, _mat1477.val); if (!_call1478.ok) { _fbe29 = _call1478; goto _fbfail1440; }
+    WVal _fba1479 = _call1478.val; (void)_fba1479;
+    WVal _fbr1480 = w_unit();
+    WRes _fbe1481 = w_fail("fallback exhausted");
+    bool _fbo1482 = false;
+    if (!_fbo1482) {
+    size_t _fbtx1485 = w_tx_begin();
+    WRes _vd1486 = w_deref(_fba1479); if (!_vd1486.ok) { _fbe1481 = _vd1486; goto _fbfail1483; }
+    if (_vd1486.val.tag != W_VARIANT || strcmp(_vd1486.val.as.var->tag, ".tuple") != 0) { _fbe1481 = w_fail("variant mismatch"); goto _fbfail1483; }
+    WVal _xs1487 = _vd1486.val.as.var->payload; (void)_xs1487;
+    w_tx_commit(_fbtx1485);
+    _fbr1480 = _xs1487;
+    _fbo1482 = true;
+    goto _fbdone1484;
+    _fbfail1483: ;
+    w_tx_rollback(_fbtx1485);
+    _fbdone1484: ;
+    }
+    if (!_fbo1482) {
+    WRes _mat1491 = w_list_at(_pm1476, w_int(0LL)); if (!_mat1491.ok) { _fbe1481 = _mat1491; goto _fbfail1488; }
+    WVal _la1492[1] = {_mat1491.val};
+    _fbr1480 = w_list_new(1, _la1492);
+    _fbo1482 = true;
+    goto _fbdone1489;
+    _fbfail1488: ;
+    _fbdone1489: ;
+    }
+    if (!_fbo1482) { _fbe29 = _fbe1481; goto _fbfail1440; }
+    (void)_fbr1480;
+    WVal _opsM1493 = _fbr1480; (void)_opsM1493;
+    WRes _mat1494 = w_list_at(_pm1476, w_int(1LL)); if (!_mat1494.ok) { _fbe29 = _mat1494; goto _fbfail1440; }
+    WRes _call1495 = w_call(g_unwrapLevel, _mat1494.val); if (!_call1495.ok) { _fbe29 = _call1495; goto _fbfail1440; }
+    WVal _fba1496 = _call1495.val; (void)_fba1496;
+    WVal _fbr1497 = w_unit();
+    WRes _fbe1498 = w_fail("fallback exhausted");
+    bool _fbo1499 = false;
+    if (!_fbo1499) {
+    size_t _fbtx1502 = w_tx_begin();
+    WRes _vd1503 = w_deref(_fba1496); if (!_vd1503.ok) { _fbe1498 = _vd1503; goto _fbfail1500; }
+    if (_vd1503.val.tag != W_VARIANT || strcmp(_vd1503.val.as.var->tag, ".tuple") != 0) { _fbe1498 = w_fail("variant mismatch"); goto _fbfail1500; }
+    WVal _xs1504 = _vd1503.val.as.var->payload; (void)_xs1504;
+    w_tx_commit(_fbtx1502);
+    _fbr1497 = _xs1504;
+    _fbo1499 = true;
+    goto _fbdone1501;
+    _fbfail1500: ;
+    w_tx_rollback(_fbtx1502);
+    _fbdone1501: ;
+    }
+    if (!_fbo1499) {
+    WRes _mat1508 = w_list_at(_pm1476, w_int(1LL)); if (!_mat1508.ok) { _fbe1498 = _mat1508; goto _fbfail1505; }
+    WVal _la1509[1] = {_mat1508.val};
+    _fbr1497 = w_list_new(1, _la1509);
+    _fbo1499 = true;
+    goto _fbdone1506;
+    _fbfail1505: ;
+    _fbdone1506: ;
+    }
+    if (!_fbo1499) { _fbe29 = _fbe1498; goto _fbfail1440; }
+    (void)_fbr1497;
+    WVal _valsM1510 = _fbr1497; (void)_valsM1510;
+    WRes _mat1511 = w_list_at(_valsM1510, w_int(0LL)); if (!_mat1511.ok) { _fbe29 = _mat1511; goto _fbfail1440; }
+    WVal _ta1512[5] = {_mat1511.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1513 = w_call(_callEE26, w_tuple_new(5, _ta1512)); if (!_call1513.ok) { _fbe29 = _call1513; goto _fbfail1440; }
+    WVal _eqr1514 = _call1513.val;
+    WRes _pt1515 = w_tuple_get(_eqr1514, 0); if (!_pt1515.ok) { _fbe29 = _pt1515; goto _fbfail1440; }
+    WVal _acc01516 = _pt1515.val; (void)_acc01516;
+    WRes _pt1517 = w_tuple_get(_eqr1514, 1); if (!_pt1517.ok) { _fbe29 = _pt1517; goto _fbfail1440; }
+    WVal _c11518 = _pt1517.val; (void)_c11518;
+    WRes _al1519 = w_alloc(W_LT_LOCAL, _fbown1443, true, _acc01516, false); if (!_al1519.ok) { _fbe29 = _al1519; goto _fbfail1440; }
+    WVal _accRef1520 = _al1519.val; (void)_accRef1520;
+    WRes _al1521 = w_alloc(W_LT_LOCAL, _fbown1443, true, _c11518, false); if (!_al1521.ok) { _fbe29 = _al1521; goto _fbfail1440; }
+    WVal _cCur1522 = _al1521.val; (void)_cCur1522;
+    WRes _al1523 = w_alloc(W_LT_LOCAL, _fbown1443, true, w_int(0LL), false); if (!_al1523.ok) { _fbe29 = _al1523; goto _fbfail1440; }
+    WVal _i1524 = _al1523.val; (void)_i1524;
+    WRes _fdi1525 = w_deref(_opsM1493); if (!_fdi1525.ok) { _fbe29 = _fdi1525; goto _fbfail1440; }
+    if (_fdi1525.val.tag == W_LIST) {
+    WList *_fl1526 = _fdi1525.val.as.list;
+    for (size_t _fi1527 = 0; _fi1527 < _fl1526->len; _fi1527++) {
+    WVal _fit1528 = w_list_get_unchecked(_fl1526, _fi1527); (void)_fit1528;
+    WVal _opN1529 = _fit1528; (void)_opN1529;
+    WRes _call1530 = w_call(g_stripLitQuotes, _opN1529); if (!_call1530.ok) { _fbe29 = _call1530; goto _fbfail1440; }
+    WVal _osym1531 = _call1530.val; (void)_osym1531;
     WVal _fba1532 = w_unit(); (void)_fba1532;
     WVal _fbr1533 = w_unit();
     WRes _fbe1534 = w_fail("fallback exhausted");
     bool _fbo1535 = false;
     if (!_fbo1535) {
     size_t _fbtx1538 = w_tx_begin();
-    WRes _fld1539 = w_field_get(_ctx09, ".hasYieldAcc"); if (!_fld1539.ok) { _fbe1534 = _fld1539; goto _fbfail1536; }
-    WRes _eq1540 = w_eq_or_fail(_fld1539.val, w_bool(false)); if (!_eq1540.ok) { _fbe1534 = _eq1540; goto _fbfail1536; }
-    WRes _mat1541 = w_list_at(_parts1531, w_int(1LL)); if (!_mat1541.ok) { _fbe1534 = _mat1541; goto _fbfail1536; }
-    WRes _call1542 = w_call(env[8], _mat1541.val); if (!_call1542.ok) { _fbe1534 = _call1542; goto _fbfail1536; }
+    WRes _eq1539 = w_eq_or_fail(_osym1531, w_str_new("+'", 2)); if (!_eq1539.ok) { _fbe1534 = _eq1539; goto _fbfail1536; }
     w_tx_commit(_fbtx1538);
-    _fbr1533 = _call1542.val;
+    _fbr1533 = w_str_new("w_add", 5);
     _fbo1535 = true;
     goto _fbdone1537;
     _fbfail1536: ;
@@ -36798,2625 +36781,2761 @@ static WRes w_emitCall_271(WVal *env, WVal arg) {
     _fbdone1537: ;
     }
     if (!_fbo1535) {
-    WVal _ta1546[2] = {w_bool(false), w_list_empty()};
-    _fbr1533 = w_tuple_new(2, _ta1546);
+    size_t _fbtx1542 = w_tx_begin();
+    WRes _eq1543 = w_eq_or_fail(_osym1531, w_str_new("-'", 2)); if (!_eq1543.ok) { _fbe1534 = _eq1543; goto _fbfail1540; }
+    w_tx_commit(_fbtx1542);
+    _fbr1533 = w_str_new("w_sub", 5);
+    _fbo1535 = true;
+    goto _fbdone1541;
+    _fbfail1540: ;
+    w_tx_rollback(_fbtx1542);
+    _fbdone1541: ;
+    }
+    if (!_fbo1535) {
+    size_t _fbtx1546 = w_tx_begin();
+    WRes _eq1547 = w_eq_or_fail(_osym1531, w_str_new("×'", 3)); if (!_eq1547.ok) { _fbe1534 = _eq1547; goto _fbfail1544; }
+    w_tx_commit(_fbtx1546);
+    _fbr1533 = w_str_new("w_mul", 5);
+    _fbo1535 = true;
+    goto _fbdone1545;
+    _fbfail1544: ;
+    w_tx_rollback(_fbtx1546);
+    _fbdone1545: ;
+    }
+    if (!_fbo1535) {
+    _fbr1533 = w_str_new("w_div", 5);
     _fbo1535 = true;
     }
-    if (!_fbo1535) { _fbe29 = _fbe1534; goto _fbfail1513; }
+    if (!_fbo1535) { _fbe29 = _fbe1534; goto _fbfail1440; }
     (void)_fbr1533;
-    WVal _eqr1547 = _fbr1533;
-    WRes _pt1548 = w_tuple_get(_eqr1547, 0); if (!_pt1548.ok) { _fbe29 = _pt1548; goto _fbfail1513; }
-    WVal _okIn1549 = _pt1548.val; (void)_okIn1549;
-    WRes _pt1550 = w_tuple_get(_eqr1547, 1); if (!_pt1550.ok) { _fbe29 = _pt1550; goto _fbfail1513; }
-    WVal _inBrs1551 = _pt1550.val; (void)_inBrs1551;
-    WVal _fba1552 = w_unit(); (void)_fba1552;
-    WVal _fbr1553 = w_unit();
-    WRes _fbe1554 = w_fail("fallback exhausted");
-    bool _fbo1555 = false;
-    if (!_fbo1555) {
-    size_t _fbtx1558 = w_tx_begin();
-    WRes _eq1559 = w_eq_or_fail(_okIn1549, w_bool(true)); if (!_eq1559.ok) { _fbe1554 = _eq1559; goto _fbfail1556; }
-    WRes _mat1560 = w_list_at(_parts1531, w_int(0LL)); if (!_mat1560.ok) { _fbe1554 = _mat1560; goto _fbfail1556; }
-    WVal _ta1561[5] = {_inBrs1551, _mat1560.val, _ctx09, _discard15, _isTail18};
-    WRes _call1562 = w_call(env[9], w_tuple_new(5, _ta1561)); if (!_call1562.ok) { _fbe1554 = _call1562; goto _fbfail1556; }
-    w_tx_commit(_fbtx1558);
-    _fbr1553 = _call1562.val;
-    _fbo1555 = true;
-    goto _fbdone1557;
-    _fbfail1556: ;
-    w_tx_rollback(_fbtx1558);
-    _fbdone1557: ;
+    WVal _cfn1551 = _fbr1533; (void)_cfn1551;
+    WRes _fld1552 = w_field_get(_i1524, ".get"); if (!_fld1552.ok) { _fbe29 = _fld1552; goto _fbfail1440; }
+    WRes _add1553 = w_add(_fld1552.val, w_int(1LL)); if (!_add1553.ok) { _fbe29 = _add1553; goto _fbfail1440; }
+    WRes _mat1554 = w_list_at(_valsM1510, _add1553.val); if (!_mat1554.ok) { _fbe29 = _mat1554; goto _fbfail1440; }
+    WRes _fld1555 = w_field_get(_cCur1522, ".get"); if (!_fld1555.ok) { _fbe29 = _fld1555; goto _fbfail1440; }
+    WVal _ta1556[5] = {_mat1554.val, _fld1555.val, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1557 = w_call(_callEE26, w_tuple_new(5, _ta1556)); if (!_call1557.ok) { _fbe29 = _call1557; goto _fbfail1440; }
+    WVal _eqr1558 = _call1557.val;
+    WRes _pt1559 = w_tuple_get(_eqr1558, 0); if (!_pt1559.ok) { _fbe29 = _pt1559; goto _fbfail1440; }
+    WVal _rv1560 = _pt1559.val; (void)_rv1560;
+    WRes _pt1561 = w_tuple_get(_eqr1558, 1); if (!_pt1561.ok) { _fbe29 = _pt1561; goto _fbfail1440; }
+    WVal _c21562 = _pt1561.val; (void)_c21562;
+    WVal _ta1563[2] = {_c21562, w_str_new("ap", 2)};
+    WRes _call1564 = w_call(env[2], w_tuple_new(2, _ta1563)); if (!_call1564.ok) { _fbe29 = _call1564; goto _fbfail1440; }
+    WVal _eqr1565 = _call1564.val;
+    WRes _pt1566 = w_tuple_get(_eqr1565, 0); if (!_pt1566.ok) { _fbe29 = _pt1566; goto _fbfail1440; }
+    WVal _r1567 = _pt1566.val; (void)_r1567;
+    WRes _pt1568 = w_tuple_get(_eqr1565, 1); if (!_pt1568.ok) { _fbe29 = _pt1568; goto _fbfail1440; }
+    WVal _c31569 = _pt1568.val; (void)_c31569;
+    WRes _fld1570 = w_field_get(_accRef1520, ".get"); if (!_fld1570.ok) { _fbe29 = _fld1570; goto _fbfail1440; }
+    WRes _add1571 = w_add(_rv1560, w_str_new("); ", 3)); if (!_add1571.ok) { _fbe29 = _add1571; goto _fbfail1440; }
+    WRes _add1572 = w_add(w_str_new(", ", 2), _add1571.val); if (!_add1572.ok) { _fbe29 = _add1572; goto _fbfail1440; }
+    WRes _add1573 = w_add(_fld1570.val, _add1572.val); if (!_add1573.ok) { _fbe29 = _add1573; goto _fbfail1440; }
+    WRes _add1574 = w_add(w_str_new("(", 1), _add1573.val); if (!_add1574.ok) { _fbe29 = _add1574; goto _fbfail1440; }
+    WRes _add1575 = w_add(_cfn1551, _add1574.val); if (!_add1575.ok) { _fbe29 = _add1575; goto _fbfail1440; }
+    WRes _add1576 = w_add(w_str_new(" = ", 3), _add1575.val); if (!_add1576.ok) { _fbe29 = _add1576; goto _fbfail1440; }
+    WRes _add1577 = w_add(_r1567, _add1576.val); if (!_add1577.ok) { _fbe29 = _add1577; goto _fbfail1440; }
+    WRes _add1578 = w_add(w_str_new("WRes ", 5), _add1577.val); if (!_add1578.ok) { _fbe29 = _add1578; goto _fbfail1440; }
+    WVal _ta1579[3] = {_c31569, _add1578.val, _r1567};
+    WRes _call1580 = w_call(env[3], w_tuple_new(3, _ta1579)); if (!_call1580.ok) { _fbe29 = _call1580; goto _fbfail1440; }
+    WRes _wr1581 = w_write_ref(_cCur1522, _call1580.val); if (!_wr1581.ok) { _fbe29 = _wr1581; goto _fbfail1440; }
+    WRes _add1582 = w_add(_r1567, w_str_new(".val", 4)); if (!_add1582.ok) { _fbe29 = _add1582; goto _fbfail1440; }
+    WRes _wr1583 = w_write_ref(_accRef1520, _add1582.val); if (!_wr1583.ok) { _fbe29 = _wr1583; goto _fbfail1440; }
+    WRes _cwr1584 = w_compound_assign("+", _i1524, w_int(1LL)); if (!_cwr1584.ok) { _fbe29 = _cwr1584; goto _fbfail1440; }
     }
-    if (!_fbo1555) {
-    WRes _mat1566 = w_list_at(_parts1531, w_int(0LL)); if (!_mat1566.ok) { _fbe1554 = _mat1566; goto _fbfail1563; }
-    WVal _ta1567[5] = {_mat1566.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1568 = w_call(_callEE26, w_tuple_new(5, _ta1567)); if (!_call1568.ok) { _fbe1554 = _call1568; goto _fbfail1563; }
-    WVal _eqr1569 = _call1568.val;
-    WRes _pt1570 = w_tuple_get(_eqr1569, 0); if (!_pt1570.ok) { _fbe1554 = _pt1570; goto _fbfail1563; }
-    WVal _xv1571 = _pt1570.val; (void)_xv1571;
-    WRes _pt1572 = w_tuple_get(_eqr1569, 1); if (!_pt1572.ok) { _fbe1554 = _pt1572; goto _fbfail1563; }
-    WVal _c11573 = _pt1572.val; (void)_c11573;
-    WRes _mat1574 = w_list_at(_parts1531, w_int(1LL)); if (!_mat1574.ok) { _fbe1554 = _mat1574; goto _fbfail1563; }
-    WVal _ta1575[5] = {_mat1574.val, _c11573, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1576 = w_call(_callEE26, w_tuple_new(5, _ta1575)); if (!_call1576.ok) { _fbe1554 = _call1576; goto _fbfail1563; }
-    WVal _eqr1577 = _call1576.val;
-    WRes _pt1578 = w_tuple_get(_eqr1577, 0); if (!_pt1578.ok) { _fbe1554 = _pt1578; goto _fbfail1563; }
-    WVal _fv1579 = _pt1578.val; (void)_fv1579;
-    WRes _pt1580 = w_tuple_get(_eqr1577, 1); if (!_pt1580.ok) { _fbe1554 = _pt1580; goto _fbfail1563; }
-    WVal _c21581 = _pt1580.val; (void)_c21581;
-    WVal _ta1582[2] = {_c21581, w_str_new("pipe", 4)};
-    WRes _call1583 = w_call(env[2], w_tuple_new(2, _ta1582)); if (!_call1583.ok) { _fbe1554 = _call1583; goto _fbfail1563; }
-    WVal _eqr1584 = _call1583.val;
-    WRes _pt1585 = w_tuple_get(_eqr1584, 0); if (!_pt1585.ok) { _fbe1554 = _pt1585; goto _fbfail1563; }
-    WVal _r1586 = _pt1585.val; (void)_r1586;
-    WRes _pt1587 = w_tuple_get(_eqr1584, 1); if (!_pt1587.ok) { _fbe1554 = _pt1587; goto _fbfail1563; }
-    WVal _c31588 = _pt1587.val; (void)_c31588;
-    WRes _add1589 = w_add(_xv1571, w_str_new("); ", 3)); if (!_add1589.ok) { _fbe1554 = _add1589; goto _fbfail1563; }
-    WRes _add1590 = w_add(w_str_new(", ", 2), _add1589.val); if (!_add1590.ok) { _fbe1554 = _add1590; goto _fbfail1563; }
-    WRes _add1591 = w_add(_fv1579, _add1590.val); if (!_add1591.ok) { _fbe1554 = _add1591; goto _fbfail1563; }
-    WRes _add1592 = w_add(w_str_new(" = w_call(", 10), _add1591.val); if (!_add1592.ok) { _fbe1554 = _add1592; goto _fbfail1563; }
-    WRes _add1593 = w_add(_r1586, _add1592.val); if (!_add1593.ok) { _fbe1554 = _add1593; goto _fbfail1563; }
-    WRes _add1594 = w_add(w_str_new("WRes ", 5), _add1593.val); if (!_add1594.ok) { _fbe1554 = _add1594; goto _fbfail1563; }
-    WVal _ta1595[3] = {_c31588, _add1594.val, _r1586};
-    WRes _call1596 = w_call(env[3], w_tuple_new(3, _ta1595)); if (!_call1596.ok) { _fbe1554 = _call1596; goto _fbfail1563; }
-    WVal _c41597 = _call1596.val; (void)_c41597;
-    WRes _add1598 = w_add(_r1586, w_str_new(".val", 4)); if (!_add1598.ok) { _fbe1554 = _add1598; goto _fbfail1563; }
-    WVal _ta1599[2] = {_add1598.val, _c41597};
-    _fbr1553 = w_tuple_new(2, _ta1599);
-    _fbo1555 = true;
-    goto _fbdone1564;
-    _fbfail1563: ;
-    _fbdone1564: ;
+    } else {
+    WVal _cl1585 = w_closure_new_empty(w_for_body_275, 7, "for_body");
+    _cl1585.as.cl->env[0] = _callEE26;
+    _cl1585.as.cl->env[1] = _valsM1510;
+    _cl1585.as.cl->env[2] = _i1524;
+    _cl1585.as.cl->env[3] = _cCur1522;
+    _cl1585.as.cl->env[4] = env[2];
+    _cl1585.as.cl->env[5] = env[3];
+    _cl1585.as.cl->env[6] = _accRef1520;
+    WRes _for1587 = w_for_each(_fdi1525.val, _cl1585); if (!_for1587.ok) { _fbe29 = _for1587; goto _fbfail1440; }
     }
-    if (!_fbo1555) { _fbe29 = _fbe1554; goto _fbfail1513; }
-    (void)_fbr1553;
-    w_tx_commit(_fbtx1515);
-    _fbr28 = _fbr1553;
+    WRes _fld1588 = w_field_get(_accRef1520, ".get"); if (!_fld1588.ok) { _fbe29 = _fld1588; goto _fbfail1440; }
+    WRes _fld1589 = w_field_get(_cCur1522, ".get"); if (!_fld1589.ok) { _fbe29 = _fld1589; goto _fbfail1440; }
+    WVal _ta1590[2] = {_fld1588.val, _fld1589.val};
+    WRes _esc1591 = w_check_no_escape_from_owner(w_tuple_new(2, _ta1590), _fbown1443);
+    if (!_esc1591.ok) { _fbe29 = _esc1591; goto _fbfail1440; }
+    w_close_owner(_fbown1443);
+    w_tx_commit(_fbtx1442);
+    _fbr28 = w_tuple_new(2, _ta1590);
     _fbo30 = true;
-    goto _fbdone1514;
-    _fbfail1513: ;
-    w_tx_rollback(_fbtx1515);
-    _fbdone1514: ;
+    goto _fbdone1441;
+    _fbfail1440: ;
+    w_close_owner(_fbown1443);
+    w_tx_rollback(_fbtx1442);
+    _fbdone1441: ;
     }
     if (!_fbo30) {
-    size_t _fbtx1602 = w_tx_begin();
-    uint32_t _fbown1603 = w_new_owner(0, false);
-    WVal _fba1604 = w_unit(); (void)_fba1604;
-    WVal _fbr1605 = w_unit();
-    WRes _fbe1606 = w_fail("fallback exhausted");
-    bool _fbo1607 = false;
-    if (!_fbo1607) {
-    size_t _fbtx1610 = w_tx_begin();
-    WVal _ta1611[2] = {_callNode6, g_OP_CMP_FAIL};
-    WRes _call1612 = w_call(g_isOp, w_tuple_new(2, _ta1611)); if (!_call1612.ok) { _fbe1606 = _call1612; goto _fbfail1608; }
-    WRes _eq1613 = w_eq_or_fail(_call1612.val, w_bool(true)); if (!_eq1613.ok) { _fbe1606 = _eq1613; goto _fbfail1608; }
-    w_tx_commit(_fbtx1610);
-    _fbr1605 = w_bool(true);
-    _fbo1607 = true;
-    goto _fbdone1609;
-    _fbfail1608: ;
-    w_tx_rollback(_fbtx1610);
-    _fbdone1609: ;
+    size_t _fbtx1594 = w_tx_begin();
+    WVal _ta1595[2] = {_callNode6, g_OP_PIPE};
+    WRes _call1596 = w_call(g_isOp, w_tuple_new(2, _ta1595)); if (!_call1596.ok) { _fbe29 = _call1596; goto _fbfail1592; }
+    WRes _eq1597 = w_eq_or_fail(_call1596.val, w_bool(true)); if (!_eq1597.ok) { _fbe29 = _eq1597; goto _fbfail1592; }
+    WVal _fba1598 = _param24; (void)_fba1598;
+    WVal _fbr1599 = w_unit();
+    WRes _fbe1600 = w_fail("fallback exhausted");
+    bool _fbo1601 = false;
+    if (!_fbo1601) {
+    size_t _fbtx1604 = w_tx_begin();
+    WRes _vd1605 = w_deref(_fba1598); if (!_vd1605.ok) { _fbe1600 = _vd1605; goto _fbfail1602; }
+    if (_vd1605.val.tag != W_VARIANT || strcmp(_vd1605.val.as.var->tag, ".tuple") != 0) { _fbe1600 = w_fail("variant mismatch"); goto _fbfail1602; }
+    WVal _xs1606 = _vd1605.val.as.var->payload; (void)_xs1606;
+    w_tx_commit(_fbtx1604);
+    _fbr1599 = _xs1606;
+    _fbo1601 = true;
+    goto _fbdone1603;
+    _fbfail1602: ;
+    w_tx_rollback(_fbtx1604);
+    _fbdone1603: ;
     }
-    if (!_fbo1607) {
-    size_t _fbtx1616 = w_tx_begin();
-    WVal _ta1617[2] = {_callNode6, g_OP_CMP_BOOL};
-    WRes _call1618 = w_call(g_isOp, w_tuple_new(2, _ta1617)); if (!_call1618.ok) { _fbe1606 = _call1618; goto _fbfail1614; }
-    WRes _eq1619 = w_eq_or_fail(_call1618.val, w_bool(true)); if (!_eq1619.ok) { _fbe1606 = _eq1619; goto _fbfail1614; }
-    w_tx_commit(_fbtx1616);
-    _fbr1605 = w_bool(true);
-    _fbo1607 = true;
-    goto _fbdone1615;
-    _fbfail1614: ;
-    w_tx_rollback(_fbtx1616);
-    _fbdone1615: ;
+    if (!_fbo1601) {
+    _fbr1599 = w_list_empty();
+    _fbo1601 = true;
     }
-    if (!_fbo1607) {
-    _fbr1605 = w_bool(false);
-    _fbo1607 = true;
+    if (!_fbo1601) { _fbe29 = _fbe1600; goto _fbfail1592; }
+    (void)_fbr1599;
+    WVal _parts1610 = _fbr1599; (void)_parts1610;
+    WVal _fba1611 = w_unit(); (void)_fba1611;
+    WVal _fbr1612 = w_unit();
+    WRes _fbe1613 = w_fail("fallback exhausted");
+    bool _fbo1614 = false;
+    if (!_fbo1614) {
+    size_t _fbtx1617 = w_tx_begin();
+    WRes _fld1618 = w_field_get(_ctx09, ".hasYieldAcc"); if (!_fld1618.ok) { _fbe1613 = _fld1618; goto _fbfail1615; }
+    WRes _eq1619 = w_eq_or_fail(_fld1618.val, w_bool(false)); if (!_eq1619.ok) { _fbe1613 = _eq1619; goto _fbfail1615; }
+    WRes _mat1620 = w_list_at(_parts1610, w_int(1LL)); if (!_mat1620.ok) { _fbe1613 = _mat1620; goto _fbfail1615; }
+    WRes _call1621 = w_call(env[8], _mat1620.val); if (!_call1621.ok) { _fbe1613 = _call1621; goto _fbfail1615; }
+    w_tx_commit(_fbtx1617);
+    _fbr1612 = _call1621.val;
+    _fbo1614 = true;
+    goto _fbdone1616;
+    _fbfail1615: ;
+    w_tx_rollback(_fbtx1617);
+    _fbdone1616: ;
     }
-    if (!_fbo1607) { _fbe29 = _fbe1606; goto _fbfail1600; }
-    (void)_fbr1605;
-    WRes _eq1623 = w_eq_or_fail(_fbr1605, w_bool(true)); if (!_eq1623.ok) { _fbe29 = _eq1623; goto _fbfail1600; }
-    WVal _ta1624[2] = {_callNode6, g_OP_CMP_BOOL};
-    WRes _call1625 = w_call(g_isOp, w_tuple_new(2, _ta1624)); if (!_call1625.ok) { _fbe29 = _call1625; goto _fbfail1600; }
-    WVal _asBool1626 = _call1625.val; (void)_asBool1626;
-    WVal _fba1627 = _param24; (void)_fba1627;
-    WVal _fbr1628 = w_unit();
-    WRes _fbe1629 = w_fail("fallback exhausted");
-    bool _fbo1630 = false;
-    if (!_fbo1630) {
-    size_t _fbtx1633 = w_tx_begin();
-    WRes _vd1634 = w_deref(_fba1627); if (!_vd1634.ok) { _fbe1629 = _vd1634; goto _fbfail1631; }
-    if (_vd1634.val.tag != W_VARIANT || strcmp(_vd1634.val.as.var->tag, ".tuple") != 0) { _fbe1629 = w_fail("variant mismatch"); goto _fbfail1631; }
-    WVal _xs1635 = _vd1634.val.as.var->payload; (void)_xs1635;
-    w_tx_commit(_fbtx1633);
-    _fbr1628 = _xs1635;
-    _fbo1630 = true;
-    goto _fbdone1632;
-    _fbfail1631: ;
-    w_tx_rollback(_fbtx1633);
-    _fbdone1632: ;
+    if (!_fbo1614) {
+    WVal _ta1625[2] = {w_bool(false), w_list_empty()};
+    _fbr1612 = w_tuple_new(2, _ta1625);
+    _fbo1614 = true;
     }
-    if (!_fbo1630) {
-    _fbr1628 = w_list_empty();
-    _fbo1630 = true;
+    if (!_fbo1614) { _fbe29 = _fbe1613; goto _fbfail1592; }
+    (void)_fbr1612;
+    WVal _eqr1626 = _fbr1612;
+    WRes _pt1627 = w_tuple_get(_eqr1626, 0); if (!_pt1627.ok) { _fbe29 = _pt1627; goto _fbfail1592; }
+    WVal _okIn1628 = _pt1627.val; (void)_okIn1628;
+    WRes _pt1629 = w_tuple_get(_eqr1626, 1); if (!_pt1629.ok) { _fbe29 = _pt1629; goto _fbfail1592; }
+    WVal _inBrs1630 = _pt1629.val; (void)_inBrs1630;
+    WVal _fba1631 = w_unit(); (void)_fba1631;
+    WVal _fbr1632 = w_unit();
+    WRes _fbe1633 = w_fail("fallback exhausted");
+    bool _fbo1634 = false;
+    if (!_fbo1634) {
+    size_t _fbtx1637 = w_tx_begin();
+    WRes _eq1638 = w_eq_or_fail(_okIn1628, w_bool(true)); if (!_eq1638.ok) { _fbe1633 = _eq1638; goto _fbfail1635; }
+    WRes _mat1639 = w_list_at(_parts1610, w_int(0LL)); if (!_mat1639.ok) { _fbe1633 = _mat1639; goto _fbfail1635; }
+    WVal _ta1640[5] = {_inBrs1630, _mat1639.val, _ctx09, _discard15, _isTail18};
+    WRes _call1641 = w_call(env[9], w_tuple_new(5, _ta1640)); if (!_call1641.ok) { _fbe1633 = _call1641; goto _fbfail1635; }
+    w_tx_commit(_fbtx1637);
+    _fbr1632 = _call1641.val;
+    _fbo1634 = true;
+    goto _fbdone1636;
+    _fbfail1635: ;
+    w_tx_rollback(_fbtx1637);
+    _fbdone1636: ;
     }
-    if (!_fbo1630) { _fbe29 = _fbe1629; goto _fbfail1600; }
-    (void)_fbr1628;
-    WVal _pm1639 = _fbr1628; (void)_pm1639;
-    WRes _mat1640 = w_list_at(_pm1639, w_int(0LL)); if (!_mat1640.ok) { _fbe29 = _mat1640; goto _fbfail1600; }
-    WRes _call1641 = w_call(g_unwrapLevel, _mat1640.val); if (!_call1641.ok) { _fbe29 = _call1641; goto _fbfail1600; }
-    WVal _fba1642 = _call1641.val; (void)_fba1642;
-    WVal _fbr1643 = w_unit();
-    WRes _fbe1644 = w_fail("fallback exhausted");
-    bool _fbo1645 = false;
-    if (!_fbo1645) {
-    size_t _fbtx1648 = w_tx_begin();
-    WRes _vd1649 = w_deref(_fba1642); if (!_vd1649.ok) { _fbe1644 = _vd1649; goto _fbfail1646; }
-    if (_vd1649.val.tag != W_VARIANT || strcmp(_vd1649.val.as.var->tag, ".tuple") != 0) { _fbe1644 = w_fail("variant mismatch"); goto _fbfail1646; }
-    WVal _xs1650 = _vd1649.val.as.var->payload; (void)_xs1650;
-    w_tx_commit(_fbtx1648);
-    _fbr1643 = _xs1650;
-    _fbo1645 = true;
-    goto _fbdone1647;
-    _fbfail1646: ;
-    w_tx_rollback(_fbtx1648);
-    _fbdone1647: ;
+    if (!_fbo1634) {
+    WRes _mat1645 = w_list_at(_parts1610, w_int(0LL)); if (!_mat1645.ok) { _fbe1633 = _mat1645; goto _fbfail1642; }
+    WVal _ta1646[5] = {_mat1645.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1647 = w_call(_callEE26, w_tuple_new(5, _ta1646)); if (!_call1647.ok) { _fbe1633 = _call1647; goto _fbfail1642; }
+    WVal _eqr1648 = _call1647.val;
+    WRes _pt1649 = w_tuple_get(_eqr1648, 0); if (!_pt1649.ok) { _fbe1633 = _pt1649; goto _fbfail1642; }
+    WVal _xv1650 = _pt1649.val; (void)_xv1650;
+    WRes _pt1651 = w_tuple_get(_eqr1648, 1); if (!_pt1651.ok) { _fbe1633 = _pt1651; goto _fbfail1642; }
+    WVal _c11652 = _pt1651.val; (void)_c11652;
+    WRes _mat1653 = w_list_at(_parts1610, w_int(1LL)); if (!_mat1653.ok) { _fbe1633 = _mat1653; goto _fbfail1642; }
+    WVal _ta1654[5] = {_mat1653.val, _c11652, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1655 = w_call(_callEE26, w_tuple_new(5, _ta1654)); if (!_call1655.ok) { _fbe1633 = _call1655; goto _fbfail1642; }
+    WVal _eqr1656 = _call1655.val;
+    WRes _pt1657 = w_tuple_get(_eqr1656, 0); if (!_pt1657.ok) { _fbe1633 = _pt1657; goto _fbfail1642; }
+    WVal _fv1658 = _pt1657.val; (void)_fv1658;
+    WRes _pt1659 = w_tuple_get(_eqr1656, 1); if (!_pt1659.ok) { _fbe1633 = _pt1659; goto _fbfail1642; }
+    WVal _c21660 = _pt1659.val; (void)_c21660;
+    WVal _ta1661[2] = {_c21660, w_str_new("pipe", 4)};
+    WRes _call1662 = w_call(env[2], w_tuple_new(2, _ta1661)); if (!_call1662.ok) { _fbe1633 = _call1662; goto _fbfail1642; }
+    WVal _eqr1663 = _call1662.val;
+    WRes _pt1664 = w_tuple_get(_eqr1663, 0); if (!_pt1664.ok) { _fbe1633 = _pt1664; goto _fbfail1642; }
+    WVal _r1665 = _pt1664.val; (void)_r1665;
+    WRes _pt1666 = w_tuple_get(_eqr1663, 1); if (!_pt1666.ok) { _fbe1633 = _pt1666; goto _fbfail1642; }
+    WVal _c31667 = _pt1666.val; (void)_c31667;
+    WRes _add1668 = w_add(_xv1650, w_str_new("); ", 3)); if (!_add1668.ok) { _fbe1633 = _add1668; goto _fbfail1642; }
+    WRes _add1669 = w_add(w_str_new(", ", 2), _add1668.val); if (!_add1669.ok) { _fbe1633 = _add1669; goto _fbfail1642; }
+    WRes _add1670 = w_add(_fv1658, _add1669.val); if (!_add1670.ok) { _fbe1633 = _add1670; goto _fbfail1642; }
+    WRes _add1671 = w_add(w_str_new(" = w_call(", 10), _add1670.val); if (!_add1671.ok) { _fbe1633 = _add1671; goto _fbfail1642; }
+    WRes _add1672 = w_add(_r1665, _add1671.val); if (!_add1672.ok) { _fbe1633 = _add1672; goto _fbfail1642; }
+    WRes _add1673 = w_add(w_str_new("WRes ", 5), _add1672.val); if (!_add1673.ok) { _fbe1633 = _add1673; goto _fbfail1642; }
+    WVal _ta1674[3] = {_c31667, _add1673.val, _r1665};
+    WRes _call1675 = w_call(env[3], w_tuple_new(3, _ta1674)); if (!_call1675.ok) { _fbe1633 = _call1675; goto _fbfail1642; }
+    WVal _c41676 = _call1675.val; (void)_c41676;
+    WRes _add1677 = w_add(_r1665, w_str_new(".val", 4)); if (!_add1677.ok) { _fbe1633 = _add1677; goto _fbfail1642; }
+    WVal _ta1678[2] = {_add1677.val, _c41676};
+    _fbr1632 = w_tuple_new(2, _ta1678);
+    _fbo1634 = true;
+    goto _fbdone1643;
+    _fbfail1642: ;
+    _fbdone1643: ;
     }
-    if (!_fbo1645) {
-    WRes _mat1654 = w_list_at(_pm1639, w_int(0LL)); if (!_mat1654.ok) { _fbe1644 = _mat1654; goto _fbfail1651; }
-    WVal _la1655[1] = {_mat1654.val};
-    _fbr1643 = w_list_new(1, _la1655);
-    _fbo1645 = true;
-    goto _fbdone1652;
-    _fbfail1651: ;
-    _fbdone1652: ;
-    }
-    if (!_fbo1645) { _fbe29 = _fbe1644; goto _fbfail1600; }
-    (void)_fbr1643;
-    WVal _opsM1656 = _fbr1643; (void)_opsM1656;
-    WRes _mat1657 = w_list_at(_pm1639, w_int(1LL)); if (!_mat1657.ok) { _fbe29 = _mat1657; goto _fbfail1600; }
-    WRes _call1658 = w_call(g_unwrapLevel, _mat1657.val); if (!_call1658.ok) { _fbe29 = _call1658; goto _fbfail1600; }
-    WVal _fba1659 = _call1658.val; (void)_fba1659;
-    WVal _fbr1660 = w_unit();
-    WRes _fbe1661 = w_fail("fallback exhausted");
-    bool _fbo1662 = false;
-    if (!_fbo1662) {
-    size_t _fbtx1665 = w_tx_begin();
-    WRes _vd1666 = w_deref(_fba1659); if (!_vd1666.ok) { _fbe1661 = _vd1666; goto _fbfail1663; }
-    if (_vd1666.val.tag != W_VARIANT || strcmp(_vd1666.val.as.var->tag, ".tuple") != 0) { _fbe1661 = w_fail("variant mismatch"); goto _fbfail1663; }
-    WVal _xs1667 = _vd1666.val.as.var->payload; (void)_xs1667;
-    w_tx_commit(_fbtx1665);
-    _fbr1660 = _xs1667;
-    _fbo1662 = true;
-    goto _fbdone1664;
-    _fbfail1663: ;
-    w_tx_rollback(_fbtx1665);
-    _fbdone1664: ;
-    }
-    if (!_fbo1662) {
-    WRes _mat1671 = w_list_at(_pm1639, w_int(1LL)); if (!_mat1671.ok) { _fbe1661 = _mat1671; goto _fbfail1668; }
-    WVal _la1672[1] = {_mat1671.val};
-    _fbr1660 = w_list_new(1, _la1672);
-    _fbo1662 = true;
-    goto _fbdone1669;
-    _fbfail1668: ;
-    _fbdone1669: ;
-    }
-    if (!_fbo1662) { _fbe29 = _fbe1661; goto _fbfail1600; }
-    (void)_fbr1660;
-    WVal _valsM1673 = _fbr1660; (void)_valsM1673;
-    WRes _al1674 = w_alloc(W_LT_LOCAL, _fbown1603, true, w_list_empty(), false); if (!_al1674.ok) { _fbe29 = _al1674; goto _fbfail1600; }
-    WVal _cvals1675 = _al1674.val; (void)_cvals1675;
-    WRes _al1676 = w_alloc(W_LT_LOCAL, _fbown1603, true, _ctx09, false); if (!_al1676.ok) { _fbe29 = _al1676; goto _fbfail1600; }
-    WVal _cCur1677 = _al1676.val; (void)_cCur1677;
-    WRes _fdi1678 = w_deref(_valsM1673); if (!_fdi1678.ok) { _fbe29 = _fdi1678; goto _fbfail1600; }
-    if (_fdi1678.val.tag == W_LIST) {
-    WList *_fl1679 = _fdi1678.val.as.list;
-    for (size_t _fi1680 = 0; _fi1680 < _fl1679->len; _fi1680++) {
-    WVal _fit1681 = w_list_get_unchecked(_fl1679, _fi1680); (void)_fit1681;
-    WVal _v1682 = _fit1681; (void)_v1682;
-    WRes _fld1683 = w_field_get(_cCur1677, ".get"); if (!_fld1683.ok) { _fbe29 = _fld1683; goto _fbfail1600; }
-    WVal _ta1684[5] = {_v1682, _fld1683.val, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1685 = w_call(_callEE26, w_tuple_new(5, _ta1684)); if (!_call1685.ok) { _fbe29 = _call1685; goto _fbfail1600; }
-    WVal _eqr1686 = _call1685.val;
-    WRes _pt1687 = w_tuple_get(_eqr1686, 0); if (!_pt1687.ok) { _fbe29 = _pt1687; goto _fbfail1600; }
-    WVal _ev1688 = _pt1687.val; (void)_ev1688;
-    WRes _pt1689 = w_tuple_get(_eqr1686, 1); if (!_pt1689.ok) { _fbe29 = _pt1689; goto _fbfail1600; }
-    WVal _cn1690 = _pt1689.val; (void)_cn1690;
-    WRes _fld1691 = w_field_get(_cvals1675, ".get"); if (!_fld1691.ok) { _fbe29 = _fld1691; goto _fbfail1600; }
-    WRes _bi1692 = w_list_append(_fld1691.val, _ev1688); if (!_bi1692.ok) { _fbe29 = _bi1692; goto _fbfail1600; }
-    WRes _wr1693 = w_write_ref(_cvals1675, _bi1692.val); if (!_wr1693.ok) { _fbe29 = _wr1693; goto _fbfail1600; }
-    WRes _wr1694 = w_write_ref(_cCur1677, _cn1690); if (!_wr1694.ok) { _fbe29 = _wr1694; goto _fbfail1600; }
-    }
-    } else {
-    WVal _cl1695 = w_closure_new_empty(w_for_body_276, 3, "for_body");
-    _cl1695.as.cl->env[0] = _callEE26;
-    _cl1695.as.cl->env[1] = _cCur1677;
-    _cl1695.as.cl->env[2] = _cvals1675;
-    WRes _for1697 = w_for_each(_fdi1678.val, _cl1695); if (!_for1697.ok) { _fbe29 = _for1697; goto _fbfail1600; }
-    }
-    WVal _fba1698 = w_unit(); (void)_fba1698;
-    WVal _fbr1699 = w_unit();
-    WRes _fbe1700 = w_fail("fallback exhausted");
-    bool _fbo1701 = false;
-    if (!_fbo1701) {
-    size_t _fbtx1704 = w_tx_begin();
-    uint32_t _fbown1705 = w_new_owner(_fbown1603, false);
-    WRes _eq1706 = w_eq_or_fail(_asBool1626, w_bool(false)); if (!_eq1706.ok) { _fbe1700 = _eq1706; goto _fbfail1702; }
-    WRes _al1707 = w_alloc(W_LT_LOCAL, _fbown1705, true, w_int(0LL), false); if (!_al1707.ok) { _fbe1700 = _al1707; goto _fbfail1702; }
-    WVal _i1708 = _al1707.val; (void)_i1708;
-    WRes _fdi1709 = w_deref(_opsM1656); if (!_fdi1709.ok) { _fbe1700 = _fdi1709; goto _fbfail1702; }
-    if (_fdi1709.val.tag == W_LIST) {
-    WList *_fl1710 = _fdi1709.val.as.list;
-    for (size_t _fi1711 = 0; _fi1711 < _fl1710->len; _fi1711++) {
-    WVal _fit1712 = w_list_get_unchecked(_fl1710, _fi1711); (void)_fit1712;
-    WVal _opN1713 = _fit1712; (void)_opN1713;
-    WRes _call1714 = w_call(g_stripLitQuotes, _opN1713); if (!_call1714.ok) { _fbe1700 = _call1714; goto _fbfail1702; }
-    WVal _osym1715 = _call1714.val; (void)_osym1715;
-    WRes _fld1716 = w_field_get(_cCur1677, ".get"); if (!_fld1716.ok) { _fbe1700 = _fld1716; goto _fbfail1702; }
-    WVal _ta1717[2] = {_fld1716.val, w_str_new("cmp", 3)};
-    WRes _call1718 = w_call(env[2], w_tuple_new(2, _ta1717)); if (!_call1718.ok) { _fbe1700 = _call1718; goto _fbfail1702; }
-    WVal _eqr1719 = _call1718.val;
-    WRes _pt1720 = w_tuple_get(_eqr1719, 0); if (!_pt1720.ok) { _fbe1700 = _pt1720; goto _fbfail1702; }
-    WVal _r1721 = _pt1720.val; (void)_r1721;
-    WRes _pt1722 = w_tuple_get(_eqr1719, 1); if (!_pt1722.ok) { _fbe1700 = _pt1722; goto _fbfail1702; }
-    WVal _c21723 = _pt1722.val; (void)_c21723;
-    WRes _call1724 = w_call(g_cEscapeStr, _osym1715); if (!_call1724.ok) { _fbe1700 = _call1724; goto _fbfail1702; }
-    WRes _fld1725 = w_field_get(_cvals1675, ".get"); if (!_fld1725.ok) { _fbe1700 = _fld1725; goto _fbfail1702; }
-    WRes _fld1726 = w_field_get(_i1708, ".get"); if (!_fld1726.ok) { _fbe1700 = _fld1726; goto _fbfail1702; }
-    WRes _mat1727 = w_list_at(_fld1725.val, _fld1726.val); if (!_mat1727.ok) { _fbe1700 = _mat1727; goto _fbfail1702; }
-    WRes _fld1728 = w_field_get(_cvals1675, ".get"); if (!_fld1728.ok) { _fbe1700 = _fld1728; goto _fbfail1702; }
-    WRes _fld1729 = w_field_get(_i1708, ".get"); if (!_fld1729.ok) { _fbe1700 = _fld1729; goto _fbfail1702; }
-    WRes _add1730 = w_add(_fld1729.val, w_int(1LL)); if (!_add1730.ok) { _fbe1700 = _add1730; goto _fbfail1702; }
-    WRes _mat1731 = w_list_at(_fld1728.val, _add1730.val); if (!_mat1731.ok) { _fbe1700 = _mat1731; goto _fbfail1702; }
-    WRes _add1732 = w_add(_mat1731.val, w_str_new(", false); ", 10)); if (!_add1732.ok) { _fbe1700 = _add1732; goto _fbfail1702; }
-    WRes _add1733 = w_add(w_str_new(", ", 2), _add1732.val); if (!_add1733.ok) { _fbe1700 = _add1733; goto _fbfail1702; }
-    WRes _add1734 = w_add(_mat1727.val, _add1733.val); if (!_add1734.ok) { _fbe1700 = _add1734; goto _fbfail1702; }
-    WRes _add1735 = w_add(w_str_new(", ", 2), _add1734.val); if (!_add1735.ok) { _fbe1700 = _add1735; goto _fbfail1702; }
-    WRes _add1736 = w_add(_call1724.val, _add1735.val); if (!_add1736.ok) { _fbe1700 = _add1736; goto _fbfail1702; }
-    WRes _add1737 = w_add(w_str_new(" = w_cmp_op(", 12), _add1736.val); if (!_add1737.ok) { _fbe1700 = _add1737; goto _fbfail1702; }
-    WRes _add1738 = w_add(_r1721, _add1737.val); if (!_add1738.ok) { _fbe1700 = _add1738; goto _fbfail1702; }
-    WRes _add1739 = w_add(w_str_new("WRes ", 5), _add1738.val); if (!_add1739.ok) { _fbe1700 = _add1739; goto _fbfail1702; }
-    WVal _ta1740[3] = {_c21723, _add1739.val, _r1721};
-    WRes _call1741 = w_call(env[3], w_tuple_new(3, _ta1740)); if (!_call1741.ok) { _fbe1700 = _call1741; goto _fbfail1702; }
-    WRes _wr1742 = w_write_ref(_cCur1677, _call1741.val); if (!_wr1742.ok) { _fbe1700 = _wr1742; goto _fbfail1702; }
-    WRes _cwr1743 = w_compound_assign("+", _i1708, w_int(1LL)); if (!_cwr1743.ok) { _fbe1700 = _cwr1743; goto _fbfail1702; }
-    }
-    } else {
-    WVal _cl1744 = w_closure_new_empty(w_for_body_277, 5, "for_body");
-    _cl1744.as.cl->env[0] = env[2];
-    _cl1744.as.cl->env[1] = _cCur1677;
-    _cl1744.as.cl->env[2] = env[3];
-    _cl1744.as.cl->env[3] = _cvals1675;
-    _cl1744.as.cl->env[4] = _i1708;
-    WRes _for1746 = w_for_each(_fdi1709.val, _cl1744); if (!_for1746.ok) { _fbe1700 = _for1746; goto _fbfail1702; }
-    }
-    WRes _fld1747 = w_field_get(_cvals1675, ".get"); if (!_fld1747.ok) { _fbe1700 = _fld1747; goto _fbfail1702; }
-    WRes _mat1748 = w_list_at(_fld1747.val, w_int(0LL)); if (!_mat1748.ok) { _fbe1700 = _mat1748; goto _fbfail1702; }
-    WRes _fld1749 = w_field_get(_cCur1677, ".get"); if (!_fld1749.ok) { _fbe1700 = _fld1749; goto _fbfail1702; }
-    WVal _ta1750[2] = {_mat1748.val, _fld1749.val};
-    WRes _esc1751 = w_check_no_escape_from_owner(w_tuple_new(2, _ta1750), _fbown1705);
-    if (!_esc1751.ok) { _fbe1700 = _esc1751; goto _fbfail1702; }
-    w_close_owner(_fbown1705);
-    w_tx_commit(_fbtx1704);
-    _fbr1699 = w_tuple_new(2, _ta1750);
-    _fbo1701 = true;
-    goto _fbdone1703;
-    _fbfail1702: ;
-    w_close_owner(_fbown1705);
-    w_tx_rollback(_fbtx1704);
-    _fbdone1703: ;
-    }
-    if (!_fbo1701) {
-    uint32_t _fbown1755 = w_new_owner(_fbown1603, false);
-    WRes _fld1756 = w_field_get(_cCur1677, ".get"); if (!_fld1756.ok) { _fbe1700 = _fld1756; goto _fbfail1752; }
-    WVal _ta1757[2] = {_fld1756.val, w_str_new("cb", 2)};
-    WRes _call1758 = w_call(env[2], w_tuple_new(2, _ta1757)); if (!_call1758.ok) { _fbe1700 = _call1758; goto _fbfail1752; }
-    WVal _eqr1759 = _call1758.val;
-    WRes _pt1760 = w_tuple_get(_eqr1759, 0); if (!_pt1760.ok) { _fbe1700 = _pt1760; goto _fbfail1752; }
-    WVal _resB1761 = _pt1760.val; (void)_resB1761;
-    WRes _pt1762 = w_tuple_get(_eqr1759, 1); if (!_pt1762.ok) { _fbe1700 = _pt1762; goto _fbfail1752; }
-    WVal _c11763 = _pt1762.val; (void)_c11763;
-    WRes _add1764 = w_add(_resB1761, w_str_new(" = true;", 8)); if (!_add1764.ok) { _fbe1700 = _add1764; goto _fbfail1752; }
-    WRes _add1765 = w_add(w_str_new("bool ", 5), _add1764.val); if (!_add1765.ok) { _fbe1700 = _add1765; goto _fbfail1752; }
-    WVal _ta1766[2] = {_c11763, _add1765.val};
-    WRes _call1767 = w_call(env[4], w_tuple_new(2, _ta1766)); if (!_call1767.ok) { _fbe1700 = _call1767; goto _fbfail1752; }
-    WRes _wr1768 = w_write_ref(_cCur1677, _call1767.val); if (!_wr1768.ok) { _fbe1700 = _wr1768; goto _fbfail1752; }
-    WRes _al1769 = w_alloc(W_LT_LOCAL, _fbown1755, true, w_int(0LL), false); if (!_al1769.ok) { _fbe1700 = _al1769; goto _fbfail1752; }
-    WVal _i1770 = _al1769.val; (void)_i1770;
-    WRes _fdi1771 = w_deref(_opsM1656); if (!_fdi1771.ok) { _fbe1700 = _fdi1771; goto _fbfail1752; }
-    if (_fdi1771.val.tag == W_LIST) {
-    WList *_fl1772 = _fdi1771.val.as.list;
-    for (size_t _fi1773 = 0; _fi1773 < _fl1772->len; _fi1773++) {
-    WVal _fit1774 = w_list_get_unchecked(_fl1772, _fi1773); (void)_fit1774;
-    WVal _opN1775 = _fit1774; (void)_opN1775;
-    WRes _call1776 = w_call(g_stripLitQuotes, _opN1775); if (!_call1776.ok) { _fbe1700 = _call1776; goto _fbfail1752; }
-    WVal _osym1777 = _call1776.val; (void)_osym1777;
-    WRes _fld1778 = w_field_get(_cCur1677, ".get"); if (!_fld1778.ok) { _fbe1700 = _fld1778; goto _fbfail1752; }
-    WVal _ta1779[2] = {_fld1778.val, w_str_new("cmp", 3)};
-    WRes _call1780 = w_call(env[2], w_tuple_new(2, _ta1779)); if (!_call1780.ok) { _fbe1700 = _call1780; goto _fbfail1752; }
-    WVal _eqr1781 = _call1780.val;
-    WRes _pt1782 = w_tuple_get(_eqr1781, 0); if (!_pt1782.ok) { _fbe1700 = _pt1782; goto _fbfail1752; }
-    WVal _r1783 = _pt1782.val; (void)_r1783;
-    WRes _pt1784 = w_tuple_get(_eqr1781, 1); if (!_pt1784.ok) { _fbe1700 = _pt1784; goto _fbfail1752; }
-    WVal _c21785 = _pt1784.val; (void)_c21785;
-    WVal _fba1786 = w_unit(); (void)_fba1786;
-    WVal _fbr1787 = w_unit();
-    WRes _fbe1788 = w_fail("fallback exhausted");
-    bool _fbo1789 = false;
-    if (!_fbo1789) {
-    size_t _fbtx1792 = w_tx_begin();
-    WRes _fld1793 = w_field_get(_c21785, ".failLabel"); if (!_fld1793.ok) { _fbe1788 = _fld1793; goto _fbfail1790; }
-    WRes _fld1794 = w_field_get(_fld1793.val, ".length"); if (!_fld1794.ok) { _fbe1788 = _fld1794; goto _fbfail1790; }
-    WRes _cmp1795 = w_cmp_op(">", _fld1794.val, w_int(0LL), false); if (!_cmp1795.ok) { _fbe1788 = _cmp1795; goto _fbfail1790; }
-    WRes _fld1796 = w_field_get(_c21785, ".failResVar"); if (!_fld1796.ok) { _fbe1788 = _fld1796; goto _fbfail1790; }
-    WRes _fld1797 = w_field_get(_c21785, ".failLabel"); if (!_fld1797.ok) { _fbe1788 = _fld1797; goto _fbfail1790; }
-    WRes _add1798 = w_add(_fld1797.val, w_str_new("; }", 3)); if (!_add1798.ok) { _fbe1788 = _add1798; goto _fbfail1790; }
-    WRes _add1799 = w_add(w_str_new("; goto ", 7), _add1798.val); if (!_add1799.ok) { _fbe1788 = _add1799; goto _fbfail1790; }
-    WRes _add1800 = w_add(_r1783, _add1799.val); if (!_add1800.ok) { _fbe1788 = _add1800; goto _fbfail1790; }
-    WRes _add1801 = w_add(w_str_new(" = ", 3), _add1800.val); if (!_add1801.ok) { _fbe1788 = _add1801; goto _fbfail1790; }
-    WRes _add1802 = w_add(_fld1796.val, _add1801.val); if (!_add1802.ok) { _fbe1788 = _add1802; goto _fbfail1790; }
-    WRes _add1803 = w_add(w_str_new(".ok) { ", 7), _add1802.val); if (!_add1803.ok) { _fbe1788 = _add1803; goto _fbfail1790; }
-    WRes _add1804 = w_add(_r1783, _add1803.val); if (!_add1804.ok) { _fbe1788 = _add1804; goto _fbfail1790; }
-    WRes _add1805 = w_add(w_str_new("if (!", 5), _add1804.val); if (!_add1805.ok) { _fbe1788 = _add1805; goto _fbfail1790; }
-    w_tx_commit(_fbtx1792);
-    _fbr1787 = _add1805.val;
-    _fbo1789 = true;
-    goto _fbdone1791;
-    _fbfail1790: ;
-    w_tx_rollback(_fbtx1792);
-    _fbdone1791: ;
-    }
-    if (!_fbo1789) {
-    WRes _add1809 = w_add(_r1783, w_str_new(";", 1)); if (!_add1809.ok) { _fbe1788 = _add1809; goto _fbfail1806; }
-    WRes _add1810 = w_add(w_str_new(".ok) return ", 12), _add1809.val); if (!_add1810.ok) { _fbe1788 = _add1810; goto _fbfail1806; }
-    WRes _add1811 = w_add(_r1783, _add1810.val); if (!_add1811.ok) { _fbe1788 = _add1811; goto _fbfail1806; }
-    WRes _add1812 = w_add(w_str_new("if (!", 5), _add1811.val); if (!_add1812.ok) { _fbe1788 = _add1812; goto _fbfail1806; }
-    _fbr1787 = _add1812.val;
-    _fbo1789 = true;
-    goto _fbdone1807;
-    _fbfail1806: ;
-    _fbdone1807: ;
-    }
-    if (!_fbo1789) { _fbe1700 = _fbe1788; goto _fbfail1752; }
-    (void)_fbr1787;
-    WVal _failPart1813 = _fbr1787; (void)_failPart1813;
-    WRes _call1814 = w_call(g_cEscapeStr, _osym1777); if (!_call1814.ok) { _fbe1700 = _call1814; goto _fbfail1752; }
-    WRes _fld1815 = w_field_get(_cvals1675, ".get"); if (!_fld1815.ok) { _fbe1700 = _fld1815; goto _fbfail1752; }
-    WRes _fld1816 = w_field_get(_i1770, ".get"); if (!_fld1816.ok) { _fbe1700 = _fld1816; goto _fbfail1752; }
-    WRes _mat1817 = w_list_at(_fld1815.val, _fld1816.val); if (!_mat1817.ok) { _fbe1700 = _mat1817; goto _fbfail1752; }
-    WRes _fld1818 = w_field_get(_cvals1675, ".get"); if (!_fld1818.ok) { _fbe1700 = _fld1818; goto _fbfail1752; }
-    WRes _fld1819 = w_field_get(_i1770, ".get"); if (!_fld1819.ok) { _fbe1700 = _fld1819; goto _fbfail1752; }
-    WRes _add1820 = w_add(_fld1819.val, w_int(1LL)); if (!_add1820.ok) { _fbe1700 = _add1820; goto _fbfail1752; }
-    WRes _mat1821 = w_list_at(_fld1818.val, _add1820.val); if (!_mat1821.ok) { _fbe1700 = _mat1821; goto _fbfail1752; }
-    WRes _add1822 = w_add(_r1783, w_str_new(".val.as.b; }", 12)); if (!_add1822.ok) { _fbe1700 = _add1822; goto _fbfail1752; }
-    WRes _add1823 = w_add(w_str_new(" = ", 3), _add1822.val); if (!_add1823.ok) { _fbe1700 = _add1823; goto _fbfail1752; }
-    WRes _add1824 = w_add(_resB1761, _add1823.val); if (!_add1824.ok) { _fbe1700 = _add1824; goto _fbfail1752; }
-    WRes _add1825 = w_add(w_str_new(" ", 1), _add1824.val); if (!_add1825.ok) { _fbe1700 = _add1825; goto _fbfail1752; }
-    WRes _add1826 = w_add(_failPart1813, _add1825.val); if (!_add1826.ok) { _fbe1700 = _add1826; goto _fbfail1752; }
-    WRes _add1827 = w_add(w_str_new(", true); ", 9), _add1826.val); if (!_add1827.ok) { _fbe1700 = _add1827; goto _fbfail1752; }
-    WRes _add1828 = w_add(_mat1821.val, _add1827.val); if (!_add1828.ok) { _fbe1700 = _add1828; goto _fbfail1752; }
-    WRes _add1829 = w_add(w_str_new(", ", 2), _add1828.val); if (!_add1829.ok) { _fbe1700 = _add1829; goto _fbfail1752; }
-    WRes _add1830 = w_add(_mat1817.val, _add1829.val); if (!_add1830.ok) { _fbe1700 = _add1830; goto _fbfail1752; }
-    WRes _add1831 = w_add(w_str_new(", ", 2), _add1830.val); if (!_add1831.ok) { _fbe1700 = _add1831; goto _fbfail1752; }
-    WRes _add1832 = w_add(_call1814.val, _add1831.val); if (!_add1832.ok) { _fbe1700 = _add1832; goto _fbfail1752; }
-    WRes _add1833 = w_add(w_str_new(" = w_cmp_op(", 12), _add1832.val); if (!_add1833.ok) { _fbe1700 = _add1833; goto _fbfail1752; }
-    WRes _add1834 = w_add(_r1783, _add1833.val); if (!_add1834.ok) { _fbe1700 = _add1834; goto _fbfail1752; }
-    WRes _add1835 = w_add(w_str_new(") { WRes ", 9), _add1834.val); if (!_add1835.ok) { _fbe1700 = _add1835; goto _fbfail1752; }
-    WRes _add1836 = w_add(_resB1761, _add1835.val); if (!_add1836.ok) { _fbe1700 = _add1836; goto _fbfail1752; }
-    WRes _add1837 = w_add(w_str_new("if (", 4), _add1836.val); if (!_add1837.ok) { _fbe1700 = _add1837; goto _fbfail1752; }
-    WVal _ta1838[2] = {_c21785, _add1837.val};
-    WRes _call1839 = w_call(env[4], w_tuple_new(2, _ta1838)); if (!_call1839.ok) { _fbe1700 = _call1839; goto _fbfail1752; }
-    WVal _c31840 = _call1839.val; (void)_c31840;
-    WVal _fba1841 = w_unit(); (void)_fba1841;
-    WVal _fbr1842 = w_unit();
-    WRes _fbe1843 = w_fail("fallback exhausted");
-    bool _fbo1844 = false;
-    if (!_fbo1844) {
-    size_t _fbtx1847 = w_tx_begin();
-    WRes _fld1848 = w_field_get(_c21785, ".failLabel"); if (!_fld1848.ok) { _fbe1843 = _fld1848; goto _fbfail1845; }
-    WRes _fld1849 = w_field_get(_fld1848.val, ".length"); if (!_fld1849.ok) { _fbe1843 = _fld1849; goto _fbfail1845; }
-    WRes _cmp1850 = w_cmp_op(">", _fld1849.val, w_int(0LL), false); if (!_cmp1850.ok) { _fbe1843 = _cmp1850; goto _fbfail1845; }
-    WRes _fld1851 = w_field_get(_c31840, ".localsMap"); if (!_fld1851.ok) { _fbe1843 = _fld1851; goto _fbfail1845; }
-    WRes _fld1852 = w_field_get(_c31840, ".lines"); if (!_fld1852.ok) { _fbe1843 = _fld1852; goto _fbfail1845; }
-    WRes _fld1853 = w_field_get(_c31840, ".tmpCounter"); if (!_fld1853.ok) { _fbe1843 = _fld1853; goto _fbfail1845; }
-    WRes _fld1854 = w_field_get(_c31840, ".ownerVar"); if (!_fld1854.ok) { _fbe1843 = _fld1854; goto _fbfail1845; }
-    WRes _fld1855 = w_field_get(_c31840, ".tcoUsed"); if (!_fld1855.ok) { _fbe1843 = _fld1855; goto _fbfail1845; }
-    WVal _ta1856[7] = {_c31840, _fld1851.val, _fld1852.val, _fld1853.val, _fld1854.val, w_bool(true), _fld1855.val};
-    WRes _call1857 = w_call(env[10], w_tuple_new(7, _ta1856)); if (!_call1857.ok) { _fbe1843 = _call1857; goto _fbfail1845; }
-    w_tx_commit(_fbtx1847);
-    _fbr1842 = _call1857.val;
-    _fbo1844 = true;
-    goto _fbdone1846;
-    _fbfail1845: ;
-    w_tx_rollback(_fbtx1847);
-    _fbdone1846: ;
-    }
-    if (!_fbo1844) {
-    _fbr1842 = _c31840;
-    _fbo1844 = true;
-    }
-    if (!_fbo1844) { _fbe1700 = _fbe1843; goto _fbfail1752; }
-    (void)_fbr1842;
-    WRes _wr1861 = w_write_ref(_cCur1677, _fbr1842); if (!_wr1861.ok) { _fbe1700 = _wr1861; goto _fbfail1752; }
-    WRes _cwr1862 = w_compound_assign("+", _i1770, w_int(1LL)); if (!_cwr1862.ok) { _fbe1700 = _cwr1862; goto _fbfail1752; }
-    }
-    } else {
-    WVal _cl1863 = w_closure_new_empty(w_for_body_278, 7, "for_body");
-    _cl1863.as.cl->env[0] = env[2];
-    _cl1863.as.cl->env[1] = _cCur1677;
-    _cl1863.as.cl->env[2] = env[4];
-    _cl1863.as.cl->env[3] = _resB1761;
-    _cl1863.as.cl->env[4] = _cvals1675;
-    _cl1863.as.cl->env[5] = _i1770;
-    _cl1863.as.cl->env[6] = env[10];
-    WRes _for1865 = w_for_each(_fdi1771.val, _cl1863); if (!_for1865.ok) { _fbe1700 = _for1865; goto _fbfail1752; }
-    }
-    WRes _add1866 = w_add(_resB1761, w_str_new(")", 1)); if (!_add1866.ok) { _fbe1700 = _add1866; goto _fbfail1752; }
-    WRes _add1867 = w_add(w_str_new("w_bool(", 7), _add1866.val); if (!_add1867.ok) { _fbe1700 = _add1867; goto _fbfail1752; }
-    WRes _fld1868 = w_field_get(_cCur1677, ".get"); if (!_fld1868.ok) { _fbe1700 = _fld1868; goto _fbfail1752; }
-    WVal _ta1869[2] = {_add1867.val, _fld1868.val};
-    WRes _esc1870 = w_check_no_escape_from_owner(w_tuple_new(2, _ta1869), _fbown1755);
-    if (!_esc1870.ok) { _fbe1700 = _esc1870; goto _fbfail1752; }
-    w_close_owner(_fbown1755);
-    _fbr1699 = w_tuple_new(2, _ta1869);
-    _fbo1701 = true;
-    goto _fbdone1753;
-    _fbfail1752: ;
-    w_close_owner(_fbown1755);
-    _fbdone1753: ;
-    }
-    if (!_fbo1701) { _fbe29 = _fbe1700; goto _fbfail1600; }
-    (void)_fbr1699;
-    WRes _esc1871 = w_check_no_escape_from_owner(_fbr1699, _fbown1603);
-    if (!_esc1871.ok) { _fbe29 = _esc1871; goto _fbfail1600; }
-    w_close_owner(_fbown1603);
-    w_tx_commit(_fbtx1602);
-    _fbr28 = _fbr1699;
+    if (!_fbo1634) { _fbe29 = _fbe1633; goto _fbfail1592; }
+    (void)_fbr1632;
+    w_tx_commit(_fbtx1594);
+    _fbr28 = _fbr1632;
     _fbo30 = true;
-    goto _fbdone1601;
-    _fbfail1600: ;
-    w_close_owner(_fbown1603);
-    w_tx_rollback(_fbtx1602);
-    _fbdone1601: ;
+    goto _fbdone1593;
+    _fbfail1592: ;
+    w_tx_rollback(_fbtx1594);
+    _fbdone1593: ;
     }
     if (!_fbo30) {
-    size_t _fbtx1874 = w_tx_begin();
-    WVal _fba1875 = w_unit(); (void)_fba1875;
-    WVal _fbr1876 = w_unit();
-    WRes _fbe1877 = w_fail("fallback exhausted");
-    bool _fbo1878 = false;
-    if (!_fbo1878) {
-    size_t _fbtx1881 = w_tx_begin();
-    WVal _ta1882[2] = {_callNode6, g_OP_IN_FAIL};
-    WRes _call1883 = w_call(g_isOp, w_tuple_new(2, _ta1882)); if (!_call1883.ok) { _fbe1877 = _call1883; goto _fbfail1879; }
-    WRes _eq1884 = w_eq_or_fail(_call1883.val, w_bool(true)); if (!_eq1884.ok) { _fbe1877 = _eq1884; goto _fbfail1879; }
-    w_tx_commit(_fbtx1881);
-    _fbr1876 = w_bool(true);
-    _fbo1878 = true;
-    goto _fbdone1880;
-    _fbfail1879: ;
-    w_tx_rollback(_fbtx1881);
-    _fbdone1880: ;
+    size_t _fbtx1681 = w_tx_begin();
+    uint32_t _fbown1682 = w_new_owner(0, false);
+    WVal _fba1683 = w_unit(); (void)_fba1683;
+    WVal _fbr1684 = w_unit();
+    WRes _fbe1685 = w_fail("fallback exhausted");
+    bool _fbo1686 = false;
+    if (!_fbo1686) {
+    size_t _fbtx1689 = w_tx_begin();
+    WVal _ta1690[2] = {_callNode6, g_OP_CMP_FAIL};
+    WRes _call1691 = w_call(g_isOp, w_tuple_new(2, _ta1690)); if (!_call1691.ok) { _fbe1685 = _call1691; goto _fbfail1687; }
+    WRes _eq1692 = w_eq_or_fail(_call1691.val, w_bool(true)); if (!_eq1692.ok) { _fbe1685 = _eq1692; goto _fbfail1687; }
+    w_tx_commit(_fbtx1689);
+    _fbr1684 = w_bool(true);
+    _fbo1686 = true;
+    goto _fbdone1688;
+    _fbfail1687: ;
+    w_tx_rollback(_fbtx1689);
+    _fbdone1688: ;
     }
-    if (!_fbo1878) {
-    size_t _fbtx1887 = w_tx_begin();
-    WVal _ta1888[2] = {_callNode6, g_OP_IN_BOOL};
-    WRes _call1889 = w_call(g_isOp, w_tuple_new(2, _ta1888)); if (!_call1889.ok) { _fbe1877 = _call1889; goto _fbfail1885; }
-    WRes _eq1890 = w_eq_or_fail(_call1889.val, w_bool(true)); if (!_eq1890.ok) { _fbe1877 = _eq1890; goto _fbfail1885; }
-    w_tx_commit(_fbtx1887);
-    _fbr1876 = w_bool(true);
-    _fbo1878 = true;
+    if (!_fbo1686) {
+    size_t _fbtx1695 = w_tx_begin();
+    WVal _ta1696[2] = {_callNode6, g_OP_CMP_BOOL};
+    WRes _call1697 = w_call(g_isOp, w_tuple_new(2, _ta1696)); if (!_call1697.ok) { _fbe1685 = _call1697; goto _fbfail1693; }
+    WRes _eq1698 = w_eq_or_fail(_call1697.val, w_bool(true)); if (!_eq1698.ok) { _fbe1685 = _eq1698; goto _fbfail1693; }
+    w_tx_commit(_fbtx1695);
+    _fbr1684 = w_bool(true);
+    _fbo1686 = true;
+    goto _fbdone1694;
+    _fbfail1693: ;
+    w_tx_rollback(_fbtx1695);
+    _fbdone1694: ;
+    }
+    if (!_fbo1686) {
+    _fbr1684 = w_bool(false);
+    _fbo1686 = true;
+    }
+    if (!_fbo1686) { _fbe29 = _fbe1685; goto _fbfail1679; }
+    (void)_fbr1684;
+    WRes _eq1702 = w_eq_or_fail(_fbr1684, w_bool(true)); if (!_eq1702.ok) { _fbe29 = _eq1702; goto _fbfail1679; }
+    WVal _ta1703[2] = {_callNode6, g_OP_CMP_BOOL};
+    WRes _call1704 = w_call(g_isOp, w_tuple_new(2, _ta1703)); if (!_call1704.ok) { _fbe29 = _call1704; goto _fbfail1679; }
+    WVal _asBool1705 = _call1704.val; (void)_asBool1705;
+    WVal _fba1706 = _param24; (void)_fba1706;
+    WVal _fbr1707 = w_unit();
+    WRes _fbe1708 = w_fail("fallback exhausted");
+    bool _fbo1709 = false;
+    if (!_fbo1709) {
+    size_t _fbtx1712 = w_tx_begin();
+    WRes _vd1713 = w_deref(_fba1706); if (!_vd1713.ok) { _fbe1708 = _vd1713; goto _fbfail1710; }
+    if (_vd1713.val.tag != W_VARIANT || strcmp(_vd1713.val.as.var->tag, ".tuple") != 0) { _fbe1708 = w_fail("variant mismatch"); goto _fbfail1710; }
+    WVal _xs1714 = _vd1713.val.as.var->payload; (void)_xs1714;
+    w_tx_commit(_fbtx1712);
+    _fbr1707 = _xs1714;
+    _fbo1709 = true;
+    goto _fbdone1711;
+    _fbfail1710: ;
+    w_tx_rollback(_fbtx1712);
+    _fbdone1711: ;
+    }
+    if (!_fbo1709) {
+    _fbr1707 = w_list_empty();
+    _fbo1709 = true;
+    }
+    if (!_fbo1709) { _fbe29 = _fbe1708; goto _fbfail1679; }
+    (void)_fbr1707;
+    WVal _pm1718 = _fbr1707; (void)_pm1718;
+    WRes _mat1719 = w_list_at(_pm1718, w_int(0LL)); if (!_mat1719.ok) { _fbe29 = _mat1719; goto _fbfail1679; }
+    WRes _call1720 = w_call(g_unwrapLevel, _mat1719.val); if (!_call1720.ok) { _fbe29 = _call1720; goto _fbfail1679; }
+    WVal _fba1721 = _call1720.val; (void)_fba1721;
+    WVal _fbr1722 = w_unit();
+    WRes _fbe1723 = w_fail("fallback exhausted");
+    bool _fbo1724 = false;
+    if (!_fbo1724) {
+    size_t _fbtx1727 = w_tx_begin();
+    WRes _vd1728 = w_deref(_fba1721); if (!_vd1728.ok) { _fbe1723 = _vd1728; goto _fbfail1725; }
+    if (_vd1728.val.tag != W_VARIANT || strcmp(_vd1728.val.as.var->tag, ".tuple") != 0) { _fbe1723 = w_fail("variant mismatch"); goto _fbfail1725; }
+    WVal _xs1729 = _vd1728.val.as.var->payload; (void)_xs1729;
+    w_tx_commit(_fbtx1727);
+    _fbr1722 = _xs1729;
+    _fbo1724 = true;
+    goto _fbdone1726;
+    _fbfail1725: ;
+    w_tx_rollback(_fbtx1727);
+    _fbdone1726: ;
+    }
+    if (!_fbo1724) {
+    WRes _mat1733 = w_list_at(_pm1718, w_int(0LL)); if (!_mat1733.ok) { _fbe1723 = _mat1733; goto _fbfail1730; }
+    WVal _la1734[1] = {_mat1733.val};
+    _fbr1722 = w_list_new(1, _la1734);
+    _fbo1724 = true;
+    goto _fbdone1731;
+    _fbfail1730: ;
+    _fbdone1731: ;
+    }
+    if (!_fbo1724) { _fbe29 = _fbe1723; goto _fbfail1679; }
+    (void)_fbr1722;
+    WVal _opsM1735 = _fbr1722; (void)_opsM1735;
+    WRes _mat1736 = w_list_at(_pm1718, w_int(1LL)); if (!_mat1736.ok) { _fbe29 = _mat1736; goto _fbfail1679; }
+    WRes _call1737 = w_call(g_unwrapLevel, _mat1736.val); if (!_call1737.ok) { _fbe29 = _call1737; goto _fbfail1679; }
+    WVal _fba1738 = _call1737.val; (void)_fba1738;
+    WVal _fbr1739 = w_unit();
+    WRes _fbe1740 = w_fail("fallback exhausted");
+    bool _fbo1741 = false;
+    if (!_fbo1741) {
+    size_t _fbtx1744 = w_tx_begin();
+    WRes _vd1745 = w_deref(_fba1738); if (!_vd1745.ok) { _fbe1740 = _vd1745; goto _fbfail1742; }
+    if (_vd1745.val.tag != W_VARIANT || strcmp(_vd1745.val.as.var->tag, ".tuple") != 0) { _fbe1740 = w_fail("variant mismatch"); goto _fbfail1742; }
+    WVal _xs1746 = _vd1745.val.as.var->payload; (void)_xs1746;
+    w_tx_commit(_fbtx1744);
+    _fbr1739 = _xs1746;
+    _fbo1741 = true;
+    goto _fbdone1743;
+    _fbfail1742: ;
+    w_tx_rollback(_fbtx1744);
+    _fbdone1743: ;
+    }
+    if (!_fbo1741) {
+    WRes _mat1750 = w_list_at(_pm1718, w_int(1LL)); if (!_mat1750.ok) { _fbe1740 = _mat1750; goto _fbfail1747; }
+    WVal _la1751[1] = {_mat1750.val};
+    _fbr1739 = w_list_new(1, _la1751);
+    _fbo1741 = true;
+    goto _fbdone1748;
+    _fbfail1747: ;
+    _fbdone1748: ;
+    }
+    if (!_fbo1741) { _fbe29 = _fbe1740; goto _fbfail1679; }
+    (void)_fbr1739;
+    WVal _valsM1752 = _fbr1739; (void)_valsM1752;
+    WRes _al1753 = w_alloc(W_LT_LOCAL, _fbown1682, true, w_list_empty(), false); if (!_al1753.ok) { _fbe29 = _al1753; goto _fbfail1679; }
+    WVal _cvals1754 = _al1753.val; (void)_cvals1754;
+    WRes _al1755 = w_alloc(W_LT_LOCAL, _fbown1682, true, _ctx09, false); if (!_al1755.ok) { _fbe29 = _al1755; goto _fbfail1679; }
+    WVal _cCur1756 = _al1755.val; (void)_cCur1756;
+    WRes _fdi1757 = w_deref(_valsM1752); if (!_fdi1757.ok) { _fbe29 = _fdi1757; goto _fbfail1679; }
+    if (_fdi1757.val.tag == W_LIST) {
+    WList *_fl1758 = _fdi1757.val.as.list;
+    for (size_t _fi1759 = 0; _fi1759 < _fl1758->len; _fi1759++) {
+    WVal _fit1760 = w_list_get_unchecked(_fl1758, _fi1759); (void)_fit1760;
+    WVal _v1761 = _fit1760; (void)_v1761;
+    WRes _fld1762 = w_field_get(_cCur1756, ".get"); if (!_fld1762.ok) { _fbe29 = _fld1762; goto _fbfail1679; }
+    WVal _ta1763[5] = {_v1761, _fld1762.val, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1764 = w_call(_callEE26, w_tuple_new(5, _ta1763)); if (!_call1764.ok) { _fbe29 = _call1764; goto _fbfail1679; }
+    WVal _eqr1765 = _call1764.val;
+    WRes _pt1766 = w_tuple_get(_eqr1765, 0); if (!_pt1766.ok) { _fbe29 = _pt1766; goto _fbfail1679; }
+    WVal _ev1767 = _pt1766.val; (void)_ev1767;
+    WRes _pt1768 = w_tuple_get(_eqr1765, 1); if (!_pt1768.ok) { _fbe29 = _pt1768; goto _fbfail1679; }
+    WVal _cn1769 = _pt1768.val; (void)_cn1769;
+    WRes _fld1770 = w_field_get(_cvals1754, ".get"); if (!_fld1770.ok) { _fbe29 = _fld1770; goto _fbfail1679; }
+    WRes _bi1771 = w_list_append(_fld1770.val, _ev1767); if (!_bi1771.ok) { _fbe29 = _bi1771; goto _fbfail1679; }
+    WRes _wr1772 = w_write_ref(_cvals1754, _bi1771.val); if (!_wr1772.ok) { _fbe29 = _wr1772; goto _fbfail1679; }
+    WRes _wr1773 = w_write_ref(_cCur1756, _cn1769); if (!_wr1773.ok) { _fbe29 = _wr1773; goto _fbfail1679; }
+    }
+    } else {
+    WVal _cl1774 = w_closure_new_empty(w_for_body_276, 3, "for_body");
+    _cl1774.as.cl->env[0] = _callEE26;
+    _cl1774.as.cl->env[1] = _cCur1756;
+    _cl1774.as.cl->env[2] = _cvals1754;
+    WRes _for1776 = w_for_each(_fdi1757.val, _cl1774); if (!_for1776.ok) { _fbe29 = _for1776; goto _fbfail1679; }
+    }
+    WVal _fba1777 = w_unit(); (void)_fba1777;
+    WVal _fbr1778 = w_unit();
+    WRes _fbe1779 = w_fail("fallback exhausted");
+    bool _fbo1780 = false;
+    if (!_fbo1780) {
+    size_t _fbtx1783 = w_tx_begin();
+    uint32_t _fbown1784 = w_new_owner(_fbown1682, false);
+    WRes _eq1785 = w_eq_or_fail(_asBool1705, w_bool(false)); if (!_eq1785.ok) { _fbe1779 = _eq1785; goto _fbfail1781; }
+    WRes _al1786 = w_alloc(W_LT_LOCAL, _fbown1784, true, w_int(0LL), false); if (!_al1786.ok) { _fbe1779 = _al1786; goto _fbfail1781; }
+    WVal _i1787 = _al1786.val; (void)_i1787;
+    WRes _fdi1788 = w_deref(_opsM1735); if (!_fdi1788.ok) { _fbe1779 = _fdi1788; goto _fbfail1781; }
+    if (_fdi1788.val.tag == W_LIST) {
+    WList *_fl1789 = _fdi1788.val.as.list;
+    for (size_t _fi1790 = 0; _fi1790 < _fl1789->len; _fi1790++) {
+    WVal _fit1791 = w_list_get_unchecked(_fl1789, _fi1790); (void)_fit1791;
+    WVal _opN1792 = _fit1791; (void)_opN1792;
+    WRes _call1793 = w_call(g_stripLitQuotes, _opN1792); if (!_call1793.ok) { _fbe1779 = _call1793; goto _fbfail1781; }
+    WVal _osym1794 = _call1793.val; (void)_osym1794;
+    WRes _fld1795 = w_field_get(_cCur1756, ".get"); if (!_fld1795.ok) { _fbe1779 = _fld1795; goto _fbfail1781; }
+    WVal _ta1796[2] = {_fld1795.val, w_str_new("cmp", 3)};
+    WRes _call1797 = w_call(env[2], w_tuple_new(2, _ta1796)); if (!_call1797.ok) { _fbe1779 = _call1797; goto _fbfail1781; }
+    WVal _eqr1798 = _call1797.val;
+    WRes _pt1799 = w_tuple_get(_eqr1798, 0); if (!_pt1799.ok) { _fbe1779 = _pt1799; goto _fbfail1781; }
+    WVal _r1800 = _pt1799.val; (void)_r1800;
+    WRes _pt1801 = w_tuple_get(_eqr1798, 1); if (!_pt1801.ok) { _fbe1779 = _pt1801; goto _fbfail1781; }
+    WVal _c21802 = _pt1801.val; (void)_c21802;
+    WRes _call1803 = w_call(g_cEscapeStr, _osym1794); if (!_call1803.ok) { _fbe1779 = _call1803; goto _fbfail1781; }
+    WRes _fld1804 = w_field_get(_cvals1754, ".get"); if (!_fld1804.ok) { _fbe1779 = _fld1804; goto _fbfail1781; }
+    WRes _fld1805 = w_field_get(_i1787, ".get"); if (!_fld1805.ok) { _fbe1779 = _fld1805; goto _fbfail1781; }
+    WRes _mat1806 = w_list_at(_fld1804.val, _fld1805.val); if (!_mat1806.ok) { _fbe1779 = _mat1806; goto _fbfail1781; }
+    WRes _fld1807 = w_field_get(_cvals1754, ".get"); if (!_fld1807.ok) { _fbe1779 = _fld1807; goto _fbfail1781; }
+    WRes _fld1808 = w_field_get(_i1787, ".get"); if (!_fld1808.ok) { _fbe1779 = _fld1808; goto _fbfail1781; }
+    WRes _add1809 = w_add(_fld1808.val, w_int(1LL)); if (!_add1809.ok) { _fbe1779 = _add1809; goto _fbfail1781; }
+    WRes _mat1810 = w_list_at(_fld1807.val, _add1809.val); if (!_mat1810.ok) { _fbe1779 = _mat1810; goto _fbfail1781; }
+    WRes _add1811 = w_add(_mat1810.val, w_str_new(", false); ", 10)); if (!_add1811.ok) { _fbe1779 = _add1811; goto _fbfail1781; }
+    WRes _add1812 = w_add(w_str_new(", ", 2), _add1811.val); if (!_add1812.ok) { _fbe1779 = _add1812; goto _fbfail1781; }
+    WRes _add1813 = w_add(_mat1806.val, _add1812.val); if (!_add1813.ok) { _fbe1779 = _add1813; goto _fbfail1781; }
+    WRes _add1814 = w_add(w_str_new(", ", 2), _add1813.val); if (!_add1814.ok) { _fbe1779 = _add1814; goto _fbfail1781; }
+    WRes _add1815 = w_add(_call1803.val, _add1814.val); if (!_add1815.ok) { _fbe1779 = _add1815; goto _fbfail1781; }
+    WRes _add1816 = w_add(w_str_new(" = w_cmp_op(", 12), _add1815.val); if (!_add1816.ok) { _fbe1779 = _add1816; goto _fbfail1781; }
+    WRes _add1817 = w_add(_r1800, _add1816.val); if (!_add1817.ok) { _fbe1779 = _add1817; goto _fbfail1781; }
+    WRes _add1818 = w_add(w_str_new("WRes ", 5), _add1817.val); if (!_add1818.ok) { _fbe1779 = _add1818; goto _fbfail1781; }
+    WVal _ta1819[3] = {_c21802, _add1818.val, _r1800};
+    WRes _call1820 = w_call(env[3], w_tuple_new(3, _ta1819)); if (!_call1820.ok) { _fbe1779 = _call1820; goto _fbfail1781; }
+    WRes _wr1821 = w_write_ref(_cCur1756, _call1820.val); if (!_wr1821.ok) { _fbe1779 = _wr1821; goto _fbfail1781; }
+    WRes _cwr1822 = w_compound_assign("+", _i1787, w_int(1LL)); if (!_cwr1822.ok) { _fbe1779 = _cwr1822; goto _fbfail1781; }
+    }
+    } else {
+    WVal _cl1823 = w_closure_new_empty(w_for_body_277, 5, "for_body");
+    _cl1823.as.cl->env[0] = env[2];
+    _cl1823.as.cl->env[1] = _cCur1756;
+    _cl1823.as.cl->env[2] = env[3];
+    _cl1823.as.cl->env[3] = _cvals1754;
+    _cl1823.as.cl->env[4] = _i1787;
+    WRes _for1825 = w_for_each(_fdi1788.val, _cl1823); if (!_for1825.ok) { _fbe1779 = _for1825; goto _fbfail1781; }
+    }
+    WRes _fld1826 = w_field_get(_cvals1754, ".get"); if (!_fld1826.ok) { _fbe1779 = _fld1826; goto _fbfail1781; }
+    WRes _mat1827 = w_list_at(_fld1826.val, w_int(0LL)); if (!_mat1827.ok) { _fbe1779 = _mat1827; goto _fbfail1781; }
+    WRes _fld1828 = w_field_get(_cCur1756, ".get"); if (!_fld1828.ok) { _fbe1779 = _fld1828; goto _fbfail1781; }
+    WVal _ta1829[2] = {_mat1827.val, _fld1828.val};
+    WRes _esc1830 = w_check_no_escape_from_owner(w_tuple_new(2, _ta1829), _fbown1784);
+    if (!_esc1830.ok) { _fbe1779 = _esc1830; goto _fbfail1781; }
+    w_close_owner(_fbown1784);
+    w_tx_commit(_fbtx1783);
+    _fbr1778 = w_tuple_new(2, _ta1829);
+    _fbo1780 = true;
+    goto _fbdone1782;
+    _fbfail1781: ;
+    w_close_owner(_fbown1784);
+    w_tx_rollback(_fbtx1783);
+    _fbdone1782: ;
+    }
+    if (!_fbo1780) {
+    uint32_t _fbown1834 = w_new_owner(_fbown1682, false);
+    WRes _fld1835 = w_field_get(_cCur1756, ".get"); if (!_fld1835.ok) { _fbe1779 = _fld1835; goto _fbfail1831; }
+    WVal _ta1836[2] = {_fld1835.val, w_str_new("cb", 2)};
+    WRes _call1837 = w_call(env[2], w_tuple_new(2, _ta1836)); if (!_call1837.ok) { _fbe1779 = _call1837; goto _fbfail1831; }
+    WVal _eqr1838 = _call1837.val;
+    WRes _pt1839 = w_tuple_get(_eqr1838, 0); if (!_pt1839.ok) { _fbe1779 = _pt1839; goto _fbfail1831; }
+    WVal _resB1840 = _pt1839.val; (void)_resB1840;
+    WRes _pt1841 = w_tuple_get(_eqr1838, 1); if (!_pt1841.ok) { _fbe1779 = _pt1841; goto _fbfail1831; }
+    WVal _c11842 = _pt1841.val; (void)_c11842;
+    WRes _add1843 = w_add(_resB1840, w_str_new(" = true;", 8)); if (!_add1843.ok) { _fbe1779 = _add1843; goto _fbfail1831; }
+    WRes _add1844 = w_add(w_str_new("bool ", 5), _add1843.val); if (!_add1844.ok) { _fbe1779 = _add1844; goto _fbfail1831; }
+    WVal _ta1845[2] = {_c11842, _add1844.val};
+    WRes _call1846 = w_call(env[4], w_tuple_new(2, _ta1845)); if (!_call1846.ok) { _fbe1779 = _call1846; goto _fbfail1831; }
+    WRes _wr1847 = w_write_ref(_cCur1756, _call1846.val); if (!_wr1847.ok) { _fbe1779 = _wr1847; goto _fbfail1831; }
+    WRes _al1848 = w_alloc(W_LT_LOCAL, _fbown1834, true, w_int(0LL), false); if (!_al1848.ok) { _fbe1779 = _al1848; goto _fbfail1831; }
+    WVal _i1849 = _al1848.val; (void)_i1849;
+    WRes _fdi1850 = w_deref(_opsM1735); if (!_fdi1850.ok) { _fbe1779 = _fdi1850; goto _fbfail1831; }
+    if (_fdi1850.val.tag == W_LIST) {
+    WList *_fl1851 = _fdi1850.val.as.list;
+    for (size_t _fi1852 = 0; _fi1852 < _fl1851->len; _fi1852++) {
+    WVal _fit1853 = w_list_get_unchecked(_fl1851, _fi1852); (void)_fit1853;
+    WVal _opN1854 = _fit1853; (void)_opN1854;
+    WRes _call1855 = w_call(g_stripLitQuotes, _opN1854); if (!_call1855.ok) { _fbe1779 = _call1855; goto _fbfail1831; }
+    WVal _osym1856 = _call1855.val; (void)_osym1856;
+    WRes _fld1857 = w_field_get(_cCur1756, ".get"); if (!_fld1857.ok) { _fbe1779 = _fld1857; goto _fbfail1831; }
+    WVal _ta1858[2] = {_fld1857.val, w_str_new("cmp", 3)};
+    WRes _call1859 = w_call(env[2], w_tuple_new(2, _ta1858)); if (!_call1859.ok) { _fbe1779 = _call1859; goto _fbfail1831; }
+    WVal _eqr1860 = _call1859.val;
+    WRes _pt1861 = w_tuple_get(_eqr1860, 0); if (!_pt1861.ok) { _fbe1779 = _pt1861; goto _fbfail1831; }
+    WVal _r1862 = _pt1861.val; (void)_r1862;
+    WRes _pt1863 = w_tuple_get(_eqr1860, 1); if (!_pt1863.ok) { _fbe1779 = _pt1863; goto _fbfail1831; }
+    WVal _c21864 = _pt1863.val; (void)_c21864;
+    WVal _fba1865 = w_unit(); (void)_fba1865;
+    WVal _fbr1866 = w_unit();
+    WRes _fbe1867 = w_fail("fallback exhausted");
+    bool _fbo1868 = false;
+    if (!_fbo1868) {
+    size_t _fbtx1871 = w_tx_begin();
+    WRes _fld1872 = w_field_get(_c21864, ".failLabel"); if (!_fld1872.ok) { _fbe1867 = _fld1872; goto _fbfail1869; }
+    WRes _fld1873 = w_field_get(_fld1872.val, ".length"); if (!_fld1873.ok) { _fbe1867 = _fld1873; goto _fbfail1869; }
+    WRes _cmp1874 = w_cmp_op(">", _fld1873.val, w_int(0LL), false); if (!_cmp1874.ok) { _fbe1867 = _cmp1874; goto _fbfail1869; }
+    WRes _fld1875 = w_field_get(_c21864, ".failResVar"); if (!_fld1875.ok) { _fbe1867 = _fld1875; goto _fbfail1869; }
+    WRes _fld1876 = w_field_get(_c21864, ".failLabel"); if (!_fld1876.ok) { _fbe1867 = _fld1876; goto _fbfail1869; }
+    WRes _add1877 = w_add(_fld1876.val, w_str_new("; }", 3)); if (!_add1877.ok) { _fbe1867 = _add1877; goto _fbfail1869; }
+    WRes _add1878 = w_add(w_str_new("; goto ", 7), _add1877.val); if (!_add1878.ok) { _fbe1867 = _add1878; goto _fbfail1869; }
+    WRes _add1879 = w_add(_r1862, _add1878.val); if (!_add1879.ok) { _fbe1867 = _add1879; goto _fbfail1869; }
+    WRes _add1880 = w_add(w_str_new(" = ", 3), _add1879.val); if (!_add1880.ok) { _fbe1867 = _add1880; goto _fbfail1869; }
+    WRes _add1881 = w_add(_fld1875.val, _add1880.val); if (!_add1881.ok) { _fbe1867 = _add1881; goto _fbfail1869; }
+    WRes _add1882 = w_add(w_str_new(".ok) { ", 7), _add1881.val); if (!_add1882.ok) { _fbe1867 = _add1882; goto _fbfail1869; }
+    WRes _add1883 = w_add(_r1862, _add1882.val); if (!_add1883.ok) { _fbe1867 = _add1883; goto _fbfail1869; }
+    WRes _add1884 = w_add(w_str_new("if (!", 5), _add1883.val); if (!_add1884.ok) { _fbe1867 = _add1884; goto _fbfail1869; }
+    w_tx_commit(_fbtx1871);
+    _fbr1866 = _add1884.val;
+    _fbo1868 = true;
+    goto _fbdone1870;
+    _fbfail1869: ;
+    w_tx_rollback(_fbtx1871);
+    _fbdone1870: ;
+    }
+    if (!_fbo1868) {
+    WRes _add1888 = w_add(_r1862, w_str_new(";", 1)); if (!_add1888.ok) { _fbe1867 = _add1888; goto _fbfail1885; }
+    WRes _add1889 = w_add(w_str_new(".ok) return ", 12), _add1888.val); if (!_add1889.ok) { _fbe1867 = _add1889; goto _fbfail1885; }
+    WRes _add1890 = w_add(_r1862, _add1889.val); if (!_add1890.ok) { _fbe1867 = _add1890; goto _fbfail1885; }
+    WRes _add1891 = w_add(w_str_new("if (!", 5), _add1890.val); if (!_add1891.ok) { _fbe1867 = _add1891; goto _fbfail1885; }
+    _fbr1866 = _add1891.val;
+    _fbo1868 = true;
     goto _fbdone1886;
     _fbfail1885: ;
-    w_tx_rollback(_fbtx1887);
     _fbdone1886: ;
     }
-    if (!_fbo1878) {
-    _fbr1876 = w_bool(false);
-    _fbo1878 = true;
+    if (!_fbo1868) { _fbe1779 = _fbe1867; goto _fbfail1831; }
+    (void)_fbr1866;
+    WVal _failPart1892 = _fbr1866; (void)_failPart1892;
+    WRes _call1893 = w_call(g_cEscapeStr, _osym1856); if (!_call1893.ok) { _fbe1779 = _call1893; goto _fbfail1831; }
+    WRes _fld1894 = w_field_get(_cvals1754, ".get"); if (!_fld1894.ok) { _fbe1779 = _fld1894; goto _fbfail1831; }
+    WRes _fld1895 = w_field_get(_i1849, ".get"); if (!_fld1895.ok) { _fbe1779 = _fld1895; goto _fbfail1831; }
+    WRes _mat1896 = w_list_at(_fld1894.val, _fld1895.val); if (!_mat1896.ok) { _fbe1779 = _mat1896; goto _fbfail1831; }
+    WRes _fld1897 = w_field_get(_cvals1754, ".get"); if (!_fld1897.ok) { _fbe1779 = _fld1897; goto _fbfail1831; }
+    WRes _fld1898 = w_field_get(_i1849, ".get"); if (!_fld1898.ok) { _fbe1779 = _fld1898; goto _fbfail1831; }
+    WRes _add1899 = w_add(_fld1898.val, w_int(1LL)); if (!_add1899.ok) { _fbe1779 = _add1899; goto _fbfail1831; }
+    WRes _mat1900 = w_list_at(_fld1897.val, _add1899.val); if (!_mat1900.ok) { _fbe1779 = _mat1900; goto _fbfail1831; }
+    WRes _add1901 = w_add(_r1862, w_str_new(".val.as.b; }", 12)); if (!_add1901.ok) { _fbe1779 = _add1901; goto _fbfail1831; }
+    WRes _add1902 = w_add(w_str_new(" = ", 3), _add1901.val); if (!_add1902.ok) { _fbe1779 = _add1902; goto _fbfail1831; }
+    WRes _add1903 = w_add(_resB1840, _add1902.val); if (!_add1903.ok) { _fbe1779 = _add1903; goto _fbfail1831; }
+    WRes _add1904 = w_add(w_str_new(" ", 1), _add1903.val); if (!_add1904.ok) { _fbe1779 = _add1904; goto _fbfail1831; }
+    WRes _add1905 = w_add(_failPart1892, _add1904.val); if (!_add1905.ok) { _fbe1779 = _add1905; goto _fbfail1831; }
+    WRes _add1906 = w_add(w_str_new(", true); ", 9), _add1905.val); if (!_add1906.ok) { _fbe1779 = _add1906; goto _fbfail1831; }
+    WRes _add1907 = w_add(_mat1900.val, _add1906.val); if (!_add1907.ok) { _fbe1779 = _add1907; goto _fbfail1831; }
+    WRes _add1908 = w_add(w_str_new(", ", 2), _add1907.val); if (!_add1908.ok) { _fbe1779 = _add1908; goto _fbfail1831; }
+    WRes _add1909 = w_add(_mat1896.val, _add1908.val); if (!_add1909.ok) { _fbe1779 = _add1909; goto _fbfail1831; }
+    WRes _add1910 = w_add(w_str_new(", ", 2), _add1909.val); if (!_add1910.ok) { _fbe1779 = _add1910; goto _fbfail1831; }
+    WRes _add1911 = w_add(_call1893.val, _add1910.val); if (!_add1911.ok) { _fbe1779 = _add1911; goto _fbfail1831; }
+    WRes _add1912 = w_add(w_str_new(" = w_cmp_op(", 12), _add1911.val); if (!_add1912.ok) { _fbe1779 = _add1912; goto _fbfail1831; }
+    WRes _add1913 = w_add(_r1862, _add1912.val); if (!_add1913.ok) { _fbe1779 = _add1913; goto _fbfail1831; }
+    WRes _add1914 = w_add(w_str_new(") { WRes ", 9), _add1913.val); if (!_add1914.ok) { _fbe1779 = _add1914; goto _fbfail1831; }
+    WRes _add1915 = w_add(_resB1840, _add1914.val); if (!_add1915.ok) { _fbe1779 = _add1915; goto _fbfail1831; }
+    WRes _add1916 = w_add(w_str_new("if (", 4), _add1915.val); if (!_add1916.ok) { _fbe1779 = _add1916; goto _fbfail1831; }
+    WVal _ta1917[2] = {_c21864, _add1916.val};
+    WRes _call1918 = w_call(env[4], w_tuple_new(2, _ta1917)); if (!_call1918.ok) { _fbe1779 = _call1918; goto _fbfail1831; }
+    WVal _c31919 = _call1918.val; (void)_c31919;
+    WVal _fba1920 = w_unit(); (void)_fba1920;
+    WVal _fbr1921 = w_unit();
+    WRes _fbe1922 = w_fail("fallback exhausted");
+    bool _fbo1923 = false;
+    if (!_fbo1923) {
+    size_t _fbtx1926 = w_tx_begin();
+    WRes _fld1927 = w_field_get(_c21864, ".failLabel"); if (!_fld1927.ok) { _fbe1922 = _fld1927; goto _fbfail1924; }
+    WRes _fld1928 = w_field_get(_fld1927.val, ".length"); if (!_fld1928.ok) { _fbe1922 = _fld1928; goto _fbfail1924; }
+    WRes _cmp1929 = w_cmp_op(">", _fld1928.val, w_int(0LL), false); if (!_cmp1929.ok) { _fbe1922 = _cmp1929; goto _fbfail1924; }
+    WRes _fld1930 = w_field_get(_c31919, ".localsMap"); if (!_fld1930.ok) { _fbe1922 = _fld1930; goto _fbfail1924; }
+    WRes _fld1931 = w_field_get(_c31919, ".lines"); if (!_fld1931.ok) { _fbe1922 = _fld1931; goto _fbfail1924; }
+    WRes _fld1932 = w_field_get(_c31919, ".tmpCounter"); if (!_fld1932.ok) { _fbe1922 = _fld1932; goto _fbfail1924; }
+    WRes _fld1933 = w_field_get(_c31919, ".ownerVar"); if (!_fld1933.ok) { _fbe1922 = _fld1933; goto _fbfail1924; }
+    WRes _fld1934 = w_field_get(_c31919, ".tcoUsed"); if (!_fld1934.ok) { _fbe1922 = _fld1934; goto _fbfail1924; }
+    WVal _ta1935[7] = {_c31919, _fld1930.val, _fld1931.val, _fld1932.val, _fld1933.val, w_bool(true), _fld1934.val};
+    WRes _call1936 = w_call(env[10], w_tuple_new(7, _ta1935)); if (!_call1936.ok) { _fbe1922 = _call1936; goto _fbfail1924; }
+    w_tx_commit(_fbtx1926);
+    _fbr1921 = _call1936.val;
+    _fbo1923 = true;
+    goto _fbdone1925;
+    _fbfail1924: ;
+    w_tx_rollback(_fbtx1926);
+    _fbdone1925: ;
     }
-    if (!_fbo1878) { _fbe29 = _fbe1877; goto _fbfail1872; }
-    (void)_fbr1876;
-    WRes _eq1894 = w_eq_or_fail(_fbr1876, w_bool(true)); if (!_eq1894.ok) { _fbe29 = _eq1894; goto _fbfail1872; }
-    WVal _fba1895 = _param24; (void)_fba1895;
-    WVal _fbr1896 = w_unit();
-    WRes _fbe1897 = w_fail("fallback exhausted");
-    bool _fbo1898 = false;
-    if (!_fbo1898) {
-    size_t _fbtx1901 = w_tx_begin();
-    WRes _vd1902 = w_deref(_fba1895); if (!_vd1902.ok) { _fbe1897 = _vd1902; goto _fbfail1899; }
-    if (_vd1902.val.tag != W_VARIANT || strcmp(_vd1902.val.as.var->tag, ".tuple") != 0) { _fbe1897 = w_fail("variant mismatch"); goto _fbfail1899; }
-    WVal _xs1903 = _vd1902.val.as.var->payload; (void)_xs1903;
-    w_tx_commit(_fbtx1901);
-    _fbr1896 = _xs1903;
-    _fbo1898 = true;
-    goto _fbdone1900;
-    _fbfail1899: ;
-    w_tx_rollback(_fbtx1901);
-    _fbdone1900: ;
+    if (!_fbo1923) {
+    _fbr1921 = _c31919;
+    _fbo1923 = true;
     }
-    if (!_fbo1898) {
-    _fbr1896 = w_list_empty();
-    _fbo1898 = true;
+    if (!_fbo1923) { _fbe1779 = _fbe1922; goto _fbfail1831; }
+    (void)_fbr1921;
+    WRes _wr1940 = w_write_ref(_cCur1756, _fbr1921); if (!_wr1940.ok) { _fbe1779 = _wr1940; goto _fbfail1831; }
+    WRes _cwr1941 = w_compound_assign("+", _i1849, w_int(1LL)); if (!_cwr1941.ok) { _fbe1779 = _cwr1941; goto _fbfail1831; }
     }
-    if (!_fbo1898) { _fbe29 = _fbe1897; goto _fbfail1872; }
-    (void)_fbr1896;
-    WVal _parts1907 = _fbr1896; (void)_parts1907;
-    WRes _mat1908 = w_list_at(_parts1907, w_int(0LL)); if (!_mat1908.ok) { _fbe29 = _mat1908; goto _fbfail1872; }
-    WVal _ta1909[5] = {_mat1908.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1910 = w_call(_callEE26, w_tuple_new(5, _ta1909)); if (!_call1910.ok) { _fbe29 = _call1910; goto _fbfail1872; }
-    WVal _eqr1911 = _call1910.val;
-    WRes _pt1912 = w_tuple_get(_eqr1911, 0); if (!_pt1912.ok) { _fbe29 = _pt1912; goto _fbfail1872; }
-    WVal _iv1913 = _pt1912.val; (void)_iv1913;
-    WRes _pt1914 = w_tuple_get(_eqr1911, 1); if (!_pt1914.ok) { _fbe29 = _pt1914; goto _fbfail1872; }
-    WVal _c11915 = _pt1914.val; (void)_c11915;
-    WRes _mat1916 = w_list_at(_parts1907, w_int(1LL)); if (!_mat1916.ok) { _fbe29 = _mat1916; goto _fbfail1872; }
-    WVal _ta1917[5] = {_mat1916.val, _c11915, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1918 = w_call(_callEE26, w_tuple_new(5, _ta1917)); if (!_call1918.ok) { _fbe29 = _call1918; goto _fbfail1872; }
-    WVal _eqr1919 = _call1918.val;
-    WRes _pt1920 = w_tuple_get(_eqr1919, 0); if (!_pt1920.ok) { _fbe29 = _pt1920; goto _fbfail1872; }
-    WVal _cv1921 = _pt1920.val; (void)_cv1921;
-    WRes _pt1922 = w_tuple_get(_eqr1919, 1); if (!_pt1922.ok) { _fbe29 = _pt1922; goto _fbfail1872; }
-    WVal _c21923 = _pt1922.val; (void)_c21923;
-    WVal _ta1924[2] = {_c21923, w_str_new("in", 2)};
-    WRes _call1925 = w_call(env[2], w_tuple_new(2, _ta1924)); if (!_call1925.ok) { _fbe29 = _call1925; goto _fbfail1872; }
-    WVal _eqr1926 = _call1925.val;
-    WRes _pt1927 = w_tuple_get(_eqr1926, 0); if (!_pt1927.ok) { _fbe29 = _pt1927; goto _fbfail1872; }
-    WVal _r1928 = _pt1927.val; (void)_r1928;
-    WRes _pt1929 = w_tuple_get(_eqr1926, 1); if (!_pt1929.ok) { _fbe29 = _pt1929; goto _fbfail1872; }
-    WVal _c31930 = _pt1929.val; (void)_c31930;
-    WRes _add1931 = w_add(_iv1913, w_str_new("); ", 3)); if (!_add1931.ok) { _fbe29 = _add1931; goto _fbfail1872; }
-    WRes _add1932 = w_add(w_str_new(", ", 2), _add1931.val); if (!_add1932.ok) { _fbe29 = _add1932; goto _fbfail1872; }
-    WRes _add1933 = w_add(_cv1921, _add1932.val); if (!_add1933.ok) { _fbe29 = _add1933; goto _fbfail1872; }
-    WRes _add1934 = w_add(w_str_new(" = w_list_contains(", 19), _add1933.val); if (!_add1934.ok) { _fbe29 = _add1934; goto _fbfail1872; }
-    WRes _add1935 = w_add(_r1928, _add1934.val); if (!_add1935.ok) { _fbe29 = _add1935; goto _fbfail1872; }
-    WRes _add1936 = w_add(w_str_new("WRes ", 5), _add1935.val); if (!_add1936.ok) { _fbe29 = _add1936; goto _fbfail1872; }
-    WVal _ta1937[3] = {_c31930, _add1936.val, _r1928};
-    WRes _call1938 = w_call(env[3], w_tuple_new(3, _ta1937)); if (!_call1938.ok) { _fbe29 = _call1938; goto _fbfail1872; }
-    WVal _c41939 = _call1938.val; (void)_c41939;
-    WVal _fba1940 = w_unit(); (void)_fba1940;
-    WVal _fbr1941 = w_unit();
-    WRes _fbe1942 = w_fail("fallback exhausted");
-    bool _fbo1943 = false;
-    if (!_fbo1943) {
-    size_t _fbtx1946 = w_tx_begin();
-    WVal _ta1947[2] = {_callNode6, g_OP_IN_FAIL};
-    WRes _call1948 = w_call(g_isOp, w_tuple_new(2, _ta1947)); if (!_call1948.ok) { _fbe1942 = _call1948; goto _fbfail1944; }
-    WRes _eq1949 = w_eq_or_fail(_call1948.val, w_bool(true)); if (!_eq1949.ok) { _fbe1942 = _eq1949; goto _fbfail1944; }
-    WRes _add1950 = w_add(_r1928, w_str_new(".val.as.b) ", 11)); if (!_add1950.ok) { _fbe1942 = _add1950; goto _fbfail1944; }
-    WRes _add1951 = w_add(w_str_new("if (!", 5), _add1950.val); if (!_add1951.ok) { _fbe1942 = _add1951; goto _fbfail1944; }
-    WVal _ta1952[3] = {_c41939, _add1951.val, w_str_new("in check failed", 15)};
-    WRes _call1953 = w_call(env[11], w_tuple_new(3, _ta1952)); if (!_call1953.ok) { _fbe1942 = _call1953; goto _fbfail1944; }
-    WVal _c51954 = _call1953.val; (void)_c51954;
-    WVal _ta1955[2] = {_iv1913, _c51954};
-    w_tx_commit(_fbtx1946);
-    _fbr1941 = w_tuple_new(2, _ta1955);
-    _fbo1943 = true;
-    goto _fbdone1945;
-    _fbfail1944: ;
-    w_tx_rollback(_fbtx1946);
-    _fbdone1945: ;
+    } else {
+    WVal _cl1942 = w_closure_new_empty(w_for_body_278, 7, "for_body");
+    _cl1942.as.cl->env[0] = env[2];
+    _cl1942.as.cl->env[1] = _cCur1756;
+    _cl1942.as.cl->env[2] = env[4];
+    _cl1942.as.cl->env[3] = _resB1840;
+    _cl1942.as.cl->env[4] = _cvals1754;
+    _cl1942.as.cl->env[5] = _i1849;
+    _cl1942.as.cl->env[6] = env[10];
+    WRes _for1944 = w_for_each(_fdi1850.val, _cl1942); if (!_for1944.ok) { _fbe1779 = _for1944; goto _fbfail1831; }
     }
-    if (!_fbo1943) {
-    WRes _add1959 = w_add(_r1928, w_str_new(".val", 4)); if (!_add1959.ok) { _fbe1942 = _add1959; goto _fbfail1956; }
-    WVal _ta1960[2] = {_add1959.val, _c41939};
-    _fbr1941 = w_tuple_new(2, _ta1960);
-    _fbo1943 = true;
-    goto _fbdone1957;
-    _fbfail1956: ;
-    _fbdone1957: ;
+    WRes _add1945 = w_add(_resB1840, w_str_new(")", 1)); if (!_add1945.ok) { _fbe1779 = _add1945; goto _fbfail1831; }
+    WRes _add1946 = w_add(w_str_new("w_bool(", 7), _add1945.val); if (!_add1946.ok) { _fbe1779 = _add1946; goto _fbfail1831; }
+    WRes _fld1947 = w_field_get(_cCur1756, ".get"); if (!_fld1947.ok) { _fbe1779 = _fld1947; goto _fbfail1831; }
+    WVal _ta1948[2] = {_add1946.val, _fld1947.val};
+    WRes _esc1949 = w_check_no_escape_from_owner(w_tuple_new(2, _ta1948), _fbown1834);
+    if (!_esc1949.ok) { _fbe1779 = _esc1949; goto _fbfail1831; }
+    w_close_owner(_fbown1834);
+    _fbr1778 = w_tuple_new(2, _ta1948);
+    _fbo1780 = true;
+    goto _fbdone1832;
+    _fbfail1831: ;
+    w_close_owner(_fbown1834);
+    _fbdone1832: ;
     }
-    if (!_fbo1943) { _fbe29 = _fbe1942; goto _fbfail1872; }
-    (void)_fbr1941;
-    w_tx_commit(_fbtx1874);
-    _fbr28 = _fbr1941;
+    if (!_fbo1780) { _fbe29 = _fbe1779; goto _fbfail1679; }
+    (void)_fbr1778;
+    WRes _esc1950 = w_check_no_escape_from_owner(_fbr1778, _fbown1682);
+    if (!_esc1950.ok) { _fbe29 = _esc1950; goto _fbfail1679; }
+    w_close_owner(_fbown1682);
+    w_tx_commit(_fbtx1681);
+    _fbr28 = _fbr1778;
     _fbo30 = true;
-    goto _fbdone1873;
-    _fbfail1872: ;
-    w_tx_rollback(_fbtx1874);
-    _fbdone1873: ;
+    goto _fbdone1680;
+    _fbfail1679: ;
+    w_close_owner(_fbown1682);
+    w_tx_rollback(_fbtx1681);
+    _fbdone1680: ;
     }
     if (!_fbo30) {
-    size_t _fbtx1963 = w_tx_begin();
-    WVal _fba1964 = _fn21; (void)_fba1964;
-    WVal _fbr1965 = w_unit();
-    WRes _fbe1966 = w_fail("fallback exhausted");
-    bool _fbo1967 = false;
-    if (!_fbo1967) {
-    size_t _fbtx1970 = w_tx_begin();
-    WRes _vd1971 = w_deref(_fba1964); if (!_vd1971.ok) { _fbe1966 = _vd1971; goto _fbfail1968; }
-    if (_vd1971.val.tag != W_VARIANT || strcmp(_vd1971.val.as.var->tag, ".ident") != 0) { _fbe1966 = w_fail("variant mismatch"); goto _fbfail1968; }
-    WVal _nm1972 = _vd1971.val.as.var->payload; (void)_nm1972;
-    WRes _eq1973 = w_eq_or_fail(_nm1972, w_str_new("yield", 5)); if (!_eq1973.ok) { _fbe1966 = _eq1973; goto _fbfail1968; }
-    w_tx_commit(_fbtx1970);
-    _fbr1965 = w_bool(true);
-    _fbo1967 = true;
-    goto _fbdone1969;
-    _fbfail1968: ;
-    w_tx_rollback(_fbtx1970);
-    _fbdone1969: ;
+    size_t _fbtx1953 = w_tx_begin();
+    WVal _fba1954 = w_unit(); (void)_fba1954;
+    WVal _fbr1955 = w_unit();
+    WRes _fbe1956 = w_fail("fallback exhausted");
+    bool _fbo1957 = false;
+    if (!_fbo1957) {
+    size_t _fbtx1960 = w_tx_begin();
+    WVal _ta1961[2] = {_callNode6, g_OP_IN_FAIL};
+    WRes _call1962 = w_call(g_isOp, w_tuple_new(2, _ta1961)); if (!_call1962.ok) { _fbe1956 = _call1962; goto _fbfail1958; }
+    WRes _eq1963 = w_eq_or_fail(_call1962.val, w_bool(true)); if (!_eq1963.ok) { _fbe1956 = _eq1963; goto _fbfail1958; }
+    w_tx_commit(_fbtx1960);
+    _fbr1955 = w_bool(true);
+    _fbo1957 = true;
+    goto _fbdone1959;
+    _fbfail1958: ;
+    w_tx_rollback(_fbtx1960);
+    _fbdone1959: ;
     }
-    if (!_fbo1967) {
-    _fbr1965 = w_bool(false);
-    _fbo1967 = true;
+    if (!_fbo1957) {
+    size_t _fbtx1966 = w_tx_begin();
+    WVal _ta1967[2] = {_callNode6, g_OP_IN_BOOL};
+    WRes _call1968 = w_call(g_isOp, w_tuple_new(2, _ta1967)); if (!_call1968.ok) { _fbe1956 = _call1968; goto _fbfail1964; }
+    WRes _eq1969 = w_eq_or_fail(_call1968.val, w_bool(true)); if (!_eq1969.ok) { _fbe1956 = _eq1969; goto _fbfail1964; }
+    w_tx_commit(_fbtx1966);
+    _fbr1955 = w_bool(true);
+    _fbo1957 = true;
+    goto _fbdone1965;
+    _fbfail1964: ;
+    w_tx_rollback(_fbtx1966);
+    _fbdone1965: ;
     }
-    if (!_fbo1967) { _fbe29 = _fbe1966; goto _fbfail1961; }
-    (void)_fbr1965;
-    WRes _eq1977 = w_eq_or_fail(_fbr1965, w_bool(true)); if (!_eq1977.ok) { _fbe29 = _eq1977; goto _fbfail1961; }
-    WVal _fba1978 = w_unit(); (void)_fba1978;
-    WVal _fbr1979 = w_unit();
-    WRes _fbe1980 = w_fail("fallback exhausted");
-    bool _fbo1981 = false;
-    if (!_fbo1981) {
-    size_t _fbtx1984 = w_tx_begin();
-    WRes _fld1985 = w_field_get(_ctx09, ".hasYieldAcc"); if (!_fld1985.ok) { _fbe1980 = _fld1985; goto _fbfail1982; }
-    WRes _eq1986 = w_eq_or_fail(_fld1985.val, w_bool(false)); if (!_eq1986.ok) { _fbe1980 = _eq1986; goto _fbfail1982; }
-    WVal _ta1987[3] = {_ctx09, w_str_new("", 0), w_str_new("yield outside stream generator", 30)};
-    WRes _call1988 = w_call(env[11], w_tuple_new(3, _ta1987)); if (!_call1988.ok) { _fbe1980 = _call1988; goto _fbfail1982; }
-    WVal _ta1989[2] = {w_str_new("w_unit()", 8), _call1988.val};
-    w_tx_commit(_fbtx1984);
-    _fbr1979 = w_tuple_new(2, _ta1989);
-    _fbo1981 = true;
-    goto _fbdone1983;
-    _fbfail1982: ;
-    w_tx_rollback(_fbtx1984);
-    _fbdone1983: ;
+    if (!_fbo1957) {
+    _fbr1955 = w_bool(false);
+    _fbo1957 = true;
     }
-    if (!_fbo1981) {
-    WVal _ta1993[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call1994 = w_call(_callEE26, w_tuple_new(5, _ta1993)); if (!_call1994.ok) { _fbe1980 = _call1994; goto _fbfail1990; }
-    WVal _eqr1995 = _call1994.val;
-    WRes _pt1996 = w_tuple_get(_eqr1995, 0); if (!_pt1996.ok) { _fbe1980 = _pt1996; goto _fbfail1990; }
-    WVal _yv1997 = _pt1996.val; (void)_yv1997;
-    WRes _pt1998 = w_tuple_get(_eqr1995, 1); if (!_pt1998.ok) { _fbe1980 = _pt1998; goto _fbfail1990; }
-    WVal _c11999 = _pt1998.val; (void)_c11999;
-    WRes _fld2000 = w_field_get(_ctx09, ".yieldAccVar"); if (!_fld2000.ok) { _fbe1980 = _fld2000; goto _fbfail1990; }
-    WRes _fld2001 = w_field_get(_ctx09, ".yieldAccVar"); if (!_fld2001.ok) { _fbe1980 = _fld2001; goto _fbfail1990; }
-    WRes _fld2002 = w_field_get(_fld2001.val, ".length"); if (!_fld2002.ok) { _fbe1980 = _fld2002; goto _fbfail1990; }
-    WRes _bi2003 = w_str_slice(_fld2000.val, w_int(7LL), _fld2002.val); if (!_bi2003.ok) { _fbe1980 = _bi2003; goto _fbfail1990; }
-    WVal _refE2004 = _bi2003.val; (void)_refE2004;
-    WVal _ta2005[2] = {_c11999, w_str_new("yr", 2)};
-    WRes _call2006 = w_call(env[2], w_tuple_new(2, _ta2005)); if (!_call2006.ok) { _fbe1980 = _call2006; goto _fbfail1990; }
-    WVal _eqr2007 = _call2006.val;
-    WRes _pt2008 = w_tuple_get(_eqr2007, 0); if (!_pt2008.ok) { _fbe1980 = _pt2008; goto _fbfail1990; }
-    WVal _r12009 = _pt2008.val; (void)_r12009;
-    WRes _pt2010 = w_tuple_get(_eqr2007, 1); if (!_pt2010.ok) { _fbe1980 = _pt2010; goto _fbfail1990; }
-    WVal _c22011 = _pt2010.val; (void)_c22011;
-    WVal _ta2012[2] = {_c22011, w_str_new("ya", 2)};
-    WRes _call2013 = w_call(env[2], w_tuple_new(2, _ta2012)); if (!_call2013.ok) { _fbe1980 = _call2013; goto _fbfail1990; }
-    WVal _eqr2014 = _call2013.val;
-    WRes _pt2015 = w_tuple_get(_eqr2014, 0); if (!_pt2015.ok) { _fbe1980 = _pt2015; goto _fbfail1990; }
-    WVal _r22016 = _pt2015.val; (void)_r22016;
-    WRes _pt2017 = w_tuple_get(_eqr2014, 1); if (!_pt2017.ok) { _fbe1980 = _pt2017; goto _fbfail1990; }
-    WVal _c32018 = _pt2017.val; (void)_c32018;
-    WVal _ta2019[2] = {_c32018, w_str_new("yw", 2)};
-    WRes _call2020 = w_call(env[2], w_tuple_new(2, _ta2019)); if (!_call2020.ok) { _fbe1980 = _call2020; goto _fbfail1990; }
-    WVal _eqr2021 = _call2020.val;
-    WRes _pt2022 = w_tuple_get(_eqr2021, 0); if (!_pt2022.ok) { _fbe1980 = _pt2022; goto _fbfail1990; }
-    WVal _r32023 = _pt2022.val; (void)_r32023;
-    WRes _pt2024 = w_tuple_get(_eqr2021, 1); if (!_pt2024.ok) { _fbe1980 = _pt2024; goto _fbfail1990; }
-    WVal _c42025 = _pt2024.val; (void)_c42025;
-    WRes _add2026 = w_add(_refE2004, w_str_new("); ", 3)); if (!_add2026.ok) { _fbe1980 = _add2026; goto _fbfail1990; }
-    WRes _add2027 = w_add(w_str_new(" = w_read_ref(", 14), _add2026.val); if (!_add2027.ok) { _fbe1980 = _add2027; goto _fbfail1990; }
-    WRes _add2028 = w_add(_r12009, _add2027.val); if (!_add2028.ok) { _fbe1980 = _add2028; goto _fbfail1990; }
-    WRes _add2029 = w_add(w_str_new("WRes ", 5), _add2028.val); if (!_add2029.ok) { _fbe1980 = _add2029; goto _fbfail1990; }
-    WVal _ta2030[3] = {_c42025, _add2029.val, _r12009};
-    WRes _call2031 = w_call(env[3], w_tuple_new(3, _ta2030)); if (!_call2031.ok) { _fbe1980 = _call2031; goto _fbfail1990; }
-    WVal _c52032 = _call2031.val; (void)_c52032;
-    WRes _add2033 = w_add(_yv1997, w_str_new("); ", 3)); if (!_add2033.ok) { _fbe1980 = _add2033; goto _fbfail1990; }
-    WRes _add2034 = w_add(w_str_new(".val, ", 6), _add2033.val); if (!_add2034.ok) { _fbe1980 = _add2034; goto _fbfail1990; }
-    WRes _add2035 = w_add(_r12009, _add2034.val); if (!_add2035.ok) { _fbe1980 = _add2035; goto _fbfail1990; }
-    WRes _add2036 = w_add(w_str_new(" = w_list_append(", 17), _add2035.val); if (!_add2036.ok) { _fbe1980 = _add2036; goto _fbfail1990; }
-    WRes _add2037 = w_add(_r22016, _add2036.val); if (!_add2037.ok) { _fbe1980 = _add2037; goto _fbfail1990; }
-    WRes _add2038 = w_add(w_str_new("WRes ", 5), _add2037.val); if (!_add2038.ok) { _fbe1980 = _add2038; goto _fbfail1990; }
-    WVal _ta2039[3] = {_c52032, _add2038.val, _r22016};
-    WRes _call2040 = w_call(env[3], w_tuple_new(3, _ta2039)); if (!_call2040.ok) { _fbe1980 = _call2040; goto _fbfail1990; }
-    WVal _c62041 = _call2040.val; (void)_c62041;
-    WRes _add2042 = w_add(_r22016, w_str_new(".val); ", 7)); if (!_add2042.ok) { _fbe1980 = _add2042; goto _fbfail1990; }
-    WRes _add2043 = w_add(w_str_new(", ", 2), _add2042.val); if (!_add2043.ok) { _fbe1980 = _add2043; goto _fbfail1990; }
-    WRes _add2044 = w_add(_refE2004, _add2043.val); if (!_add2044.ok) { _fbe1980 = _add2044; goto _fbfail1990; }
-    WRes _add2045 = w_add(w_str_new(" = w_write_ref(", 15), _add2044.val); if (!_add2045.ok) { _fbe1980 = _add2045; goto _fbfail1990; }
-    WRes _add2046 = w_add(_r32023, _add2045.val); if (!_add2046.ok) { _fbe1980 = _add2046; goto _fbfail1990; }
-    WRes _add2047 = w_add(w_str_new("WRes ", 5), _add2046.val); if (!_add2047.ok) { _fbe1980 = _add2047; goto _fbfail1990; }
-    WVal _ta2048[3] = {_c62041, _add2047.val, _r32023};
-    WRes _call2049 = w_call(env[3], w_tuple_new(3, _ta2048)); if (!_call2049.ok) { _fbe1980 = _call2049; goto _fbfail1990; }
-    WVal _c72050 = _call2049.val; (void)_c72050;
-    WVal _ta2051[2] = {w_str_new("w_unit()", 8), _c72050};
-    _fbr1979 = w_tuple_new(2, _ta2051);
-    _fbo1981 = true;
-    goto _fbdone1991;
-    _fbfail1990: ;
-    _fbdone1991: ;
+    if (!_fbo1957) { _fbe29 = _fbe1956; goto _fbfail1951; }
+    (void)_fbr1955;
+    WRes _eq1973 = w_eq_or_fail(_fbr1955, w_bool(true)); if (!_eq1973.ok) { _fbe29 = _eq1973; goto _fbfail1951; }
+    WVal _fba1974 = _param24; (void)_fba1974;
+    WVal _fbr1975 = w_unit();
+    WRes _fbe1976 = w_fail("fallback exhausted");
+    bool _fbo1977 = false;
+    if (!_fbo1977) {
+    size_t _fbtx1980 = w_tx_begin();
+    WRes _vd1981 = w_deref(_fba1974); if (!_vd1981.ok) { _fbe1976 = _vd1981; goto _fbfail1978; }
+    if (_vd1981.val.tag != W_VARIANT || strcmp(_vd1981.val.as.var->tag, ".tuple") != 0) { _fbe1976 = w_fail("variant mismatch"); goto _fbfail1978; }
+    WVal _xs1982 = _vd1981.val.as.var->payload; (void)_xs1982;
+    w_tx_commit(_fbtx1980);
+    _fbr1975 = _xs1982;
+    _fbo1977 = true;
+    goto _fbdone1979;
+    _fbfail1978: ;
+    w_tx_rollback(_fbtx1980);
+    _fbdone1979: ;
     }
-    if (!_fbo1981) { _fbe29 = _fbe1980; goto _fbfail1961; }
-    (void)_fbr1979;
-    w_tx_commit(_fbtx1963);
-    _fbr28 = _fbr1979;
+    if (!_fbo1977) {
+    _fbr1975 = w_list_empty();
+    _fbo1977 = true;
+    }
+    if (!_fbo1977) { _fbe29 = _fbe1976; goto _fbfail1951; }
+    (void)_fbr1975;
+    WVal _parts1986 = _fbr1975; (void)_parts1986;
+    WRes _mat1987 = w_list_at(_parts1986, w_int(0LL)); if (!_mat1987.ok) { _fbe29 = _mat1987; goto _fbfail1951; }
+    WVal _ta1988[5] = {_mat1987.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1989 = w_call(_callEE26, w_tuple_new(5, _ta1988)); if (!_call1989.ok) { _fbe29 = _call1989; goto _fbfail1951; }
+    WVal _eqr1990 = _call1989.val;
+    WRes _pt1991 = w_tuple_get(_eqr1990, 0); if (!_pt1991.ok) { _fbe29 = _pt1991; goto _fbfail1951; }
+    WVal _iv1992 = _pt1991.val; (void)_iv1992;
+    WRes _pt1993 = w_tuple_get(_eqr1990, 1); if (!_pt1993.ok) { _fbe29 = _pt1993; goto _fbfail1951; }
+    WVal _c11994 = _pt1993.val; (void)_c11994;
+    WRes _mat1995 = w_list_at(_parts1986, w_int(1LL)); if (!_mat1995.ok) { _fbe29 = _mat1995; goto _fbfail1951; }
+    WVal _ta1996[5] = {_mat1995.val, _c11994, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call1997 = w_call(_callEE26, w_tuple_new(5, _ta1996)); if (!_call1997.ok) { _fbe29 = _call1997; goto _fbfail1951; }
+    WVal _eqr1998 = _call1997.val;
+    WRes _pt1999 = w_tuple_get(_eqr1998, 0); if (!_pt1999.ok) { _fbe29 = _pt1999; goto _fbfail1951; }
+    WVal _cv2000 = _pt1999.val; (void)_cv2000;
+    WRes _pt2001 = w_tuple_get(_eqr1998, 1); if (!_pt2001.ok) { _fbe29 = _pt2001; goto _fbfail1951; }
+    WVal _c22002 = _pt2001.val; (void)_c22002;
+    WVal _ta2003[2] = {_c22002, w_str_new("in", 2)};
+    WRes _call2004 = w_call(env[2], w_tuple_new(2, _ta2003)); if (!_call2004.ok) { _fbe29 = _call2004; goto _fbfail1951; }
+    WVal _eqr2005 = _call2004.val;
+    WRes _pt2006 = w_tuple_get(_eqr2005, 0); if (!_pt2006.ok) { _fbe29 = _pt2006; goto _fbfail1951; }
+    WVal _r2007 = _pt2006.val; (void)_r2007;
+    WRes _pt2008 = w_tuple_get(_eqr2005, 1); if (!_pt2008.ok) { _fbe29 = _pt2008; goto _fbfail1951; }
+    WVal _c32009 = _pt2008.val; (void)_c32009;
+    WRes _add2010 = w_add(_iv1992, w_str_new("); ", 3)); if (!_add2010.ok) { _fbe29 = _add2010; goto _fbfail1951; }
+    WRes _add2011 = w_add(w_str_new(", ", 2), _add2010.val); if (!_add2011.ok) { _fbe29 = _add2011; goto _fbfail1951; }
+    WRes _add2012 = w_add(_cv2000, _add2011.val); if (!_add2012.ok) { _fbe29 = _add2012; goto _fbfail1951; }
+    WRes _add2013 = w_add(w_str_new(" = w_list_contains(", 19), _add2012.val); if (!_add2013.ok) { _fbe29 = _add2013; goto _fbfail1951; }
+    WRes _add2014 = w_add(_r2007, _add2013.val); if (!_add2014.ok) { _fbe29 = _add2014; goto _fbfail1951; }
+    WRes _add2015 = w_add(w_str_new("WRes ", 5), _add2014.val); if (!_add2015.ok) { _fbe29 = _add2015; goto _fbfail1951; }
+    WVal _ta2016[3] = {_c32009, _add2015.val, _r2007};
+    WRes _call2017 = w_call(env[3], w_tuple_new(3, _ta2016)); if (!_call2017.ok) { _fbe29 = _call2017; goto _fbfail1951; }
+    WVal _c42018 = _call2017.val; (void)_c42018;
+    WVal _fba2019 = w_unit(); (void)_fba2019;
+    WVal _fbr2020 = w_unit();
+    WRes _fbe2021 = w_fail("fallback exhausted");
+    bool _fbo2022 = false;
+    if (!_fbo2022) {
+    size_t _fbtx2025 = w_tx_begin();
+    WVal _ta2026[2] = {_callNode6, g_OP_IN_FAIL};
+    WRes _call2027 = w_call(g_isOp, w_tuple_new(2, _ta2026)); if (!_call2027.ok) { _fbe2021 = _call2027; goto _fbfail2023; }
+    WRes _eq2028 = w_eq_or_fail(_call2027.val, w_bool(true)); if (!_eq2028.ok) { _fbe2021 = _eq2028; goto _fbfail2023; }
+    WRes _add2029 = w_add(_r2007, w_str_new(".val.as.b) ", 11)); if (!_add2029.ok) { _fbe2021 = _add2029; goto _fbfail2023; }
+    WRes _add2030 = w_add(w_str_new("if (!", 5), _add2029.val); if (!_add2030.ok) { _fbe2021 = _add2030; goto _fbfail2023; }
+    WVal _ta2031[3] = {_c42018, _add2030.val, w_str_new("in check failed", 15)};
+    WRes _call2032 = w_call(env[11], w_tuple_new(3, _ta2031)); if (!_call2032.ok) { _fbe2021 = _call2032; goto _fbfail2023; }
+    WVal _c52033 = _call2032.val; (void)_c52033;
+    WVal _ta2034[2] = {_iv1992, _c52033};
+    w_tx_commit(_fbtx2025);
+    _fbr2020 = w_tuple_new(2, _ta2034);
+    _fbo2022 = true;
+    goto _fbdone2024;
+    _fbfail2023: ;
+    w_tx_rollback(_fbtx2025);
+    _fbdone2024: ;
+    }
+    if (!_fbo2022) {
+    WRes _add2038 = w_add(_r2007, w_str_new(".val", 4)); if (!_add2038.ok) { _fbe2021 = _add2038; goto _fbfail2035; }
+    WVal _ta2039[2] = {_add2038.val, _c42018};
+    _fbr2020 = w_tuple_new(2, _ta2039);
+    _fbo2022 = true;
+    goto _fbdone2036;
+    _fbfail2035: ;
+    _fbdone2036: ;
+    }
+    if (!_fbo2022) { _fbe29 = _fbe2021; goto _fbfail1951; }
+    (void)_fbr2020;
+    w_tx_commit(_fbtx1953);
+    _fbr28 = _fbr2020;
     _fbo30 = true;
-    goto _fbdone1962;
-    _fbfail1961: ;
-    w_tx_rollback(_fbtx1963);
-    _fbdone1962: ;
+    goto _fbdone1952;
+    _fbfail1951: ;
+    w_tx_rollback(_fbtx1953);
+    _fbdone1952: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2054 = w_tx_begin();
-    WVal _fba2055 = _fn21; (void)_fba2055;
-    WVal _fbr2056 = w_unit();
-    WRes _fbe2057 = w_fail("fallback exhausted");
-    bool _fbo2058 = false;
-    if (!_fbo2058) {
-    size_t _fbtx2061 = w_tx_begin();
-    WRes _vd2062 = w_deref(_fba2055); if (!_vd2062.ok) { _fbe2057 = _vd2062; goto _fbfail2059; }
-    if (_vd2062.val.tag != W_VARIANT || strcmp(_vd2062.val.as.var->tag, ".ident") != 0) { _fbe2057 = w_fail("variant mismatch"); goto _fbfail2059; }
-    WVal _nm2063 = _vd2062.val.as.var->payload; (void)_nm2063;
-    WRes _eq2064 = w_eq_or_fail(_nm2063, w_str_new("yieldFrom", 9)); if (!_eq2064.ok) { _fbe2057 = _eq2064; goto _fbfail2059; }
-    w_tx_commit(_fbtx2061);
-    _fbr2056 = w_bool(true);
-    _fbo2058 = true;
-    goto _fbdone2060;
-    _fbfail2059: ;
-    w_tx_rollback(_fbtx2061);
-    _fbdone2060: ;
+    size_t _fbtx2042 = w_tx_begin();
+    WVal _fba2043 = _fn21; (void)_fba2043;
+    WVal _fbr2044 = w_unit();
+    WRes _fbe2045 = w_fail("fallback exhausted");
+    bool _fbo2046 = false;
+    if (!_fbo2046) {
+    size_t _fbtx2049 = w_tx_begin();
+    WRes _vd2050 = w_deref(_fba2043); if (!_vd2050.ok) { _fbe2045 = _vd2050; goto _fbfail2047; }
+    if (_vd2050.val.tag != W_VARIANT || strcmp(_vd2050.val.as.var->tag, ".ident") != 0) { _fbe2045 = w_fail("variant mismatch"); goto _fbfail2047; }
+    WVal _nm2051 = _vd2050.val.as.var->payload; (void)_nm2051;
+    WRes _eq2052 = w_eq_or_fail(_nm2051, w_str_new("yield", 5)); if (!_eq2052.ok) { _fbe2045 = _eq2052; goto _fbfail2047; }
+    w_tx_commit(_fbtx2049);
+    _fbr2044 = w_bool(true);
+    _fbo2046 = true;
+    goto _fbdone2048;
+    _fbfail2047: ;
+    w_tx_rollback(_fbtx2049);
+    _fbdone2048: ;
     }
-    if (!_fbo2058) {
-    _fbr2056 = w_bool(false);
-    _fbo2058 = true;
+    if (!_fbo2046) {
+    _fbr2044 = w_bool(false);
+    _fbo2046 = true;
     }
-    if (!_fbo2058) { _fbe29 = _fbe2057; goto _fbfail2052; }
-    (void)_fbr2056;
-    WRes _eq2068 = w_eq_or_fail(_fbr2056, w_bool(true)); if (!_eq2068.ok) { _fbe29 = _eq2068; goto _fbfail2052; }
-    WVal _fba2069 = w_unit(); (void)_fba2069;
-    WVal _fbr2070 = w_unit();
-    WRes _fbe2071 = w_fail("fallback exhausted");
-    bool _fbo2072 = false;
-    if (!_fbo2072) {
-    size_t _fbtx2075 = w_tx_begin();
-    WRes _fld2076 = w_field_get(_ctx09, ".hasYieldAcc"); if (!_fld2076.ok) { _fbe2071 = _fld2076; goto _fbfail2073; }
-    WRes _eq2077 = w_eq_or_fail(_fld2076.val, w_bool(false)); if (!_eq2077.ok) { _fbe2071 = _eq2077; goto _fbfail2073; }
-    WVal _ta2078[3] = {_ctx09, w_str_new("", 0), w_str_new("yieldFrom outside stream generator", 34)};
-    WRes _call2079 = w_call(env[11], w_tuple_new(3, _ta2078)); if (!_call2079.ok) { _fbe2071 = _call2079; goto _fbfail2073; }
-    WVal _ta2080[2] = {w_str_new("w_unit()", 8), _call2079.val};
-    w_tx_commit(_fbtx2075);
-    _fbr2070 = w_tuple_new(2, _ta2080);
-    _fbo2072 = true;
-    goto _fbdone2074;
-    _fbfail2073: ;
-    w_tx_rollback(_fbtx2075);
-    _fbdone2074: ;
+    if (!_fbo2046) { _fbe29 = _fbe2045; goto _fbfail2040; }
+    (void)_fbr2044;
+    WRes _eq2056 = w_eq_or_fail(_fbr2044, w_bool(true)); if (!_eq2056.ok) { _fbe29 = _eq2056; goto _fbfail2040; }
+    WVal _fba2057 = w_unit(); (void)_fba2057;
+    WVal _fbr2058 = w_unit();
+    WRes _fbe2059 = w_fail("fallback exhausted");
+    bool _fbo2060 = false;
+    if (!_fbo2060) {
+    size_t _fbtx2063 = w_tx_begin();
+    WRes _fld2064 = w_field_get(_ctx09, ".hasYieldAcc"); if (!_fld2064.ok) { _fbe2059 = _fld2064; goto _fbfail2061; }
+    WRes _eq2065 = w_eq_or_fail(_fld2064.val, w_bool(false)); if (!_eq2065.ok) { _fbe2059 = _eq2065; goto _fbfail2061; }
+    WVal _ta2066[3] = {_ctx09, w_str_new("", 0), w_str_new("yield outside stream generator", 30)};
+    WRes _call2067 = w_call(env[11], w_tuple_new(3, _ta2066)); if (!_call2067.ok) { _fbe2059 = _call2067; goto _fbfail2061; }
+    WVal _ta2068[2] = {w_str_new("w_unit()", 8), _call2067.val};
+    w_tx_commit(_fbtx2063);
+    _fbr2058 = w_tuple_new(2, _ta2068);
+    _fbo2060 = true;
+    goto _fbdone2062;
+    _fbfail2061: ;
+    w_tx_rollback(_fbtx2063);
+    _fbdone2062: ;
     }
-    if (!_fbo2072) {
-    WVal _ta2084[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2085 = w_call(_callEE26, w_tuple_new(5, _ta2084)); if (!_call2085.ok) { _fbe2071 = _call2085; goto _fbfail2081; }
+    if (!_fbo2060) {
+    WVal _ta2072[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2073 = w_call(_callEE26, w_tuple_new(5, _ta2072)); if (!_call2073.ok) { _fbe2059 = _call2073; goto _fbfail2069; }
+    WVal _eqr2074 = _call2073.val;
+    WRes _pt2075 = w_tuple_get(_eqr2074, 0); if (!_pt2075.ok) { _fbe2059 = _pt2075; goto _fbfail2069; }
+    WVal _yv2076 = _pt2075.val; (void)_yv2076;
+    WRes _pt2077 = w_tuple_get(_eqr2074, 1); if (!_pt2077.ok) { _fbe2059 = _pt2077; goto _fbfail2069; }
+    WVal _c12078 = _pt2077.val; (void)_c12078;
+    WRes _fld2079 = w_field_get(_ctx09, ".yieldAccVar"); if (!_fld2079.ok) { _fbe2059 = _fld2079; goto _fbfail2069; }
+    WRes _fld2080 = w_field_get(_ctx09, ".yieldAccVar"); if (!_fld2080.ok) { _fbe2059 = _fld2080; goto _fbfail2069; }
+    WRes _fld2081 = w_field_get(_fld2080.val, ".length"); if (!_fld2081.ok) { _fbe2059 = _fld2081; goto _fbfail2069; }
+    WRes _bi2082 = w_str_slice(_fld2079.val, w_int(7LL), _fld2081.val); if (!_bi2082.ok) { _fbe2059 = _bi2082; goto _fbfail2069; }
+    WVal _refE2083 = _bi2082.val; (void)_refE2083;
+    WVal _ta2084[2] = {_c12078, w_str_new("yr", 2)};
+    WRes _call2085 = w_call(env[2], w_tuple_new(2, _ta2084)); if (!_call2085.ok) { _fbe2059 = _call2085; goto _fbfail2069; }
     WVal _eqr2086 = _call2085.val;
-    WRes _pt2087 = w_tuple_get(_eqr2086, 0); if (!_pt2087.ok) { _fbe2071 = _pt2087; goto _fbfail2081; }
-    WVal _sv2088 = _pt2087.val; (void)_sv2088;
-    WRes _pt2089 = w_tuple_get(_eqr2086, 1); if (!_pt2089.ok) { _fbe2071 = _pt2089; goto _fbfail2081; }
-    WVal _c12090 = _pt2089.val; (void)_c12090;
-    WVal _ta2091[2] = {_c12090, w_str_new("yfl", 3)};
-    WRes _call2092 = w_call(env[2], w_tuple_new(2, _ta2091)); if (!_call2092.ok) { _fbe2071 = _call2092; goto _fbfail2081; }
+    WRes _pt2087 = w_tuple_get(_eqr2086, 0); if (!_pt2087.ok) { _fbe2059 = _pt2087; goto _fbfail2069; }
+    WVal _r12088 = _pt2087.val; (void)_r12088;
+    WRes _pt2089 = w_tuple_get(_eqr2086, 1); if (!_pt2089.ok) { _fbe2059 = _pt2089; goto _fbfail2069; }
+    WVal _c22090 = _pt2089.val; (void)_c22090;
+    WVal _ta2091[2] = {_c22090, w_str_new("ya", 2)};
+    WRes _call2092 = w_call(env[2], w_tuple_new(2, _ta2091)); if (!_call2092.ok) { _fbe2059 = _call2092; goto _fbfail2069; }
     WVal _eqr2093 = _call2092.val;
-    WRes _pt2094 = w_tuple_get(_eqr2093, 0); if (!_pt2094.ok) { _fbe2071 = _pt2094; goto _fbfail2081; }
-    WVal _rl2095 = _pt2094.val; (void)_rl2095;
-    WRes _pt2096 = w_tuple_get(_eqr2093, 1); if (!_pt2096.ok) { _fbe2071 = _pt2096; goto _fbfail2081; }
-    WVal _c22097 = _pt2096.val; (void)_c22097;
-    WRes _add2098 = w_add(_sv2088, w_str_new(";", 1)); if (!_add2098.ok) { _fbe2071 = _add2098; goto _fbfail2081; }
-    WRes _add2099 = w_add(w_str_new(" = ", 3), _add2098.val); if (!_add2099.ok) { _fbe2071 = _add2099; goto _fbfail2081; }
-    WRes _add2100 = w_add(_rl2095, _add2099.val); if (!_add2100.ok) { _fbe2071 = _add2100; goto _fbfail2081; }
-    WRes _add2101 = w_add(w_str_new("WVal ", 5), _add2100.val); if (!_add2101.ok) { _fbe2071 = _add2101; goto _fbfail2081; }
-    WVal _ta2102[2] = {_c22097, _add2101.val};
-    WRes _call2103 = w_call(env[4], w_tuple_new(2, _ta2102)); if (!_call2103.ok) { _fbe2071 = _call2103; goto _fbfail2081; }
-    WVal _c32104 = _call2103.val; (void)_c32104;
-    WVal _fba2105 = w_unit(); (void)_fba2105;
-    WVal _fbr2106 = w_unit();
-    WRes _fbe2107 = w_fail("fallback exhausted");
-    bool _fbo2108 = false;
-    if (!_fbo2108) {
-    size_t _fbtx2111 = w_tx_begin();
-    WRes _fld2112 = w_field_get(_c32104, ".failLabel"); if (!_fld2112.ok) { _fbe2107 = _fld2112; goto _fbfail2109; }
-    WRes _fld2113 = w_field_get(_fld2112.val, ".length"); if (!_fld2113.ok) { _fbe2107 = _fld2113; goto _fbfail2109; }
-    WRes _cmp2114 = w_cmp_op(">", _fld2113.val, w_int(0LL), false); if (!_cmp2114.ok) { _fbe2107 = _cmp2114; goto _fbfail2109; }
-    WRes _fld2115 = w_field_get(_c32104, ".failResVar"); if (!_fld2115.ok) { _fbe2107 = _fld2115; goto _fbfail2109; }
-    WRes _fld2116 = w_field_get(_c32104, ".failLabel"); if (!_fld2116.ok) { _fbe2107 = _fld2116; goto _fbfail2109; }
-    WRes _add2117 = w_add(_fld2116.val, w_str_new("; }", 3)); if (!_add2117.ok) { _fbe2107 = _add2117; goto _fbfail2109; }
-    WRes _add2118 = w_add(w_str_new(" = _tl; goto ", 13), _add2117.val); if (!_add2118.ok) { _fbe2107 = _add2118; goto _fbfail2109; }
-    WRes _add2119 = w_add(_fld2115.val, _add2118.val); if (!_add2119.ok) { _fbe2107 = _add2119; goto _fbfail2109; }
-    WRes _add2120 = w_add(w_str_new("if (!_tl.ok) { ", 15), _add2119.val); if (!_add2120.ok) { _fbe2107 = _add2120; goto _fbfail2109; }
-    w_tx_commit(_fbtx2111);
-    _fbr2106 = _add2120.val;
-    _fbo2108 = true;
-    goto _fbdone2110;
-    _fbfail2109: ;
-    w_tx_rollback(_fbtx2111);
-    _fbdone2110: ;
+    WRes _pt2094 = w_tuple_get(_eqr2093, 0); if (!_pt2094.ok) { _fbe2059 = _pt2094; goto _fbfail2069; }
+    WVal _r22095 = _pt2094.val; (void)_r22095;
+    WRes _pt2096 = w_tuple_get(_eqr2093, 1); if (!_pt2096.ok) { _fbe2059 = _pt2096; goto _fbfail2069; }
+    WVal _c32097 = _pt2096.val; (void)_c32097;
+    WVal _ta2098[2] = {_c32097, w_str_new("yw", 2)};
+    WRes _call2099 = w_call(env[2], w_tuple_new(2, _ta2098)); if (!_call2099.ok) { _fbe2059 = _call2099; goto _fbfail2069; }
+    WVal _eqr2100 = _call2099.val;
+    WRes _pt2101 = w_tuple_get(_eqr2100, 0); if (!_pt2101.ok) { _fbe2059 = _pt2101; goto _fbfail2069; }
+    WVal _r32102 = _pt2101.val; (void)_r32102;
+    WRes _pt2103 = w_tuple_get(_eqr2100, 1); if (!_pt2103.ok) { _fbe2059 = _pt2103; goto _fbfail2069; }
+    WVal _c42104 = _pt2103.val; (void)_c42104;
+    WRes _add2105 = w_add(_refE2083, w_str_new("); ", 3)); if (!_add2105.ok) { _fbe2059 = _add2105; goto _fbfail2069; }
+    WRes _add2106 = w_add(w_str_new(" = w_read_ref(", 14), _add2105.val); if (!_add2106.ok) { _fbe2059 = _add2106; goto _fbfail2069; }
+    WRes _add2107 = w_add(_r12088, _add2106.val); if (!_add2107.ok) { _fbe2059 = _add2107; goto _fbfail2069; }
+    WRes _add2108 = w_add(w_str_new("WRes ", 5), _add2107.val); if (!_add2108.ok) { _fbe2059 = _add2108; goto _fbfail2069; }
+    WVal _ta2109[3] = {_c42104, _add2108.val, _r12088};
+    WRes _call2110 = w_call(env[3], w_tuple_new(3, _ta2109)); if (!_call2110.ok) { _fbe2059 = _call2110; goto _fbfail2069; }
+    WVal _c52111 = _call2110.val; (void)_c52111;
+    WRes _add2112 = w_add(_yv2076, w_str_new("); ", 3)); if (!_add2112.ok) { _fbe2059 = _add2112; goto _fbfail2069; }
+    WRes _add2113 = w_add(w_str_new(".val, ", 6), _add2112.val); if (!_add2113.ok) { _fbe2059 = _add2113; goto _fbfail2069; }
+    WRes _add2114 = w_add(_r12088, _add2113.val); if (!_add2114.ok) { _fbe2059 = _add2114; goto _fbfail2069; }
+    WRes _add2115 = w_add(w_str_new(" = w_list_append(", 17), _add2114.val); if (!_add2115.ok) { _fbe2059 = _add2115; goto _fbfail2069; }
+    WRes _add2116 = w_add(_r22095, _add2115.val); if (!_add2116.ok) { _fbe2059 = _add2116; goto _fbfail2069; }
+    WRes _add2117 = w_add(w_str_new("WRes ", 5), _add2116.val); if (!_add2117.ok) { _fbe2059 = _add2117; goto _fbfail2069; }
+    WVal _ta2118[3] = {_c52111, _add2117.val, _r22095};
+    WRes _call2119 = w_call(env[3], w_tuple_new(3, _ta2118)); if (!_call2119.ok) { _fbe2059 = _call2119; goto _fbfail2069; }
+    WVal _c62120 = _call2119.val; (void)_c62120;
+    WRes _add2121 = w_add(_r22095, w_str_new(".val); ", 7)); if (!_add2121.ok) { _fbe2059 = _add2121; goto _fbfail2069; }
+    WRes _add2122 = w_add(w_str_new(", ", 2), _add2121.val); if (!_add2122.ok) { _fbe2059 = _add2122; goto _fbfail2069; }
+    WRes _add2123 = w_add(_refE2083, _add2122.val); if (!_add2123.ok) { _fbe2059 = _add2123; goto _fbfail2069; }
+    WRes _add2124 = w_add(w_str_new(" = w_write_ref(", 15), _add2123.val); if (!_add2124.ok) { _fbe2059 = _add2124; goto _fbfail2069; }
+    WRes _add2125 = w_add(_r32102, _add2124.val); if (!_add2125.ok) { _fbe2059 = _add2125; goto _fbfail2069; }
+    WRes _add2126 = w_add(w_str_new("WRes ", 5), _add2125.val); if (!_add2126.ok) { _fbe2059 = _add2126; goto _fbfail2069; }
+    WVal _ta2127[3] = {_c62120, _add2126.val, _r32102};
+    WRes _call2128 = w_call(env[3], w_tuple_new(3, _ta2127)); if (!_call2128.ok) { _fbe2059 = _call2128; goto _fbfail2069; }
+    WVal _c72129 = _call2128.val; (void)_c72129;
+    WVal _ta2130[2] = {w_str_new("w_unit()", 8), _c72129};
+    _fbr2058 = w_tuple_new(2, _ta2130);
+    _fbo2060 = true;
+    goto _fbdone2070;
+    _fbfail2069: ;
+    _fbdone2070: ;
     }
-    if (!_fbo2108) {
-    _fbr2106 = w_str_new("if (!_tl.ok) return _tl;", 24);
-    _fbo2108 = true;
-    }
-    if (!_fbo2108) { _fbe2071 = _fbe2107; goto _fbfail2081; }
-    (void)_fbr2106;
-    WVal _tlFail2124 = _fbr2106; (void)_tlFail2124;
-    WRes _add2125 = w_add(_rl2095, w_str_new(" = _tl.val; }", 13)); if (!_add2125.ok) { _fbe2071 = _add2125; goto _fbfail2081; }
-    WRes _add2126 = w_add(w_str_new(" ", 1), _add2125.val); if (!_add2126.ok) { _fbe2071 = _add2126; goto _fbfail2081; }
-    WRes _add2127 = w_add(_tlFail2124, _add2126.val); if (!_add2127.ok) { _fbe2071 = _add2127; goto _fbfail2081; }
-    WRes _add2128 = w_add(w_str_new("); ", 3), _add2127.val); if (!_add2128.ok) { _fbe2071 = _add2128; goto _fbfail2081; }
-    WRes _add2129 = w_add(_rl2095, _add2128.val); if (!_add2129.ok) { _fbe2071 = _add2129; goto _fbfail2081; }
-    WRes _add2130 = w_add(w_str_new(".tag == W_STREAM) { WRes _tl = w_stream_to_list(", 48), _add2129.val); if (!_add2130.ok) { _fbe2071 = _add2130; goto _fbfail2081; }
-    WRes _add2131 = w_add(_rl2095, _add2130.val); if (!_add2131.ok) { _fbe2071 = _add2131; goto _fbfail2081; }
-    WRes _add2132 = w_add(w_str_new("if (", 4), _add2131.val); if (!_add2132.ok) { _fbe2071 = _add2132; goto _fbfail2081; }
-    WVal _ta2133[2] = {_c32104, _add2132.val};
-    WRes _call2134 = w_call(env[4], w_tuple_new(2, _ta2133)); if (!_call2134.ok) { _fbe2071 = _call2134; goto _fbfail2081; }
-    WVal _c4a2135 = _call2134.val; (void)_c4a2135;
-    WVal _fba2136 = w_unit(); (void)_fba2136;
-    WVal _fbr2137 = w_unit();
-    WRes _fbe2138 = w_fail("fallback exhausted");
-    bool _fbo2139 = false;
-    if (!_fbo2139) {
-    size_t _fbtx2142 = w_tx_begin();
-    WRes _fld2143 = w_field_get(_c32104, ".failLabel"); if (!_fld2143.ok) { _fbe2138 = _fld2143; goto _fbfail2140; }
-    WRes _fld2144 = w_field_get(_fld2143.val, ".length"); if (!_fld2144.ok) { _fbe2138 = _fld2144; goto _fbfail2140; }
-    WRes _cmp2145 = w_cmp_op(">", _fld2144.val, w_int(0LL), false); if (!_cmp2145.ok) { _fbe2138 = _cmp2145; goto _fbfail2140; }
-    WRes _fld2146 = w_field_get(_c4a2135, ".localsMap"); if (!_fld2146.ok) { _fbe2138 = _fld2146; goto _fbfail2140; }
-    WRes _fld2147 = w_field_get(_c4a2135, ".lines"); if (!_fld2147.ok) { _fbe2138 = _fld2147; goto _fbfail2140; }
-    WRes _fld2148 = w_field_get(_c4a2135, ".tmpCounter"); if (!_fld2148.ok) { _fbe2138 = _fld2148; goto _fbfail2140; }
-    WRes _fld2149 = w_field_get(_c4a2135, ".ownerVar"); if (!_fld2149.ok) { _fbe2138 = _fld2149; goto _fbfail2140; }
-    WRes _fld2150 = w_field_get(_c4a2135, ".tcoUsed"); if (!_fld2150.ok) { _fbe2138 = _fld2150; goto _fbfail2140; }
-    WVal _ta2151[7] = {_c4a2135, _fld2146.val, _fld2147.val, _fld2148.val, _fld2149.val, w_bool(true), _fld2150.val};
-    WRes _call2152 = w_call(env[10], w_tuple_new(7, _ta2151)); if (!_call2152.ok) { _fbe2138 = _call2152; goto _fbfail2140; }
-    w_tx_commit(_fbtx2142);
-    _fbr2137 = _call2152.val;
-    _fbo2139 = true;
-    goto _fbdone2141;
-    _fbfail2140: ;
-    w_tx_rollback(_fbtx2142);
-    _fbdone2141: ;
-    }
-    if (!_fbo2139) {
-    _fbr2137 = _c4a2135;
-    _fbo2139 = true;
-    }
-    if (!_fbo2139) { _fbe2071 = _fbe2138; goto _fbfail2081; }
-    (void)_fbr2137;
-    WVal _c42156 = _fbr2137; (void)_c42156;
-    WRes _fld2157 = w_field_get(_ctx09, ".yieldAccVar"); if (!_fld2157.ok) { _fbe2071 = _fld2157; goto _fbfail2081; }
-    WRes _fld2158 = w_field_get(_ctx09, ".yieldAccVar"); if (!_fld2158.ok) { _fbe2071 = _fld2158; goto _fbfail2081; }
-    WRes _fld2159 = w_field_get(_fld2158.val, ".length"); if (!_fld2159.ok) { _fbe2071 = _fld2159; goto _fbfail2081; }
-    WRes _bi2160 = w_str_slice(_fld2157.val, w_int(7LL), _fld2159.val); if (!_bi2160.ok) { _fbe2071 = _bi2160; goto _fbfail2081; }
-    WVal _refE2161 = _bi2160.val; (void)_refE2161;
-    WVal _ta2162[2] = {_c42156, w_str_new("yfr", 3)};
-    WRes _call2163 = w_call(env[2], w_tuple_new(2, _ta2162)); if (!_call2163.ok) { _fbe2071 = _call2163; goto _fbfail2081; }
-    WVal _eqr2164 = _call2163.val;
-    WRes _pt2165 = w_tuple_get(_eqr2164, 0); if (!_pt2165.ok) { _fbe2071 = _pt2165; goto _fbfail2081; }
-    WVal _r12166 = _pt2165.val; (void)_r12166;
-    WRes _pt2167 = w_tuple_get(_eqr2164, 1); if (!_pt2167.ok) { _fbe2071 = _pt2167; goto _fbfail2081; }
-    WVal _c52168 = _pt2167.val; (void)_c52168;
-    WVal _ta2169[2] = {_c52168, w_str_new("yfc", 3)};
-    WRes _call2170 = w_call(env[2], w_tuple_new(2, _ta2169)); if (!_call2170.ok) { _fbe2071 = _call2170; goto _fbfail2081; }
-    WVal _eqr2171 = _call2170.val;
-    WRes _pt2172 = w_tuple_get(_eqr2171, 0); if (!_pt2172.ok) { _fbe2071 = _pt2172; goto _fbfail2081; }
-    WVal _r22173 = _pt2172.val; (void)_r22173;
-    WRes _pt2174 = w_tuple_get(_eqr2171, 1); if (!_pt2174.ok) { _fbe2071 = _pt2174; goto _fbfail2081; }
-    WVal _c62175 = _pt2174.val; (void)_c62175;
-    WVal _ta2176[2] = {_c62175, w_str_new("yfw", 3)};
-    WRes _call2177 = w_call(env[2], w_tuple_new(2, _ta2176)); if (!_call2177.ok) { _fbe2071 = _call2177; goto _fbfail2081; }
-    WVal _eqr2178 = _call2177.val;
-    WRes _pt2179 = w_tuple_get(_eqr2178, 0); if (!_pt2179.ok) { _fbe2071 = _pt2179; goto _fbfail2081; }
-    WVal _r32180 = _pt2179.val; (void)_r32180;
-    WRes _pt2181 = w_tuple_get(_eqr2178, 1); if (!_pt2181.ok) { _fbe2071 = _pt2181; goto _fbfail2081; }
-    WVal _c72182 = _pt2181.val; (void)_c72182;
-    WRes _add2183 = w_add(_refE2161, w_str_new("); ", 3)); if (!_add2183.ok) { _fbe2071 = _add2183; goto _fbfail2081; }
-    WRes _add2184 = w_add(w_str_new(" = w_read_ref(", 14), _add2183.val); if (!_add2184.ok) { _fbe2071 = _add2184; goto _fbfail2081; }
-    WRes _add2185 = w_add(_r12166, _add2184.val); if (!_add2185.ok) { _fbe2071 = _add2185; goto _fbfail2081; }
-    WRes _add2186 = w_add(w_str_new("WRes ", 5), _add2185.val); if (!_add2186.ok) { _fbe2071 = _add2186; goto _fbfail2081; }
-    WVal _ta2187[3] = {_c72182, _add2186.val, _r12166};
-    WRes _call2188 = w_call(env[3], w_tuple_new(3, _ta2187)); if (!_call2188.ok) { _fbe2071 = _call2188; goto _fbfail2081; }
-    WVal _c82189 = _call2188.val; (void)_c82189;
-    WRes _add2190 = w_add(_rl2095, w_str_new("); ", 3)); if (!_add2190.ok) { _fbe2071 = _add2190; goto _fbfail2081; }
-    WRes _add2191 = w_add(w_str_new(".val, ", 6), _add2190.val); if (!_add2191.ok) { _fbe2071 = _add2191; goto _fbfail2081; }
-    WRes _add2192 = w_add(_r12166, _add2191.val); if (!_add2192.ok) { _fbe2071 = _add2192; goto _fbfail2081; }
-    WRes _add2193 = w_add(w_str_new(" = w_list_concat(", 17), _add2192.val); if (!_add2193.ok) { _fbe2071 = _add2193; goto _fbfail2081; }
-    WRes _add2194 = w_add(_r22173, _add2193.val); if (!_add2194.ok) { _fbe2071 = _add2194; goto _fbfail2081; }
-    WRes _add2195 = w_add(w_str_new("WRes ", 5), _add2194.val); if (!_add2195.ok) { _fbe2071 = _add2195; goto _fbfail2081; }
-    WVal _ta2196[3] = {_c82189, _add2195.val, _r22173};
-    WRes _call2197 = w_call(env[3], w_tuple_new(3, _ta2196)); if (!_call2197.ok) { _fbe2071 = _call2197; goto _fbfail2081; }
-    WVal _c92198 = _call2197.val; (void)_c92198;
-    WRes _add2199 = w_add(_r22173, w_str_new(".val); ", 7)); if (!_add2199.ok) { _fbe2071 = _add2199; goto _fbfail2081; }
-    WRes _add2200 = w_add(w_str_new(", ", 2), _add2199.val); if (!_add2200.ok) { _fbe2071 = _add2200; goto _fbfail2081; }
-    WRes _add2201 = w_add(_refE2161, _add2200.val); if (!_add2201.ok) { _fbe2071 = _add2201; goto _fbfail2081; }
-    WRes _add2202 = w_add(w_str_new(" = w_write_ref(", 15), _add2201.val); if (!_add2202.ok) { _fbe2071 = _add2202; goto _fbfail2081; }
-    WRes _add2203 = w_add(_r32180, _add2202.val); if (!_add2203.ok) { _fbe2071 = _add2203; goto _fbfail2081; }
-    WRes _add2204 = w_add(w_str_new("WRes ", 5), _add2203.val); if (!_add2204.ok) { _fbe2071 = _add2204; goto _fbfail2081; }
-    WVal _ta2205[3] = {_c92198, _add2204.val, _r32180};
-    WRes _call2206 = w_call(env[3], w_tuple_new(3, _ta2205)); if (!_call2206.ok) { _fbe2071 = _call2206; goto _fbfail2081; }
-    WVal _c102207 = _call2206.val; (void)_c102207;
-    WVal _ta2208[2] = {w_str_new("w_unit()", 8), _c102207};
-    _fbr2070 = w_tuple_new(2, _ta2208);
-    _fbo2072 = true;
-    goto _fbdone2082;
-    _fbfail2081: ;
-    _fbdone2082: ;
-    }
-    if (!_fbo2072) { _fbe29 = _fbe2071; goto _fbfail2052; }
-    (void)_fbr2070;
-    w_tx_commit(_fbtx2054);
-    _fbr28 = _fbr2070;
+    if (!_fbo2060) { _fbe29 = _fbe2059; goto _fbfail2040; }
+    (void)_fbr2058;
+    w_tx_commit(_fbtx2042);
+    _fbr28 = _fbr2058;
     _fbo30 = true;
-    goto _fbdone2053;
-    _fbfail2052: ;
-    w_tx_rollback(_fbtx2054);
-    _fbdone2053: ;
+    goto _fbdone2041;
+    _fbfail2040: ;
+    w_tx_rollback(_fbtx2042);
+    _fbdone2041: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2211 = w_tx_begin();
-    WVal _fba2212 = _fn21; (void)_fba2212;
-    WVal _fbr2213 = w_unit();
-    WRes _fbe2214 = w_fail("fallback exhausted");
-    bool _fbo2215 = false;
-    if (!_fbo2215) {
-    size_t _fbtx2218 = w_tx_begin();
-    WRes _vd2219 = w_deref(_fba2212); if (!_vd2219.ok) { _fbe2214 = _vd2219; goto _fbfail2216; }
-    if (_vd2219.val.tag != W_VARIANT || strcmp(_vd2219.val.as.var->tag, ".ident") != 0) { _fbe2214 = w_fail("variant mismatch"); goto _fbfail2216; }
-    WVal _nm2220 = _vd2219.val.as.var->payload; (void)_nm2220;
-    WRes _eq2221 = w_eq_or_fail(_nm2220, w_str_new("withRegion", 10)); if (!_eq2221.ok) { _fbe2214 = _eq2221; goto _fbfail2216; }
-    w_tx_commit(_fbtx2218);
-    _fbr2213 = w_bool(true);
-    _fbo2215 = true;
-    goto _fbdone2217;
-    _fbfail2216: ;
-    w_tx_rollback(_fbtx2218);
-    _fbdone2217: ;
+    size_t _fbtx2133 = w_tx_begin();
+    WVal _fba2134 = _fn21; (void)_fba2134;
+    WVal _fbr2135 = w_unit();
+    WRes _fbe2136 = w_fail("fallback exhausted");
+    bool _fbo2137 = false;
+    if (!_fbo2137) {
+    size_t _fbtx2140 = w_tx_begin();
+    WRes _vd2141 = w_deref(_fba2134); if (!_vd2141.ok) { _fbe2136 = _vd2141; goto _fbfail2138; }
+    if (_vd2141.val.tag != W_VARIANT || strcmp(_vd2141.val.as.var->tag, ".ident") != 0) { _fbe2136 = w_fail("variant mismatch"); goto _fbfail2138; }
+    WVal _nm2142 = _vd2141.val.as.var->payload; (void)_nm2142;
+    WRes _eq2143 = w_eq_or_fail(_nm2142, w_str_new("yieldFrom", 9)); if (!_eq2143.ok) { _fbe2136 = _eq2143; goto _fbfail2138; }
+    w_tx_commit(_fbtx2140);
+    _fbr2135 = w_bool(true);
+    _fbo2137 = true;
+    goto _fbdone2139;
+    _fbfail2138: ;
+    w_tx_rollback(_fbtx2140);
+    _fbdone2139: ;
     }
-    if (!_fbo2215) {
-    _fbr2213 = w_bool(false);
-    _fbo2215 = true;
+    if (!_fbo2137) {
+    _fbr2135 = w_bool(false);
+    _fbo2137 = true;
     }
-    if (!_fbo2215) { _fbe29 = _fbe2214; goto _fbfail2209; }
-    (void)_fbr2213;
-    WRes _eq2225 = w_eq_or_fail(_fbr2213, w_bool(true)); if (!_eq2225.ok) { _fbe29 = _eq2225; goto _fbfail2209; }
-    WVal _ta2226[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2227 = w_call(_callEE26, w_tuple_new(5, _ta2226)); if (!_call2227.ok) { _fbe29 = _call2227; goto _fbfail2209; }
-    WVal _eqr2228 = _call2227.val;
-    WRes _pt2229 = w_tuple_get(_eqr2228, 0); if (!_pt2229.ok) { _fbe29 = _pt2229; goto _fbfail2209; }
-    WVal _fv2230 = _pt2229.val; (void)_fv2230;
-    WRes _pt2231 = w_tuple_get(_eqr2228, 1); if (!_pt2231.ok) { _fbe29 = _pt2231; goto _fbfail2209; }
-    WVal _c12232 = _pt2231.val; (void)_c12232;
-    WVal _ta2233[2] = {_c12232, w_str_new("reg", 3)};
-    WRes _call2234 = w_call(env[2], w_tuple_new(2, _ta2233)); if (!_call2234.ok) { _fbe29 = _call2234; goto _fbfail2209; }
-    WVal _eqr2235 = _call2234.val;
-    WRes _pt2236 = w_tuple_get(_eqr2235, 0); if (!_pt2236.ok) { _fbe29 = _pt2236; goto _fbfail2209; }
-    WVal _r2237 = _pt2236.val; (void)_r2237;
-    WRes _pt2238 = w_tuple_get(_eqr2235, 1); if (!_pt2238.ok) { _fbe29 = _pt2238; goto _fbfail2209; }
-    WVal _c22239 = _pt2238.val; (void)_c22239;
-    WRes _fld2240 = w_field_get(_ctx09, ".ownerVar"); if (!_fld2240.ok) { _fbe29 = _fld2240; goto _fbfail2209; }
-    WRes _add2241 = w_add(_fld2240.val, w_str_new("); ", 3)); if (!_add2241.ok) { _fbe29 = _add2241; goto _fbfail2209; }
-    WRes _add2242 = w_add(w_str_new(", ", 2), _add2241.val); if (!_add2242.ok) { _fbe29 = _add2242; goto _fbfail2209; }
-    WRes _add2243 = w_add(_fv2230, _add2242.val); if (!_add2243.ok) { _fbe29 = _add2243; goto _fbfail2209; }
-    WRes _add2244 = w_add(w_str_new(" = w_with_region(", 17), _add2243.val); if (!_add2244.ok) { _fbe29 = _add2244; goto _fbfail2209; }
-    WRes _add2245 = w_add(_r2237, _add2244.val); if (!_add2245.ok) { _fbe29 = _add2245; goto _fbfail2209; }
-    WRes _add2246 = w_add(w_str_new("WRes ", 5), _add2245.val); if (!_add2246.ok) { _fbe29 = _add2246; goto _fbfail2209; }
-    WVal _ta2247[3] = {_c22239, _add2246.val, _r2237};
-    WRes _call2248 = w_call(env[3], w_tuple_new(3, _ta2247)); if (!_call2248.ok) { _fbe29 = _call2248; goto _fbfail2209; }
-    WVal _c32249 = _call2248.val; (void)_c32249;
-    WRes _add2250 = w_add(_r2237, w_str_new(".val", 4)); if (!_add2250.ok) { _fbe29 = _add2250; goto _fbfail2209; }
-    WVal _ta2251[2] = {_add2250.val, _c32249};
-    w_tx_commit(_fbtx2211);
-    _fbr28 = w_tuple_new(2, _ta2251);
+    if (!_fbo2137) { _fbe29 = _fbe2136; goto _fbfail2131; }
+    (void)_fbr2135;
+    WRes _eq2147 = w_eq_or_fail(_fbr2135, w_bool(true)); if (!_eq2147.ok) { _fbe29 = _eq2147; goto _fbfail2131; }
+    WVal _fba2148 = w_unit(); (void)_fba2148;
+    WVal _fbr2149 = w_unit();
+    WRes _fbe2150 = w_fail("fallback exhausted");
+    bool _fbo2151 = false;
+    if (!_fbo2151) {
+    size_t _fbtx2154 = w_tx_begin();
+    WRes _fld2155 = w_field_get(_ctx09, ".hasYieldAcc"); if (!_fld2155.ok) { _fbe2150 = _fld2155; goto _fbfail2152; }
+    WRes _eq2156 = w_eq_or_fail(_fld2155.val, w_bool(false)); if (!_eq2156.ok) { _fbe2150 = _eq2156; goto _fbfail2152; }
+    WVal _ta2157[3] = {_ctx09, w_str_new("", 0), w_str_new("yieldFrom outside stream generator", 34)};
+    WRes _call2158 = w_call(env[11], w_tuple_new(3, _ta2157)); if (!_call2158.ok) { _fbe2150 = _call2158; goto _fbfail2152; }
+    WVal _ta2159[2] = {w_str_new("w_unit()", 8), _call2158.val};
+    w_tx_commit(_fbtx2154);
+    _fbr2149 = w_tuple_new(2, _ta2159);
+    _fbo2151 = true;
+    goto _fbdone2153;
+    _fbfail2152: ;
+    w_tx_rollback(_fbtx2154);
+    _fbdone2153: ;
+    }
+    if (!_fbo2151) {
+    WVal _ta2163[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2164 = w_call(_callEE26, w_tuple_new(5, _ta2163)); if (!_call2164.ok) { _fbe2150 = _call2164; goto _fbfail2160; }
+    WVal _eqr2165 = _call2164.val;
+    WRes _pt2166 = w_tuple_get(_eqr2165, 0); if (!_pt2166.ok) { _fbe2150 = _pt2166; goto _fbfail2160; }
+    WVal _sv2167 = _pt2166.val; (void)_sv2167;
+    WRes _pt2168 = w_tuple_get(_eqr2165, 1); if (!_pt2168.ok) { _fbe2150 = _pt2168; goto _fbfail2160; }
+    WVal _c12169 = _pt2168.val; (void)_c12169;
+    WVal _ta2170[2] = {_c12169, w_str_new("yfl", 3)};
+    WRes _call2171 = w_call(env[2], w_tuple_new(2, _ta2170)); if (!_call2171.ok) { _fbe2150 = _call2171; goto _fbfail2160; }
+    WVal _eqr2172 = _call2171.val;
+    WRes _pt2173 = w_tuple_get(_eqr2172, 0); if (!_pt2173.ok) { _fbe2150 = _pt2173; goto _fbfail2160; }
+    WVal _rl2174 = _pt2173.val; (void)_rl2174;
+    WRes _pt2175 = w_tuple_get(_eqr2172, 1); if (!_pt2175.ok) { _fbe2150 = _pt2175; goto _fbfail2160; }
+    WVal _c22176 = _pt2175.val; (void)_c22176;
+    WRes _add2177 = w_add(_sv2167, w_str_new(";", 1)); if (!_add2177.ok) { _fbe2150 = _add2177; goto _fbfail2160; }
+    WRes _add2178 = w_add(w_str_new(" = ", 3), _add2177.val); if (!_add2178.ok) { _fbe2150 = _add2178; goto _fbfail2160; }
+    WRes _add2179 = w_add(_rl2174, _add2178.val); if (!_add2179.ok) { _fbe2150 = _add2179; goto _fbfail2160; }
+    WRes _add2180 = w_add(w_str_new("WVal ", 5), _add2179.val); if (!_add2180.ok) { _fbe2150 = _add2180; goto _fbfail2160; }
+    WVal _ta2181[2] = {_c22176, _add2180.val};
+    WRes _call2182 = w_call(env[4], w_tuple_new(2, _ta2181)); if (!_call2182.ok) { _fbe2150 = _call2182; goto _fbfail2160; }
+    WVal _c32183 = _call2182.val; (void)_c32183;
+    WVal _fba2184 = w_unit(); (void)_fba2184;
+    WVal _fbr2185 = w_unit();
+    WRes _fbe2186 = w_fail("fallback exhausted");
+    bool _fbo2187 = false;
+    if (!_fbo2187) {
+    size_t _fbtx2190 = w_tx_begin();
+    WRes _fld2191 = w_field_get(_c32183, ".failLabel"); if (!_fld2191.ok) { _fbe2186 = _fld2191; goto _fbfail2188; }
+    WRes _fld2192 = w_field_get(_fld2191.val, ".length"); if (!_fld2192.ok) { _fbe2186 = _fld2192; goto _fbfail2188; }
+    WRes _cmp2193 = w_cmp_op(">", _fld2192.val, w_int(0LL), false); if (!_cmp2193.ok) { _fbe2186 = _cmp2193; goto _fbfail2188; }
+    WRes _fld2194 = w_field_get(_c32183, ".failResVar"); if (!_fld2194.ok) { _fbe2186 = _fld2194; goto _fbfail2188; }
+    WRes _fld2195 = w_field_get(_c32183, ".failLabel"); if (!_fld2195.ok) { _fbe2186 = _fld2195; goto _fbfail2188; }
+    WRes _add2196 = w_add(_fld2195.val, w_str_new("; }", 3)); if (!_add2196.ok) { _fbe2186 = _add2196; goto _fbfail2188; }
+    WRes _add2197 = w_add(w_str_new(" = _tl; goto ", 13), _add2196.val); if (!_add2197.ok) { _fbe2186 = _add2197; goto _fbfail2188; }
+    WRes _add2198 = w_add(_fld2194.val, _add2197.val); if (!_add2198.ok) { _fbe2186 = _add2198; goto _fbfail2188; }
+    WRes _add2199 = w_add(w_str_new("if (!_tl.ok) { ", 15), _add2198.val); if (!_add2199.ok) { _fbe2186 = _add2199; goto _fbfail2188; }
+    w_tx_commit(_fbtx2190);
+    _fbr2185 = _add2199.val;
+    _fbo2187 = true;
+    goto _fbdone2189;
+    _fbfail2188: ;
+    w_tx_rollback(_fbtx2190);
+    _fbdone2189: ;
+    }
+    if (!_fbo2187) {
+    _fbr2185 = w_str_new("if (!_tl.ok) return _tl;", 24);
+    _fbo2187 = true;
+    }
+    if (!_fbo2187) { _fbe2150 = _fbe2186; goto _fbfail2160; }
+    (void)_fbr2185;
+    WVal _tlFail2203 = _fbr2185; (void)_tlFail2203;
+    WRes _add2204 = w_add(_rl2174, w_str_new(" = _tl.val; }", 13)); if (!_add2204.ok) { _fbe2150 = _add2204; goto _fbfail2160; }
+    WRes _add2205 = w_add(w_str_new(" ", 1), _add2204.val); if (!_add2205.ok) { _fbe2150 = _add2205; goto _fbfail2160; }
+    WRes _add2206 = w_add(_tlFail2203, _add2205.val); if (!_add2206.ok) { _fbe2150 = _add2206; goto _fbfail2160; }
+    WRes _add2207 = w_add(w_str_new("); ", 3), _add2206.val); if (!_add2207.ok) { _fbe2150 = _add2207; goto _fbfail2160; }
+    WRes _add2208 = w_add(_rl2174, _add2207.val); if (!_add2208.ok) { _fbe2150 = _add2208; goto _fbfail2160; }
+    WRes _add2209 = w_add(w_str_new(".tag == W_STREAM) { WRes _tl = w_stream_to_list(", 48), _add2208.val); if (!_add2209.ok) { _fbe2150 = _add2209; goto _fbfail2160; }
+    WRes _add2210 = w_add(_rl2174, _add2209.val); if (!_add2210.ok) { _fbe2150 = _add2210; goto _fbfail2160; }
+    WRes _add2211 = w_add(w_str_new("if (", 4), _add2210.val); if (!_add2211.ok) { _fbe2150 = _add2211; goto _fbfail2160; }
+    WVal _ta2212[2] = {_c32183, _add2211.val};
+    WRes _call2213 = w_call(env[4], w_tuple_new(2, _ta2212)); if (!_call2213.ok) { _fbe2150 = _call2213; goto _fbfail2160; }
+    WVal _c4a2214 = _call2213.val; (void)_c4a2214;
+    WVal _fba2215 = w_unit(); (void)_fba2215;
+    WVal _fbr2216 = w_unit();
+    WRes _fbe2217 = w_fail("fallback exhausted");
+    bool _fbo2218 = false;
+    if (!_fbo2218) {
+    size_t _fbtx2221 = w_tx_begin();
+    WRes _fld2222 = w_field_get(_c32183, ".failLabel"); if (!_fld2222.ok) { _fbe2217 = _fld2222; goto _fbfail2219; }
+    WRes _fld2223 = w_field_get(_fld2222.val, ".length"); if (!_fld2223.ok) { _fbe2217 = _fld2223; goto _fbfail2219; }
+    WRes _cmp2224 = w_cmp_op(">", _fld2223.val, w_int(0LL), false); if (!_cmp2224.ok) { _fbe2217 = _cmp2224; goto _fbfail2219; }
+    WRes _fld2225 = w_field_get(_c4a2214, ".localsMap"); if (!_fld2225.ok) { _fbe2217 = _fld2225; goto _fbfail2219; }
+    WRes _fld2226 = w_field_get(_c4a2214, ".lines"); if (!_fld2226.ok) { _fbe2217 = _fld2226; goto _fbfail2219; }
+    WRes _fld2227 = w_field_get(_c4a2214, ".tmpCounter"); if (!_fld2227.ok) { _fbe2217 = _fld2227; goto _fbfail2219; }
+    WRes _fld2228 = w_field_get(_c4a2214, ".ownerVar"); if (!_fld2228.ok) { _fbe2217 = _fld2228; goto _fbfail2219; }
+    WRes _fld2229 = w_field_get(_c4a2214, ".tcoUsed"); if (!_fld2229.ok) { _fbe2217 = _fld2229; goto _fbfail2219; }
+    WVal _ta2230[7] = {_c4a2214, _fld2225.val, _fld2226.val, _fld2227.val, _fld2228.val, w_bool(true), _fld2229.val};
+    WRes _call2231 = w_call(env[10], w_tuple_new(7, _ta2230)); if (!_call2231.ok) { _fbe2217 = _call2231; goto _fbfail2219; }
+    w_tx_commit(_fbtx2221);
+    _fbr2216 = _call2231.val;
+    _fbo2218 = true;
+    goto _fbdone2220;
+    _fbfail2219: ;
+    w_tx_rollback(_fbtx2221);
+    _fbdone2220: ;
+    }
+    if (!_fbo2218) {
+    _fbr2216 = _c4a2214;
+    _fbo2218 = true;
+    }
+    if (!_fbo2218) { _fbe2150 = _fbe2217; goto _fbfail2160; }
+    (void)_fbr2216;
+    WVal _c42235 = _fbr2216; (void)_c42235;
+    WRes _fld2236 = w_field_get(_ctx09, ".yieldAccVar"); if (!_fld2236.ok) { _fbe2150 = _fld2236; goto _fbfail2160; }
+    WRes _fld2237 = w_field_get(_ctx09, ".yieldAccVar"); if (!_fld2237.ok) { _fbe2150 = _fld2237; goto _fbfail2160; }
+    WRes _fld2238 = w_field_get(_fld2237.val, ".length"); if (!_fld2238.ok) { _fbe2150 = _fld2238; goto _fbfail2160; }
+    WRes _bi2239 = w_str_slice(_fld2236.val, w_int(7LL), _fld2238.val); if (!_bi2239.ok) { _fbe2150 = _bi2239; goto _fbfail2160; }
+    WVal _refE2240 = _bi2239.val; (void)_refE2240;
+    WVal _ta2241[2] = {_c42235, w_str_new("yfr", 3)};
+    WRes _call2242 = w_call(env[2], w_tuple_new(2, _ta2241)); if (!_call2242.ok) { _fbe2150 = _call2242; goto _fbfail2160; }
+    WVal _eqr2243 = _call2242.val;
+    WRes _pt2244 = w_tuple_get(_eqr2243, 0); if (!_pt2244.ok) { _fbe2150 = _pt2244; goto _fbfail2160; }
+    WVal _r12245 = _pt2244.val; (void)_r12245;
+    WRes _pt2246 = w_tuple_get(_eqr2243, 1); if (!_pt2246.ok) { _fbe2150 = _pt2246; goto _fbfail2160; }
+    WVal _c52247 = _pt2246.val; (void)_c52247;
+    WVal _ta2248[2] = {_c52247, w_str_new("yfc", 3)};
+    WRes _call2249 = w_call(env[2], w_tuple_new(2, _ta2248)); if (!_call2249.ok) { _fbe2150 = _call2249; goto _fbfail2160; }
+    WVal _eqr2250 = _call2249.val;
+    WRes _pt2251 = w_tuple_get(_eqr2250, 0); if (!_pt2251.ok) { _fbe2150 = _pt2251; goto _fbfail2160; }
+    WVal _r22252 = _pt2251.val; (void)_r22252;
+    WRes _pt2253 = w_tuple_get(_eqr2250, 1); if (!_pt2253.ok) { _fbe2150 = _pt2253; goto _fbfail2160; }
+    WVal _c62254 = _pt2253.val; (void)_c62254;
+    WVal _ta2255[2] = {_c62254, w_str_new("yfw", 3)};
+    WRes _call2256 = w_call(env[2], w_tuple_new(2, _ta2255)); if (!_call2256.ok) { _fbe2150 = _call2256; goto _fbfail2160; }
+    WVal _eqr2257 = _call2256.val;
+    WRes _pt2258 = w_tuple_get(_eqr2257, 0); if (!_pt2258.ok) { _fbe2150 = _pt2258; goto _fbfail2160; }
+    WVal _r32259 = _pt2258.val; (void)_r32259;
+    WRes _pt2260 = w_tuple_get(_eqr2257, 1); if (!_pt2260.ok) { _fbe2150 = _pt2260; goto _fbfail2160; }
+    WVal _c72261 = _pt2260.val; (void)_c72261;
+    WRes _add2262 = w_add(_refE2240, w_str_new("); ", 3)); if (!_add2262.ok) { _fbe2150 = _add2262; goto _fbfail2160; }
+    WRes _add2263 = w_add(w_str_new(" = w_read_ref(", 14), _add2262.val); if (!_add2263.ok) { _fbe2150 = _add2263; goto _fbfail2160; }
+    WRes _add2264 = w_add(_r12245, _add2263.val); if (!_add2264.ok) { _fbe2150 = _add2264; goto _fbfail2160; }
+    WRes _add2265 = w_add(w_str_new("WRes ", 5), _add2264.val); if (!_add2265.ok) { _fbe2150 = _add2265; goto _fbfail2160; }
+    WVal _ta2266[3] = {_c72261, _add2265.val, _r12245};
+    WRes _call2267 = w_call(env[3], w_tuple_new(3, _ta2266)); if (!_call2267.ok) { _fbe2150 = _call2267; goto _fbfail2160; }
+    WVal _c82268 = _call2267.val; (void)_c82268;
+    WRes _add2269 = w_add(_rl2174, w_str_new("); ", 3)); if (!_add2269.ok) { _fbe2150 = _add2269; goto _fbfail2160; }
+    WRes _add2270 = w_add(w_str_new(".val, ", 6), _add2269.val); if (!_add2270.ok) { _fbe2150 = _add2270; goto _fbfail2160; }
+    WRes _add2271 = w_add(_r12245, _add2270.val); if (!_add2271.ok) { _fbe2150 = _add2271; goto _fbfail2160; }
+    WRes _add2272 = w_add(w_str_new(" = w_list_concat(", 17), _add2271.val); if (!_add2272.ok) { _fbe2150 = _add2272; goto _fbfail2160; }
+    WRes _add2273 = w_add(_r22252, _add2272.val); if (!_add2273.ok) { _fbe2150 = _add2273; goto _fbfail2160; }
+    WRes _add2274 = w_add(w_str_new("WRes ", 5), _add2273.val); if (!_add2274.ok) { _fbe2150 = _add2274; goto _fbfail2160; }
+    WVal _ta2275[3] = {_c82268, _add2274.val, _r22252};
+    WRes _call2276 = w_call(env[3], w_tuple_new(3, _ta2275)); if (!_call2276.ok) { _fbe2150 = _call2276; goto _fbfail2160; }
+    WVal _c92277 = _call2276.val; (void)_c92277;
+    WRes _add2278 = w_add(_r22252, w_str_new(".val); ", 7)); if (!_add2278.ok) { _fbe2150 = _add2278; goto _fbfail2160; }
+    WRes _add2279 = w_add(w_str_new(", ", 2), _add2278.val); if (!_add2279.ok) { _fbe2150 = _add2279; goto _fbfail2160; }
+    WRes _add2280 = w_add(_refE2240, _add2279.val); if (!_add2280.ok) { _fbe2150 = _add2280; goto _fbfail2160; }
+    WRes _add2281 = w_add(w_str_new(" = w_write_ref(", 15), _add2280.val); if (!_add2281.ok) { _fbe2150 = _add2281; goto _fbfail2160; }
+    WRes _add2282 = w_add(_r32259, _add2281.val); if (!_add2282.ok) { _fbe2150 = _add2282; goto _fbfail2160; }
+    WRes _add2283 = w_add(w_str_new("WRes ", 5), _add2282.val); if (!_add2283.ok) { _fbe2150 = _add2283; goto _fbfail2160; }
+    WVal _ta2284[3] = {_c92277, _add2283.val, _r32259};
+    WRes _call2285 = w_call(env[3], w_tuple_new(3, _ta2284)); if (!_call2285.ok) { _fbe2150 = _call2285; goto _fbfail2160; }
+    WVal _c102286 = _call2285.val; (void)_c102286;
+    WVal _ta2287[2] = {w_str_new("w_unit()", 8), _c102286};
+    _fbr2149 = w_tuple_new(2, _ta2287);
+    _fbo2151 = true;
+    goto _fbdone2161;
+    _fbfail2160: ;
+    _fbdone2161: ;
+    }
+    if (!_fbo2151) { _fbe29 = _fbe2150; goto _fbfail2131; }
+    (void)_fbr2149;
+    w_tx_commit(_fbtx2133);
+    _fbr28 = _fbr2149;
     _fbo30 = true;
-    goto _fbdone2210;
-    _fbfail2209: ;
-    w_tx_rollback(_fbtx2211);
-    _fbdone2210: ;
+    goto _fbdone2132;
+    _fbfail2131: ;
+    w_tx_rollback(_fbtx2133);
+    _fbdone2132: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2254 = w_tx_begin();
-    WVal _fba2255 = _fn21; (void)_fba2255;
-    WVal _fbr2256 = w_unit();
-    WRes _fbe2257 = w_fail("fallback exhausted");
-    bool _fbo2258 = false;
-    if (!_fbo2258) {
-    size_t _fbtx2261 = w_tx_begin();
-    WRes _vd2262 = w_deref(_fba2255); if (!_vd2262.ok) { _fbe2257 = _vd2262; goto _fbfail2259; }
-    if (_vd2262.val.tag != W_VARIANT || strcmp(_vd2262.val.as.var->tag, ".ident") != 0) { _fbe2257 = w_fail("variant mismatch"); goto _fbfail2259; }
-    WVal _nm2263 = _vd2262.val.as.var->payload; (void)_nm2263;
-    WRes _eq2264 = w_eq_or_fail(_nm2263, w_str_new("regionNew", 9)); if (!_eq2264.ok) { _fbe2257 = _eq2264; goto _fbfail2259; }
-    w_tx_commit(_fbtx2261);
-    _fbr2256 = w_bool(true);
-    _fbo2258 = true;
-    goto _fbdone2260;
-    _fbfail2259: ;
-    w_tx_rollback(_fbtx2261);
-    _fbdone2260: ;
+    size_t _fbtx2290 = w_tx_begin();
+    WVal _fba2291 = _fn21; (void)_fba2291;
+    WVal _fbr2292 = w_unit();
+    WRes _fbe2293 = w_fail("fallback exhausted");
+    bool _fbo2294 = false;
+    if (!_fbo2294) {
+    size_t _fbtx2297 = w_tx_begin();
+    WRes _vd2298 = w_deref(_fba2291); if (!_vd2298.ok) { _fbe2293 = _vd2298; goto _fbfail2295; }
+    if (_vd2298.val.tag != W_VARIANT || strcmp(_vd2298.val.as.var->tag, ".ident") != 0) { _fbe2293 = w_fail("variant mismatch"); goto _fbfail2295; }
+    WVal _nm2299 = _vd2298.val.as.var->payload; (void)_nm2299;
+    WRes _eq2300 = w_eq_or_fail(_nm2299, w_str_new("withRegion", 10)); if (!_eq2300.ok) { _fbe2293 = _eq2300; goto _fbfail2295; }
+    w_tx_commit(_fbtx2297);
+    _fbr2292 = w_bool(true);
+    _fbo2294 = true;
+    goto _fbdone2296;
+    _fbfail2295: ;
+    w_tx_rollback(_fbtx2297);
+    _fbdone2296: ;
     }
-    if (!_fbo2258) {
-    _fbr2256 = w_bool(false);
-    _fbo2258 = true;
+    if (!_fbo2294) {
+    _fbr2292 = w_bool(false);
+    _fbo2294 = true;
     }
-    if (!_fbo2258) { _fbe29 = _fbe2257; goto _fbfail2252; }
-    (void)_fbr2256;
-    WRes _eq2268 = w_eq_or_fail(_fbr2256, w_bool(true)); if (!_eq2268.ok) { _fbe29 = _eq2268; goto _fbfail2252; }
-    WRes _call2269 = w_call(g_unpackComma, _param24); if (!_call2269.ok) { _fbe29 = _call2269; goto _fbfail2252; }
-    WVal _parts2270 = _call2269.val; (void)_parts2270;
-    WRes _mat2271 = w_list_at(_parts2270, w_int(0LL)); if (!_mat2271.ok) { _fbe29 = _mat2271; goto _fbfail2252; }
-    WVal _ta2272[5] = {_mat2271.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2273 = w_call(_callEE26, w_tuple_new(5, _ta2272)); if (!_call2273.ok) { _fbe29 = _call2273; goto _fbfail2252; }
-    WVal _eqr2274 = _call2273.val;
-    WRes _pt2275 = w_tuple_get(_eqr2274, 0); if (!_pt2275.ok) { _fbe29 = _pt2275; goto _fbfail2252; }
-    WVal _rv2276 = _pt2275.val; (void)_rv2276;
-    WRes _pt2277 = w_tuple_get(_eqr2274, 1); if (!_pt2277.ok) { _fbe29 = _pt2277; goto _fbfail2252; }
-    WVal _c12278 = _pt2277.val; (void)_c12278;
-    WVal _fba2279 = w_unit(); (void)_fba2279;
-    WVal _fbr2280 = w_unit();
-    WRes _fbe2281 = w_fail("fallback exhausted");
-    bool _fbo2282 = false;
-    if (!_fbo2282) {
-    size_t _fbtx2285 = w_tx_begin();
-    WRes _fld2286 = w_field_get(_parts2270, ".length"); if (!_fld2286.ok) { _fbe2281 = _fld2286; goto _fbfail2283; }
-    WRes _eq2287 = w_eq_or_fail(_fld2286.val, w_int(3LL)); if (!_eq2287.ok) { _fbe2281 = _eq2287; goto _fbfail2283; }
-    WRes _mat2288 = w_list_at(_parts2270, w_int(1LL)); if (!_mat2288.ok) { _fbe2281 = _mat2288; goto _fbfail2283; }
-    WRes _fld2289 = w_field_get(env[12], ".get"); if (!_fld2289.ok) { _fbe2281 = _fld2289; goto _fbfail2283; }
-    WVal _ta2290[2] = {_mat2288.val, _fld2289.val};
-    WRes _call2291 = w_call(g_isTypeExprNode, w_tuple_new(2, _ta2290)); if (!_call2291.ok) { _fbe2281 = _call2291; goto _fbfail2283; }
-    WRes _eq2292 = w_eq_or_fail(_call2291.val, w_bool(true)); if (!_eq2292.ok) { _fbe2281 = _eq2292; goto _fbfail2283; }
-    WVal _fba2293 = w_unit(); (void)_fba2293;
-    WVal _fbr2294 = w_unit();
-    WRes _fbe2295 = w_fail("fallback exhausted");
-    bool _fbo2296 = false;
-    if (!_fbo2296) {
-    size_t _fbtx2299 = w_tx_begin();
-    WRes _mat2300 = w_list_at(_parts2270, w_int(1LL)); if (!_mat2300.ok) { _fbe2295 = _mat2300; goto _fbfail2297; }
-    WRes _call2301 = w_call(g_isPointerTypeAst, _mat2300.val); if (!_call2301.ok) { _fbe2295 = _call2301; goto _fbfail2297; }
-    WRes _eq2302 = w_eq_or_fail(_call2301.val, w_bool(true)); if (!_eq2302.ok) { _fbe2295 = _eq2302; goto _fbfail2297; }
-    w_tx_commit(_fbtx2299);
-    _fbr2294 = w_str_new("true", 4);
-    _fbo2296 = true;
-    goto _fbdone2298;
-    _fbfail2297: ;
-    w_tx_rollback(_fbtx2299);
-    _fbdone2298: ;
-    }
-    if (!_fbo2296) {
-    _fbr2294 = w_str_new("false", 5);
-    _fbo2296 = true;
-    }
-    if (!_fbo2296) { _fbe2281 = _fbe2295; goto _fbfail2283; }
-    (void)_fbr2294;
-    WVal _isP2306 = _fbr2294; (void)_isP2306;
-    WRes _mat2307 = w_list_at(_parts2270, w_int(2LL)); if (!_mat2307.ok) { _fbe2281 = _mat2307; goto _fbfail2283; }
-    WVal _ta2308[5] = {_mat2307.val, _c12278, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2309 = w_call(_callEE26, w_tuple_new(5, _ta2308)); if (!_call2309.ok) { _fbe2281 = _call2309; goto _fbfail2283; }
-    WVal _eqr2310 = _call2309.val;
-    WRes _pt2311 = w_tuple_get(_eqr2310, 0); if (!_pt2311.ok) { _fbe2281 = _pt2311; goto _fbfail2283; }
-    WVal _iv2312 = _pt2311.val; (void)_iv2312;
-    WRes _pt2313 = w_tuple_get(_eqr2310, 1); if (!_pt2313.ok) { _fbe2281 = _pt2313; goto _fbfail2283; }
-    WVal _c22314 = _pt2313.val; (void)_c22314;
-    WVal _ta2315[2] = {_c22314, w_str_new("rn", 2)};
-    WRes _call2316 = w_call(env[2], w_tuple_new(2, _ta2315)); if (!_call2316.ok) { _fbe2281 = _call2316; goto _fbfail2283; }
-    WVal _eqr2317 = _call2316.val;
-    WRes _pt2318 = w_tuple_get(_eqr2317, 0); if (!_pt2318.ok) { _fbe2281 = _pt2318; goto _fbfail2283; }
-    WVal _r2319 = _pt2318.val; (void)_r2319;
-    WRes _pt2320 = w_tuple_get(_eqr2317, 1); if (!_pt2320.ok) { _fbe2281 = _pt2320; goto _fbfail2283; }
-    WVal _c32321 = _pt2320.val; (void)_c32321;
-    WRes _add2322 = w_add(_isP2306, w_str_new("); ", 3)); if (!_add2322.ok) { _fbe2281 = _add2322; goto _fbfail2283; }
-    WRes _add2323 = w_add(w_str_new(", ", 2), _add2322.val); if (!_add2323.ok) { _fbe2281 = _add2323; goto _fbfail2283; }
-    WRes _add2324 = w_add(_iv2312, _add2323.val); if (!_add2324.ok) { _fbe2281 = _add2324; goto _fbfail2283; }
-    WRes _add2325 = w_add(w_str_new(", true, ", 8), _add2324.val); if (!_add2325.ok) { _fbe2281 = _add2325; goto _fbfail2283; }
-    WRes _add2326 = w_add(_rv2276, _add2325.val); if (!_add2326.ok) { _fbe2281 = _add2326; goto _fbfail2283; }
-    WRes _add2327 = w_add(w_str_new(" = w_region_new(", 16), _add2326.val); if (!_add2327.ok) { _fbe2281 = _add2327; goto _fbfail2283; }
-    WRes _add2328 = w_add(_r2319, _add2327.val); if (!_add2328.ok) { _fbe2281 = _add2328; goto _fbfail2283; }
-    WRes _add2329 = w_add(w_str_new("WRes ", 5), _add2328.val); if (!_add2329.ok) { _fbe2281 = _add2329; goto _fbfail2283; }
-    WVal _ta2330[3] = {_c32321, _add2329.val, _r2319};
-    WRes _call2331 = w_call(env[3], w_tuple_new(3, _ta2330)); if (!_call2331.ok) { _fbe2281 = _call2331; goto _fbfail2283; }
-    WVal _c42332 = _call2331.val; (void)_c42332;
-    WRes _add2333 = w_add(_r2319, w_str_new(".val", 4)); if (!_add2333.ok) { _fbe2281 = _add2333; goto _fbfail2283; }
-    WVal _ta2334[2] = {_add2333.val, _c42332};
-    w_tx_commit(_fbtx2285);
-    _fbr2280 = w_tuple_new(2, _ta2334);
-    _fbo2282 = true;
-    goto _fbdone2284;
-    _fbfail2283: ;
-    w_tx_rollback(_fbtx2285);
-    _fbdone2284: ;
-    }
-    if (!_fbo2282) {
-    size_t _fbtx2337 = w_tx_begin();
-    WRes _fld2338 = w_field_get(_parts2270, ".length"); if (!_fld2338.ok) { _fbe2281 = _fld2338; goto _fbfail2335; }
-    WRes _eq2339 = w_eq_or_fail(_fld2338.val, w_int(2LL)); if (!_eq2339.ok) { _fbe2281 = _eq2339; goto _fbfail2335; }
-    WRes _mat2340 = w_list_at(_parts2270, w_int(1LL)); if (!_mat2340.ok) { _fbe2281 = _mat2340; goto _fbfail2335; }
-    WRes _fld2341 = w_field_get(env[12], ".get"); if (!_fld2341.ok) { _fbe2281 = _fld2341; goto _fbfail2335; }
-    WVal _ta2342[2] = {_mat2340.val, _fld2341.val};
-    WRes _call2343 = w_call(g_isTypeExprNode, w_tuple_new(2, _ta2342)); if (!_call2343.ok) { _fbe2281 = _call2343; goto _fbfail2335; }
-    WRes _eq2344 = w_eq_or_fail(_call2343.val, w_bool(true)); if (!_eq2344.ok) { _fbe2281 = _eq2344; goto _fbfail2335; }
-    WVal _fba2345 = w_unit(); (void)_fba2345;
-    WVal _fbr2346 = w_unit();
-    WRes _fbe2347 = w_fail("fallback exhausted");
-    bool _fbo2348 = false;
-    if (!_fbo2348) {
-    size_t _fbtx2351 = w_tx_begin();
-    WRes _mat2352 = w_list_at(_parts2270, w_int(1LL)); if (!_mat2352.ok) { _fbe2347 = _mat2352; goto _fbfail2349; }
-    WRes _call2353 = w_call(g_isPointerTypeAst, _mat2352.val); if (!_call2353.ok) { _fbe2347 = _call2353; goto _fbfail2349; }
-    WRes _eq2354 = w_eq_or_fail(_call2353.val, w_bool(true)); if (!_eq2354.ok) { _fbe2347 = _eq2354; goto _fbfail2349; }
-    w_tx_commit(_fbtx2351);
-    _fbr2346 = w_str_new("true", 4);
-    _fbo2348 = true;
-    goto _fbdone2350;
-    _fbfail2349: ;
-    w_tx_rollback(_fbtx2351);
-    _fbdone2350: ;
-    }
-    if (!_fbo2348) {
-    _fbr2346 = w_str_new("false", 5);
-    _fbo2348 = true;
-    }
-    if (!_fbo2348) { _fbe2281 = _fbe2347; goto _fbfail2335; }
-    (void)_fbr2346;
-    WVal _isP2358 = _fbr2346; (void)_isP2358;
-    WVal _ta2359[2] = {_c12278, w_str_new("rn", 2)};
-    WRes _call2360 = w_call(env[2], w_tuple_new(2, _ta2359)); if (!_call2360.ok) { _fbe2281 = _call2360; goto _fbfail2335; }
-    WVal _eqr2361 = _call2360.val;
-    WRes _pt2362 = w_tuple_get(_eqr2361, 0); if (!_pt2362.ok) { _fbe2281 = _pt2362; goto _fbfail2335; }
-    WVal _r2363 = _pt2362.val; (void)_r2363;
-    WRes _pt2364 = w_tuple_get(_eqr2361, 1); if (!_pt2364.ok) { _fbe2281 = _pt2364; goto _fbfail2335; }
-    WVal _c22365 = _pt2364.val; (void)_c22365;
-    WRes _add2366 = w_add(_isP2358, w_str_new("); ", 3)); if (!_add2366.ok) { _fbe2281 = _add2366; goto _fbfail2335; }
-    WRes _add2367 = w_add(w_str_new(", false, w_unit(), ", 19), _add2366.val); if (!_add2367.ok) { _fbe2281 = _add2367; goto _fbfail2335; }
-    WRes _add2368 = w_add(_rv2276, _add2367.val); if (!_add2368.ok) { _fbe2281 = _add2368; goto _fbfail2335; }
-    WRes _add2369 = w_add(w_str_new(" = w_region_new(", 16), _add2368.val); if (!_add2369.ok) { _fbe2281 = _add2369; goto _fbfail2335; }
-    WRes _add2370 = w_add(_r2363, _add2369.val); if (!_add2370.ok) { _fbe2281 = _add2370; goto _fbfail2335; }
-    WRes _add2371 = w_add(w_str_new("WRes ", 5), _add2370.val); if (!_add2371.ok) { _fbe2281 = _add2371; goto _fbfail2335; }
-    WVal _ta2372[3] = {_c22365, _add2371.val, _r2363};
-    WRes _call2373 = w_call(env[3], w_tuple_new(3, _ta2372)); if (!_call2373.ok) { _fbe2281 = _call2373; goto _fbfail2335; }
-    WVal _c32374 = _call2373.val; (void)_c32374;
-    WRes _add2375 = w_add(_r2363, w_str_new(".val", 4)); if (!_add2375.ok) { _fbe2281 = _add2375; goto _fbfail2335; }
-    WVal _ta2376[2] = {_add2375.val, _c32374};
-    w_tx_commit(_fbtx2337);
-    _fbr2280 = w_tuple_new(2, _ta2376);
-    _fbo2282 = true;
-    goto _fbdone2336;
-    _fbfail2335: ;
-    w_tx_rollback(_fbtx2337);
-    _fbdone2336: ;
-    }
-    if (!_fbo2282) {
-    WRes _mat2380 = w_list_at(_parts2270, w_int(1LL)); if (!_mat2380.ok) { _fbe2281 = _mat2380; goto _fbfail2377; }
-    WVal _ta2381[5] = {_mat2380.val, _c12278, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2382 = w_call(_callEE26, w_tuple_new(5, _ta2381)); if (!_call2382.ok) { _fbe2281 = _call2382; goto _fbfail2377; }
-    WVal _eqr2383 = _call2382.val;
-    WRes _pt2384 = w_tuple_get(_eqr2383, 0); if (!_pt2384.ok) { _fbe2281 = _pt2384; goto _fbfail2377; }
-    WVal _iv2385 = _pt2384.val; (void)_iv2385;
-    WRes _pt2386 = w_tuple_get(_eqr2383, 1); if (!_pt2386.ok) { _fbe2281 = _pt2386; goto _fbfail2377; }
-    WVal _c22387 = _pt2386.val; (void)_c22387;
-    WVal _ta2388[2] = {_c22387, w_str_new("rn", 2)};
-    WRes _call2389 = w_call(env[2], w_tuple_new(2, _ta2388)); if (!_call2389.ok) { _fbe2281 = _call2389; goto _fbfail2377; }
-    WVal _eqr2390 = _call2389.val;
-    WRes _pt2391 = w_tuple_get(_eqr2390, 0); if (!_pt2391.ok) { _fbe2281 = _pt2391; goto _fbfail2377; }
-    WVal _r2392 = _pt2391.val; (void)_r2392;
-    WRes _pt2393 = w_tuple_get(_eqr2390, 1); if (!_pt2393.ok) { _fbe2281 = _pt2393; goto _fbfail2377; }
-    WVal _c32394 = _pt2393.val; (void)_c32394;
-    WRes _add2395 = w_add(_iv2385, w_str_new(", false); ", 10)); if (!_add2395.ok) { _fbe2281 = _add2395; goto _fbfail2377; }
-    WRes _add2396 = w_add(w_str_new(", true, ", 8), _add2395.val); if (!_add2396.ok) { _fbe2281 = _add2396; goto _fbfail2377; }
-    WRes _add2397 = w_add(_rv2276, _add2396.val); if (!_add2397.ok) { _fbe2281 = _add2397; goto _fbfail2377; }
-    WRes _add2398 = w_add(w_str_new(" = w_region_new(", 16), _add2397.val); if (!_add2398.ok) { _fbe2281 = _add2398; goto _fbfail2377; }
-    WRes _add2399 = w_add(_r2392, _add2398.val); if (!_add2399.ok) { _fbe2281 = _add2399; goto _fbfail2377; }
-    WRes _add2400 = w_add(w_str_new("WRes ", 5), _add2399.val); if (!_add2400.ok) { _fbe2281 = _add2400; goto _fbfail2377; }
-    WVal _ta2401[3] = {_c32394, _add2400.val, _r2392};
-    WRes _call2402 = w_call(env[3], w_tuple_new(3, _ta2401)); if (!_call2402.ok) { _fbe2281 = _call2402; goto _fbfail2377; }
-    WVal _c42403 = _call2402.val; (void)_c42403;
-    WRes _add2404 = w_add(_r2392, w_str_new(".val", 4)); if (!_add2404.ok) { _fbe2281 = _add2404; goto _fbfail2377; }
-    WVal _ta2405[2] = {_add2404.val, _c42403};
-    _fbr2280 = w_tuple_new(2, _ta2405);
-    _fbo2282 = true;
-    goto _fbdone2378;
-    _fbfail2377: ;
-    _fbdone2378: ;
-    }
-    if (!_fbo2282) { _fbe29 = _fbe2281; goto _fbfail2252; }
-    (void)_fbr2280;
-    w_tx_commit(_fbtx2254);
-    _fbr28 = _fbr2280;
+    if (!_fbo2294) { _fbe29 = _fbe2293; goto _fbfail2288; }
+    (void)_fbr2292;
+    WRes _eq2304 = w_eq_or_fail(_fbr2292, w_bool(true)); if (!_eq2304.ok) { _fbe29 = _eq2304; goto _fbfail2288; }
+    WVal _ta2305[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2306 = w_call(_callEE26, w_tuple_new(5, _ta2305)); if (!_call2306.ok) { _fbe29 = _call2306; goto _fbfail2288; }
+    WVal _eqr2307 = _call2306.val;
+    WRes _pt2308 = w_tuple_get(_eqr2307, 0); if (!_pt2308.ok) { _fbe29 = _pt2308; goto _fbfail2288; }
+    WVal _fv2309 = _pt2308.val; (void)_fv2309;
+    WRes _pt2310 = w_tuple_get(_eqr2307, 1); if (!_pt2310.ok) { _fbe29 = _pt2310; goto _fbfail2288; }
+    WVal _c12311 = _pt2310.val; (void)_c12311;
+    WVal _ta2312[2] = {_c12311, w_str_new("reg", 3)};
+    WRes _call2313 = w_call(env[2], w_tuple_new(2, _ta2312)); if (!_call2313.ok) { _fbe29 = _call2313; goto _fbfail2288; }
+    WVal _eqr2314 = _call2313.val;
+    WRes _pt2315 = w_tuple_get(_eqr2314, 0); if (!_pt2315.ok) { _fbe29 = _pt2315; goto _fbfail2288; }
+    WVal _r2316 = _pt2315.val; (void)_r2316;
+    WRes _pt2317 = w_tuple_get(_eqr2314, 1); if (!_pt2317.ok) { _fbe29 = _pt2317; goto _fbfail2288; }
+    WVal _c22318 = _pt2317.val; (void)_c22318;
+    WRes _fld2319 = w_field_get(_ctx09, ".ownerVar"); if (!_fld2319.ok) { _fbe29 = _fld2319; goto _fbfail2288; }
+    WRes _add2320 = w_add(_fld2319.val, w_str_new("); ", 3)); if (!_add2320.ok) { _fbe29 = _add2320; goto _fbfail2288; }
+    WRes _add2321 = w_add(w_str_new(", ", 2), _add2320.val); if (!_add2321.ok) { _fbe29 = _add2321; goto _fbfail2288; }
+    WRes _add2322 = w_add(_fv2309, _add2321.val); if (!_add2322.ok) { _fbe29 = _add2322; goto _fbfail2288; }
+    WRes _add2323 = w_add(w_str_new(" = w_with_region(", 17), _add2322.val); if (!_add2323.ok) { _fbe29 = _add2323; goto _fbfail2288; }
+    WRes _add2324 = w_add(_r2316, _add2323.val); if (!_add2324.ok) { _fbe29 = _add2324; goto _fbfail2288; }
+    WRes _add2325 = w_add(w_str_new("WRes ", 5), _add2324.val); if (!_add2325.ok) { _fbe29 = _add2325; goto _fbfail2288; }
+    WVal _ta2326[3] = {_c22318, _add2325.val, _r2316};
+    WRes _call2327 = w_call(env[3], w_tuple_new(3, _ta2326)); if (!_call2327.ok) { _fbe29 = _call2327; goto _fbfail2288; }
+    WVal _c32328 = _call2327.val; (void)_c32328;
+    WRes _add2329 = w_add(_r2316, w_str_new(".val", 4)); if (!_add2329.ok) { _fbe29 = _add2329; goto _fbfail2288; }
+    WVal _ta2330[2] = {_add2329.val, _c32328};
+    w_tx_commit(_fbtx2290);
+    _fbr28 = w_tuple_new(2, _ta2330);
     _fbo30 = true;
-    goto _fbdone2253;
-    _fbfail2252: ;
-    w_tx_rollback(_fbtx2254);
-    _fbdone2253: ;
+    goto _fbdone2289;
+    _fbfail2288: ;
+    w_tx_rollback(_fbtx2290);
+    _fbdone2289: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2408 = w_tx_begin();
-    WVal _fba2409 = _fn21; (void)_fba2409;
-    WVal _fbr2410 = w_unit();
-    WRes _fbe2411 = w_fail("fallback exhausted");
-    bool _fbo2412 = false;
-    if (!_fbo2412) {
-    size_t _fbtx2415 = w_tx_begin();
-    WRes _vd2416 = w_deref(_fba2409); if (!_vd2416.ok) { _fbe2411 = _vd2416; goto _fbfail2413; }
-    if (_vd2416.val.tag != W_VARIANT || strcmp(_vd2416.val.as.var->tag, ".ident") != 0) { _fbe2411 = w_fail("variant mismatch"); goto _fbfail2413; }
-    WVal _nm2417 = _vd2416.val.as.var->payload; (void)_nm2417;
-    WRes _eq2418 = w_eq_or_fail(_nm2417, w_str_new("Bool", 4)); if (!_eq2418.ok) { _fbe2411 = _eq2418; goto _fbfail2413; }
-    w_tx_commit(_fbtx2415);
-    _fbr2410 = w_bool(true);
-    _fbo2412 = true;
-    goto _fbdone2414;
-    _fbfail2413: ;
-    w_tx_rollback(_fbtx2415);
-    _fbdone2414: ;
+    size_t _fbtx2333 = w_tx_begin();
+    WVal _fba2334 = _fn21; (void)_fba2334;
+    WVal _fbr2335 = w_unit();
+    WRes _fbe2336 = w_fail("fallback exhausted");
+    bool _fbo2337 = false;
+    if (!_fbo2337) {
+    size_t _fbtx2340 = w_tx_begin();
+    WRes _vd2341 = w_deref(_fba2334); if (!_vd2341.ok) { _fbe2336 = _vd2341; goto _fbfail2338; }
+    if (_vd2341.val.tag != W_VARIANT || strcmp(_vd2341.val.as.var->tag, ".ident") != 0) { _fbe2336 = w_fail("variant mismatch"); goto _fbfail2338; }
+    WVal _nm2342 = _vd2341.val.as.var->payload; (void)_nm2342;
+    WRes _eq2343 = w_eq_or_fail(_nm2342, w_str_new("regionNew", 9)); if (!_eq2343.ok) { _fbe2336 = _eq2343; goto _fbfail2338; }
+    w_tx_commit(_fbtx2340);
+    _fbr2335 = w_bool(true);
+    _fbo2337 = true;
+    goto _fbdone2339;
+    _fbfail2338: ;
+    w_tx_rollback(_fbtx2340);
+    _fbdone2339: ;
     }
-    if (!_fbo2412) {
-    _fbr2410 = w_bool(false);
-    _fbo2412 = true;
+    if (!_fbo2337) {
+    _fbr2335 = w_bool(false);
+    _fbo2337 = true;
     }
-    if (!_fbo2412) { _fbe29 = _fbe2411; goto _fbfail2406; }
-    (void)_fbr2410;
-    WRes _eq2422 = w_eq_or_fail(_fbr2410, w_bool(true)); if (!_eq2422.ok) { _fbe29 = _eq2422; goto _fbfail2406; }
-    WVal _fba2423 = _param24; (void)_fba2423;
-    WVal _fbr2424 = w_unit();
-    WRes _fbe2425 = w_fail("fallback exhausted");
-    bool _fbo2426 = false;
-    if (!_fbo2426) {
-    size_t _fbtx2429 = w_tx_begin();
-    WRes _vd2430 = w_deref(_fba2423); if (!_vd2430.ok) { _fbe2425 = _vd2430; goto _fbfail2427; }
-    if (_vd2430.val.tag != W_VARIANT || strcmp(_vd2430.val.as.var->tag, ".literal") != 0) { _fbe2425 = w_fail("variant mismatch"); goto _fbfail2427; }
-    WVal _lt2431 = _vd2430.val.as.var->payload; (void)_lt2431;
-    WRes _eq2432 = w_eq_or_fail(_lt2431, w_str_new(".true", 5)); if (!_eq2432.ok) { _fbe2425 = _eq2432; goto _fbfail2427; }
-    WVal _ta2433[2] = {w_str_new("w_bool(true)", 12), _ctx09};
-    w_tx_commit(_fbtx2429);
-    _fbr2424 = w_tuple_new(2, _ta2433);
-    _fbo2426 = true;
-    goto _fbdone2428;
-    _fbfail2427: ;
-    w_tx_rollback(_fbtx2429);
-    _fbdone2428: ;
+    if (!_fbo2337) { _fbe29 = _fbe2336; goto _fbfail2331; }
+    (void)_fbr2335;
+    WRes _eq2347 = w_eq_or_fail(_fbr2335, w_bool(true)); if (!_eq2347.ok) { _fbe29 = _eq2347; goto _fbfail2331; }
+    WRes _call2348 = w_call(g_unpackComma, _param24); if (!_call2348.ok) { _fbe29 = _call2348; goto _fbfail2331; }
+    WVal _parts2349 = _call2348.val; (void)_parts2349;
+    WRes _mat2350 = w_list_at(_parts2349, w_int(0LL)); if (!_mat2350.ok) { _fbe29 = _mat2350; goto _fbfail2331; }
+    WVal _ta2351[5] = {_mat2350.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2352 = w_call(_callEE26, w_tuple_new(5, _ta2351)); if (!_call2352.ok) { _fbe29 = _call2352; goto _fbfail2331; }
+    WVal _eqr2353 = _call2352.val;
+    WRes _pt2354 = w_tuple_get(_eqr2353, 0); if (!_pt2354.ok) { _fbe29 = _pt2354; goto _fbfail2331; }
+    WVal _rv2355 = _pt2354.val; (void)_rv2355;
+    WRes _pt2356 = w_tuple_get(_eqr2353, 1); if (!_pt2356.ok) { _fbe29 = _pt2356; goto _fbfail2331; }
+    WVal _c12357 = _pt2356.val; (void)_c12357;
+    WVal _fba2358 = w_unit(); (void)_fba2358;
+    WVal _fbr2359 = w_unit();
+    WRes _fbe2360 = w_fail("fallback exhausted");
+    bool _fbo2361 = false;
+    if (!_fbo2361) {
+    size_t _fbtx2364 = w_tx_begin();
+    WRes _fld2365 = w_field_get(_parts2349, ".length"); if (!_fld2365.ok) { _fbe2360 = _fld2365; goto _fbfail2362; }
+    WRes _eq2366 = w_eq_or_fail(_fld2365.val, w_int(3LL)); if (!_eq2366.ok) { _fbe2360 = _eq2366; goto _fbfail2362; }
+    WRes _mat2367 = w_list_at(_parts2349, w_int(1LL)); if (!_mat2367.ok) { _fbe2360 = _mat2367; goto _fbfail2362; }
+    WRes _fld2368 = w_field_get(env[12], ".get"); if (!_fld2368.ok) { _fbe2360 = _fld2368; goto _fbfail2362; }
+    WVal _ta2369[2] = {_mat2367.val, _fld2368.val};
+    WRes _call2370 = w_call(g_isTypeExprNode, w_tuple_new(2, _ta2369)); if (!_call2370.ok) { _fbe2360 = _call2370; goto _fbfail2362; }
+    WRes _eq2371 = w_eq_or_fail(_call2370.val, w_bool(true)); if (!_eq2371.ok) { _fbe2360 = _eq2371; goto _fbfail2362; }
+    WVal _fba2372 = w_unit(); (void)_fba2372;
+    WVal _fbr2373 = w_unit();
+    WRes _fbe2374 = w_fail("fallback exhausted");
+    bool _fbo2375 = false;
+    if (!_fbo2375) {
+    size_t _fbtx2378 = w_tx_begin();
+    WRes _mat2379 = w_list_at(_parts2349, w_int(1LL)); if (!_mat2379.ok) { _fbe2374 = _mat2379; goto _fbfail2376; }
+    WRes _call2380 = w_call(g_isPointerTypeAst, _mat2379.val); if (!_call2380.ok) { _fbe2374 = _call2380; goto _fbfail2376; }
+    WRes _eq2381 = w_eq_or_fail(_call2380.val, w_bool(true)); if (!_eq2381.ok) { _fbe2374 = _eq2381; goto _fbfail2376; }
+    w_tx_commit(_fbtx2378);
+    _fbr2373 = w_str_new("true", 4);
+    _fbo2375 = true;
+    goto _fbdone2377;
+    _fbfail2376: ;
+    w_tx_rollback(_fbtx2378);
+    _fbdone2377: ;
     }
-    if (!_fbo2426) {
-    size_t _fbtx2436 = w_tx_begin();
-    WRes _vd2437 = w_deref(_fba2423); if (!_vd2437.ok) { _fbe2425 = _vd2437; goto _fbfail2434; }
-    if (_vd2437.val.tag != W_VARIANT || strcmp(_vd2437.val.as.var->tag, ".literal") != 0) { _fbe2425 = w_fail("variant mismatch"); goto _fbfail2434; }
-    WVal _lt2438 = _vd2437.val.as.var->payload; (void)_lt2438;
-    WRes _eq2439 = w_eq_or_fail(_lt2438, w_str_new(".false", 6)); if (!_eq2439.ok) { _fbe2425 = _eq2439; goto _fbfail2434; }
-    WVal _ta2440[2] = {w_str_new("w_bool(false)", 13), _ctx09};
-    w_tx_commit(_fbtx2436);
-    _fbr2424 = w_tuple_new(2, _ta2440);
-    _fbo2426 = true;
-    goto _fbdone2435;
-    _fbfail2434: ;
-    w_tx_rollback(_fbtx2436);
-    _fbdone2435: ;
+    if (!_fbo2375) {
+    _fbr2373 = w_str_new("false", 5);
+    _fbo2375 = true;
     }
-    if (!_fbo2426) {
-    WRes _bot2444 = w_fail("@⊥"); { _fbe2425 = _bot2444; goto _fbfail2441; }
-    _fbr2424 = w_unit();
-    _fbo2426 = true;
-    goto _fbdone2442;
-    _fbfail2441: ;
-    _fbdone2442: ;
+    if (!_fbo2375) { _fbe2360 = _fbe2374; goto _fbfail2362; }
+    (void)_fbr2373;
+    WVal _isP2385 = _fbr2373; (void)_isP2385;
+    WRes _mat2386 = w_list_at(_parts2349, w_int(2LL)); if (!_mat2386.ok) { _fbe2360 = _mat2386; goto _fbfail2362; }
+    WVal _ta2387[5] = {_mat2386.val, _c12357, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2388 = w_call(_callEE26, w_tuple_new(5, _ta2387)); if (!_call2388.ok) { _fbe2360 = _call2388; goto _fbfail2362; }
+    WVal _eqr2389 = _call2388.val;
+    WRes _pt2390 = w_tuple_get(_eqr2389, 0); if (!_pt2390.ok) { _fbe2360 = _pt2390; goto _fbfail2362; }
+    WVal _iv2391 = _pt2390.val; (void)_iv2391;
+    WRes _pt2392 = w_tuple_get(_eqr2389, 1); if (!_pt2392.ok) { _fbe2360 = _pt2392; goto _fbfail2362; }
+    WVal _c22393 = _pt2392.val; (void)_c22393;
+    WVal _ta2394[2] = {_c22393, w_str_new("rn", 2)};
+    WRes _call2395 = w_call(env[2], w_tuple_new(2, _ta2394)); if (!_call2395.ok) { _fbe2360 = _call2395; goto _fbfail2362; }
+    WVal _eqr2396 = _call2395.val;
+    WRes _pt2397 = w_tuple_get(_eqr2396, 0); if (!_pt2397.ok) { _fbe2360 = _pt2397; goto _fbfail2362; }
+    WVal _r2398 = _pt2397.val; (void)_r2398;
+    WRes _pt2399 = w_tuple_get(_eqr2396, 1); if (!_pt2399.ok) { _fbe2360 = _pt2399; goto _fbfail2362; }
+    WVal _c32400 = _pt2399.val; (void)_c32400;
+    WRes _add2401 = w_add(_isP2385, w_str_new("); ", 3)); if (!_add2401.ok) { _fbe2360 = _add2401; goto _fbfail2362; }
+    WRes _add2402 = w_add(w_str_new(", ", 2), _add2401.val); if (!_add2402.ok) { _fbe2360 = _add2402; goto _fbfail2362; }
+    WRes _add2403 = w_add(_iv2391, _add2402.val); if (!_add2403.ok) { _fbe2360 = _add2403; goto _fbfail2362; }
+    WRes _add2404 = w_add(w_str_new(", true, ", 8), _add2403.val); if (!_add2404.ok) { _fbe2360 = _add2404; goto _fbfail2362; }
+    WRes _add2405 = w_add(_rv2355, _add2404.val); if (!_add2405.ok) { _fbe2360 = _add2405; goto _fbfail2362; }
+    WRes _add2406 = w_add(w_str_new(" = w_region_new(", 16), _add2405.val); if (!_add2406.ok) { _fbe2360 = _add2406; goto _fbfail2362; }
+    WRes _add2407 = w_add(_r2398, _add2406.val); if (!_add2407.ok) { _fbe2360 = _add2407; goto _fbfail2362; }
+    WRes _add2408 = w_add(w_str_new("WRes ", 5), _add2407.val); if (!_add2408.ok) { _fbe2360 = _add2408; goto _fbfail2362; }
+    WVal _ta2409[3] = {_c32400, _add2408.val, _r2398};
+    WRes _call2410 = w_call(env[3], w_tuple_new(3, _ta2409)); if (!_call2410.ok) { _fbe2360 = _call2410; goto _fbfail2362; }
+    WVal _c42411 = _call2410.val; (void)_c42411;
+    WRes _add2412 = w_add(_r2398, w_str_new(".val", 4)); if (!_add2412.ok) { _fbe2360 = _add2412; goto _fbfail2362; }
+    WVal _ta2413[2] = {_add2412.val, _c42411};
+    w_tx_commit(_fbtx2364);
+    _fbr2359 = w_tuple_new(2, _ta2413);
+    _fbo2361 = true;
+    goto _fbdone2363;
+    _fbfail2362: ;
+    w_tx_rollback(_fbtx2364);
+    _fbdone2363: ;
     }
-    if (!_fbo2426) { _fbe29 = _fbe2425; goto _fbfail2406; }
-    (void)_fbr2424;
-    w_tx_commit(_fbtx2408);
-    _fbr28 = _fbr2424;
+    if (!_fbo2361) {
+    size_t _fbtx2416 = w_tx_begin();
+    WRes _fld2417 = w_field_get(_parts2349, ".length"); if (!_fld2417.ok) { _fbe2360 = _fld2417; goto _fbfail2414; }
+    WRes _eq2418 = w_eq_or_fail(_fld2417.val, w_int(2LL)); if (!_eq2418.ok) { _fbe2360 = _eq2418; goto _fbfail2414; }
+    WRes _mat2419 = w_list_at(_parts2349, w_int(1LL)); if (!_mat2419.ok) { _fbe2360 = _mat2419; goto _fbfail2414; }
+    WRes _fld2420 = w_field_get(env[12], ".get"); if (!_fld2420.ok) { _fbe2360 = _fld2420; goto _fbfail2414; }
+    WVal _ta2421[2] = {_mat2419.val, _fld2420.val};
+    WRes _call2422 = w_call(g_isTypeExprNode, w_tuple_new(2, _ta2421)); if (!_call2422.ok) { _fbe2360 = _call2422; goto _fbfail2414; }
+    WRes _eq2423 = w_eq_or_fail(_call2422.val, w_bool(true)); if (!_eq2423.ok) { _fbe2360 = _eq2423; goto _fbfail2414; }
+    WVal _fba2424 = w_unit(); (void)_fba2424;
+    WVal _fbr2425 = w_unit();
+    WRes _fbe2426 = w_fail("fallback exhausted");
+    bool _fbo2427 = false;
+    if (!_fbo2427) {
+    size_t _fbtx2430 = w_tx_begin();
+    WRes _mat2431 = w_list_at(_parts2349, w_int(1LL)); if (!_mat2431.ok) { _fbe2426 = _mat2431; goto _fbfail2428; }
+    WRes _call2432 = w_call(g_isPointerTypeAst, _mat2431.val); if (!_call2432.ok) { _fbe2426 = _call2432; goto _fbfail2428; }
+    WRes _eq2433 = w_eq_or_fail(_call2432.val, w_bool(true)); if (!_eq2433.ok) { _fbe2426 = _eq2433; goto _fbfail2428; }
+    w_tx_commit(_fbtx2430);
+    _fbr2425 = w_str_new("true", 4);
+    _fbo2427 = true;
+    goto _fbdone2429;
+    _fbfail2428: ;
+    w_tx_rollback(_fbtx2430);
+    _fbdone2429: ;
+    }
+    if (!_fbo2427) {
+    _fbr2425 = w_str_new("false", 5);
+    _fbo2427 = true;
+    }
+    if (!_fbo2427) { _fbe2360 = _fbe2426; goto _fbfail2414; }
+    (void)_fbr2425;
+    WVal _isP2437 = _fbr2425; (void)_isP2437;
+    WVal _ta2438[2] = {_c12357, w_str_new("rn", 2)};
+    WRes _call2439 = w_call(env[2], w_tuple_new(2, _ta2438)); if (!_call2439.ok) { _fbe2360 = _call2439; goto _fbfail2414; }
+    WVal _eqr2440 = _call2439.val;
+    WRes _pt2441 = w_tuple_get(_eqr2440, 0); if (!_pt2441.ok) { _fbe2360 = _pt2441; goto _fbfail2414; }
+    WVal _r2442 = _pt2441.val; (void)_r2442;
+    WRes _pt2443 = w_tuple_get(_eqr2440, 1); if (!_pt2443.ok) { _fbe2360 = _pt2443; goto _fbfail2414; }
+    WVal _c22444 = _pt2443.val; (void)_c22444;
+    WRes _add2445 = w_add(_isP2437, w_str_new("); ", 3)); if (!_add2445.ok) { _fbe2360 = _add2445; goto _fbfail2414; }
+    WRes _add2446 = w_add(w_str_new(", false, w_unit(), ", 19), _add2445.val); if (!_add2446.ok) { _fbe2360 = _add2446; goto _fbfail2414; }
+    WRes _add2447 = w_add(_rv2355, _add2446.val); if (!_add2447.ok) { _fbe2360 = _add2447; goto _fbfail2414; }
+    WRes _add2448 = w_add(w_str_new(" = w_region_new(", 16), _add2447.val); if (!_add2448.ok) { _fbe2360 = _add2448; goto _fbfail2414; }
+    WRes _add2449 = w_add(_r2442, _add2448.val); if (!_add2449.ok) { _fbe2360 = _add2449; goto _fbfail2414; }
+    WRes _add2450 = w_add(w_str_new("WRes ", 5), _add2449.val); if (!_add2450.ok) { _fbe2360 = _add2450; goto _fbfail2414; }
+    WVal _ta2451[3] = {_c22444, _add2450.val, _r2442};
+    WRes _call2452 = w_call(env[3], w_tuple_new(3, _ta2451)); if (!_call2452.ok) { _fbe2360 = _call2452; goto _fbfail2414; }
+    WVal _c32453 = _call2452.val; (void)_c32453;
+    WRes _add2454 = w_add(_r2442, w_str_new(".val", 4)); if (!_add2454.ok) { _fbe2360 = _add2454; goto _fbfail2414; }
+    WVal _ta2455[2] = {_add2454.val, _c32453};
+    w_tx_commit(_fbtx2416);
+    _fbr2359 = w_tuple_new(2, _ta2455);
+    _fbo2361 = true;
+    goto _fbdone2415;
+    _fbfail2414: ;
+    w_tx_rollback(_fbtx2416);
+    _fbdone2415: ;
+    }
+    if (!_fbo2361) {
+    WRes _mat2459 = w_list_at(_parts2349, w_int(1LL)); if (!_mat2459.ok) { _fbe2360 = _mat2459; goto _fbfail2456; }
+    WVal _ta2460[5] = {_mat2459.val, _c12357, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2461 = w_call(_callEE26, w_tuple_new(5, _ta2460)); if (!_call2461.ok) { _fbe2360 = _call2461; goto _fbfail2456; }
+    WVal _eqr2462 = _call2461.val;
+    WRes _pt2463 = w_tuple_get(_eqr2462, 0); if (!_pt2463.ok) { _fbe2360 = _pt2463; goto _fbfail2456; }
+    WVal _iv2464 = _pt2463.val; (void)_iv2464;
+    WRes _pt2465 = w_tuple_get(_eqr2462, 1); if (!_pt2465.ok) { _fbe2360 = _pt2465; goto _fbfail2456; }
+    WVal _c22466 = _pt2465.val; (void)_c22466;
+    WVal _ta2467[2] = {_c22466, w_str_new("rn", 2)};
+    WRes _call2468 = w_call(env[2], w_tuple_new(2, _ta2467)); if (!_call2468.ok) { _fbe2360 = _call2468; goto _fbfail2456; }
+    WVal _eqr2469 = _call2468.val;
+    WRes _pt2470 = w_tuple_get(_eqr2469, 0); if (!_pt2470.ok) { _fbe2360 = _pt2470; goto _fbfail2456; }
+    WVal _r2471 = _pt2470.val; (void)_r2471;
+    WRes _pt2472 = w_tuple_get(_eqr2469, 1); if (!_pt2472.ok) { _fbe2360 = _pt2472; goto _fbfail2456; }
+    WVal _c32473 = _pt2472.val; (void)_c32473;
+    WRes _add2474 = w_add(_iv2464, w_str_new(", false); ", 10)); if (!_add2474.ok) { _fbe2360 = _add2474; goto _fbfail2456; }
+    WRes _add2475 = w_add(w_str_new(", true, ", 8), _add2474.val); if (!_add2475.ok) { _fbe2360 = _add2475; goto _fbfail2456; }
+    WRes _add2476 = w_add(_rv2355, _add2475.val); if (!_add2476.ok) { _fbe2360 = _add2476; goto _fbfail2456; }
+    WRes _add2477 = w_add(w_str_new(" = w_region_new(", 16), _add2476.val); if (!_add2477.ok) { _fbe2360 = _add2477; goto _fbfail2456; }
+    WRes _add2478 = w_add(_r2471, _add2477.val); if (!_add2478.ok) { _fbe2360 = _add2478; goto _fbfail2456; }
+    WRes _add2479 = w_add(w_str_new("WRes ", 5), _add2478.val); if (!_add2479.ok) { _fbe2360 = _add2479; goto _fbfail2456; }
+    WVal _ta2480[3] = {_c32473, _add2479.val, _r2471};
+    WRes _call2481 = w_call(env[3], w_tuple_new(3, _ta2480)); if (!_call2481.ok) { _fbe2360 = _call2481; goto _fbfail2456; }
+    WVal _c42482 = _call2481.val; (void)_c42482;
+    WRes _add2483 = w_add(_r2471, w_str_new(".val", 4)); if (!_add2483.ok) { _fbe2360 = _add2483; goto _fbfail2456; }
+    WVal _ta2484[2] = {_add2483.val, _c42482};
+    _fbr2359 = w_tuple_new(2, _ta2484);
+    _fbo2361 = true;
+    goto _fbdone2457;
+    _fbfail2456: ;
+    _fbdone2457: ;
+    }
+    if (!_fbo2361) { _fbe29 = _fbe2360; goto _fbfail2331; }
+    (void)_fbr2359;
+    w_tx_commit(_fbtx2333);
+    _fbr28 = _fbr2359;
     _fbo30 = true;
-    goto _fbdone2407;
-    _fbfail2406: ;
-    w_tx_rollback(_fbtx2408);
-    _fbdone2407: ;
+    goto _fbdone2332;
+    _fbfail2331: ;
+    w_tx_rollback(_fbtx2333);
+    _fbdone2332: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2447 = w_tx_begin();
-    WRes _call2448 = w_call(env[13], _callNode6); if (!_call2448.ok) { _fbe29 = _call2448; goto _fbfail2445; }
-    WVal _eqr2449 = _call2448.val;
-    WRes _pt2450 = w_tuple_get(_eqr2449, 0); if (!_pt2450.ok) { _fbe29 = _pt2450; goto _fbfail2445; }
-    WVal _isUC2451 = _pt2450.val; (void)_isUC2451;
-    WRes _pt2452 = w_tuple_get(_eqr2449, 1); if (!_pt2452.ok) { _fbe29 = _pt2452; goto _fbfail2445; }
-    WVal _uName2453 = _pt2452.val; (void)_uName2453;
-    WRes _pt2454 = w_tuple_get(_eqr2449, 2); if (!_pt2454.ok) { _fbe29 = _pt2454; goto _fbfail2445; }
-    WVal _uTag2455 = _pt2454.val; (void)_uTag2455;
-    WRes _pt2456 = w_tuple_get(_eqr2449, 3); if (!_pt2456.ok) { _fbe29 = _pt2456; goto _fbfail2445; }
-    WVal _uPay2457 = _pt2456.val; (void)_uPay2457;
-    WRes _eq2458 = w_eq_or_fail(_isUC2451, w_bool(true)); if (!_eq2458.ok) { _fbe29 = _eq2458; goto _fbfail2445; }
-    WVal _ta2459[5] = {_uPay2457, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2460 = w_call(_callEE26, w_tuple_new(5, _ta2459)); if (!_call2460.ok) { _fbe29 = _call2460; goto _fbfail2445; }
-    WVal _eqr2461 = _call2460.val;
-    WRes _pt2462 = w_tuple_get(_eqr2461, 0); if (!_pt2462.ok) { _fbe29 = _pt2462; goto _fbfail2445; }
-    WVal _pv2463 = _pt2462.val; (void)_pv2463;
-    WRes _pt2464 = w_tuple_get(_eqr2461, 1); if (!_pt2464.ok) { _fbe29 = _pt2464; goto _fbfail2445; }
-    WVal _c12465 = _pt2464.val; (void)_c12465;
-    WRes _call2466 = w_call(g_cEscapeStr, _uName2453); if (!_call2466.ok) { _fbe29 = _call2466; goto _fbfail2445; }
-    WRes _call2467 = w_call(g_cEscapeStr, _uTag2455); if (!_call2467.ok) { _fbe29 = _call2467; goto _fbfail2445; }
-    WRes _add2468 = w_add(_pv2463, w_str_new(")", 1)); if (!_add2468.ok) { _fbe29 = _add2468; goto _fbfail2445; }
-    WRes _add2469 = w_add(w_str_new(", ", 2), _add2468.val); if (!_add2469.ok) { _fbe29 = _add2469; goto _fbfail2445; }
-    WRes _add2470 = w_add(_call2467.val, _add2469.val); if (!_add2470.ok) { _fbe29 = _add2470; goto _fbfail2445; }
-    WRes _add2471 = w_add(w_str_new(", ", 2), _add2470.val); if (!_add2471.ok) { _fbe29 = _add2471; goto _fbfail2445; }
-    WRes _add2472 = w_add(_call2466.val, _add2471.val); if (!_add2472.ok) { _fbe29 = _add2472; goto _fbfail2445; }
-    WRes _add2473 = w_add(w_str_new("w_variant_new(", 14), _add2472.val); if (!_add2473.ok) { _fbe29 = _add2473; goto _fbfail2445; }
-    WVal _ta2474[2] = {_add2473.val, _c12465};
-    w_tx_commit(_fbtx2447);
-    _fbr28 = w_tuple_new(2, _ta2474);
+    size_t _fbtx2487 = w_tx_begin();
+    WVal _fba2488 = _fn21; (void)_fba2488;
+    WVal _fbr2489 = w_unit();
+    WRes _fbe2490 = w_fail("fallback exhausted");
+    bool _fbo2491 = false;
+    if (!_fbo2491) {
+    size_t _fbtx2494 = w_tx_begin();
+    WRes _vd2495 = w_deref(_fba2488); if (!_vd2495.ok) { _fbe2490 = _vd2495; goto _fbfail2492; }
+    if (_vd2495.val.tag != W_VARIANT || strcmp(_vd2495.val.as.var->tag, ".ident") != 0) { _fbe2490 = w_fail("variant mismatch"); goto _fbfail2492; }
+    WVal _nm2496 = _vd2495.val.as.var->payload; (void)_nm2496;
+    WRes _eq2497 = w_eq_or_fail(_nm2496, w_str_new("Bool", 4)); if (!_eq2497.ok) { _fbe2490 = _eq2497; goto _fbfail2492; }
+    w_tx_commit(_fbtx2494);
+    _fbr2489 = w_bool(true);
+    _fbo2491 = true;
+    goto _fbdone2493;
+    _fbfail2492: ;
+    w_tx_rollback(_fbtx2494);
+    _fbdone2493: ;
+    }
+    if (!_fbo2491) {
+    _fbr2489 = w_bool(false);
+    _fbo2491 = true;
+    }
+    if (!_fbo2491) { _fbe29 = _fbe2490; goto _fbfail2485; }
+    (void)_fbr2489;
+    WRes _eq2501 = w_eq_or_fail(_fbr2489, w_bool(true)); if (!_eq2501.ok) { _fbe29 = _eq2501; goto _fbfail2485; }
+    WVal _fba2502 = _param24; (void)_fba2502;
+    WVal _fbr2503 = w_unit();
+    WRes _fbe2504 = w_fail("fallback exhausted");
+    bool _fbo2505 = false;
+    if (!_fbo2505) {
+    size_t _fbtx2508 = w_tx_begin();
+    WRes _vd2509 = w_deref(_fba2502); if (!_vd2509.ok) { _fbe2504 = _vd2509; goto _fbfail2506; }
+    if (_vd2509.val.tag != W_VARIANT || strcmp(_vd2509.val.as.var->tag, ".literal") != 0) { _fbe2504 = w_fail("variant mismatch"); goto _fbfail2506; }
+    WVal _lt2510 = _vd2509.val.as.var->payload; (void)_lt2510;
+    WRes _eq2511 = w_eq_or_fail(_lt2510, w_str_new(".true", 5)); if (!_eq2511.ok) { _fbe2504 = _eq2511; goto _fbfail2506; }
+    WVal _ta2512[2] = {w_str_new("w_bool(true)", 12), _ctx09};
+    w_tx_commit(_fbtx2508);
+    _fbr2503 = w_tuple_new(2, _ta2512);
+    _fbo2505 = true;
+    goto _fbdone2507;
+    _fbfail2506: ;
+    w_tx_rollback(_fbtx2508);
+    _fbdone2507: ;
+    }
+    if (!_fbo2505) {
+    size_t _fbtx2515 = w_tx_begin();
+    WRes _vd2516 = w_deref(_fba2502); if (!_vd2516.ok) { _fbe2504 = _vd2516; goto _fbfail2513; }
+    if (_vd2516.val.tag != W_VARIANT || strcmp(_vd2516.val.as.var->tag, ".literal") != 0) { _fbe2504 = w_fail("variant mismatch"); goto _fbfail2513; }
+    WVal _lt2517 = _vd2516.val.as.var->payload; (void)_lt2517;
+    WRes _eq2518 = w_eq_or_fail(_lt2517, w_str_new(".false", 6)); if (!_eq2518.ok) { _fbe2504 = _eq2518; goto _fbfail2513; }
+    WVal _ta2519[2] = {w_str_new("w_bool(false)", 13), _ctx09};
+    w_tx_commit(_fbtx2515);
+    _fbr2503 = w_tuple_new(2, _ta2519);
+    _fbo2505 = true;
+    goto _fbdone2514;
+    _fbfail2513: ;
+    w_tx_rollback(_fbtx2515);
+    _fbdone2514: ;
+    }
+    if (!_fbo2505) {
+    WRes _bot2523 = w_fail("@⊥"); { _fbe2504 = _bot2523; goto _fbfail2520; }
+    _fbr2503 = w_unit();
+    _fbo2505 = true;
+    goto _fbdone2521;
+    _fbfail2520: ;
+    _fbdone2521: ;
+    }
+    if (!_fbo2505) { _fbe29 = _fbe2504; goto _fbfail2485; }
+    (void)_fbr2503;
+    w_tx_commit(_fbtx2487);
+    _fbr28 = _fbr2503;
     _fbo30 = true;
-    goto _fbdone2446;
-    _fbfail2445: ;
-    w_tx_rollback(_fbtx2447);
-    _fbdone2446: ;
+    goto _fbdone2486;
+    _fbfail2485: ;
+    w_tx_rollback(_fbtx2487);
+    _fbdone2486: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2477 = w_tx_begin();
-    WVal _fba2478 = _param24; (void)_fba2478;
-    WVal _fbr2479 = w_unit();
-    WRes _fbe2480 = w_fail("fallback exhausted");
-    bool _fbo2481 = false;
-    if (!_fbo2481) {
-    size_t _fbtx2484 = w_tx_begin();
-    WRes _vd2485 = w_deref(_fba2478); if (!_vd2485.ok) { _fbe2480 = _vd2485; goto _fbfail2482; }
-    if (_vd2485.val.tag != W_VARIANT || strcmp(_vd2485.val.as.var->tag, ".literal") != 0) { _fbe2480 = w_fail("variant mismatch"); goto _fbfail2482; }
-    WVal _lt2486 = _vd2485.val.as.var->payload; (void)_lt2486;
-    WRes _bi2487 = w_str_starts_with(_lt2486, w_str_new(".", 1)); if (!_bi2487.ok) { _fbe2480 = _bi2487; goto _fbfail2482; }
-    WRes _eq2488 = w_eq_or_fail(_bi2487.val, w_bool(true)); if (!_eq2488.ok) { _fbe2480 = _eq2488; goto _fbfail2482; }
-    w_tx_commit(_fbtx2484);
-    _fbr2479 = w_bool(true);
-    _fbo2481 = true;
-    goto _fbdone2483;
-    _fbfail2482: ;
-    w_tx_rollback(_fbtx2484);
-    _fbdone2483: ;
-    }
-    if (!_fbo2481) {
-    _fbr2479 = w_bool(false);
-    _fbo2481 = true;
-    }
-    if (!_fbo2481) { _fbe29 = _fbe2480; goto _fbfail2475; }
-    (void)_fbr2479;
-    WRes _eq2492 = w_eq_or_fail(_fbr2479, w_bool(true)); if (!_eq2492.ok) { _fbe29 = _eq2492; goto _fbfail2475; }
-    WVal _fba2493 = _param24; (void)_fba2493;
-    WVal _fbr2494 = w_unit();
-    WRes _fbe2495 = w_fail("fallback exhausted");
-    bool _fbo2496 = false;
-    if (!_fbo2496) {
-    size_t _fbtx2499 = w_tx_begin();
-    WRes _vd2500 = w_deref(_fba2493); if (!_vd2500.ok) { _fbe2495 = _vd2500; goto _fbfail2497; }
-    if (_vd2500.val.tag != W_VARIANT || strcmp(_vd2500.val.as.var->tag, ".literal") != 0) { _fbe2495 = w_fail("variant mismatch"); goto _fbfail2497; }
-    WVal _lt2501 = _vd2500.val.as.var->payload; (void)_lt2501;
-    w_tx_commit(_fbtx2499);
-    _fbr2494 = _lt2501;
-    _fbo2496 = true;
-    goto _fbdone2498;
-    _fbfail2497: ;
-    w_tx_rollback(_fbtx2499);
-    _fbdone2498: ;
-    }
-    if (!_fbo2496) {
-    _fbr2494 = w_str_new("", 0);
-    _fbo2496 = true;
-    }
-    if (!_fbo2496) { _fbe29 = _fbe2495; goto _fbfail2475; }
-    (void)_fbr2494;
-    WVal _tag2505 = _fbr2494; (void)_tag2505;
-    WVal _fba2506 = _fn21; (void)_fba2506;
-    WVal _fbr2507 = w_unit();
-    WRes _fbe2508 = w_fail("fallback exhausted");
-    bool _fbo2509 = false;
-    if (!_fbo2509) {
-    size_t _fbtx2512 = w_tx_begin();
-    WRes _vd2513 = w_deref(_fba2506); if (!_vd2513.ok) { _fbe2508 = _vd2513; goto _fbfail2510; }
-    if (_vd2513.val.tag != W_VARIANT || strcmp(_vd2513.val.as.var->tag, ".ident") != 0) { _fbe2508 = w_fail("variant mismatch"); goto _fbfail2510; }
-    WVal _un2514 = _vd2513.val.as.var->payload; (void)_un2514;
-    WVal _fba2515 = w_unit(); (void)_fba2515;
-    WVal _fbr2516 = w_unit();
-    WRes _fbe2517 = w_fail("fallback exhausted");
-    bool _fbo2518 = false;
-    if (!_fbo2518) {
-    size_t _fbtx2521 = w_tx_begin();
-    WRes _fld2522 = w_field_get(env[14], ".get"); if (!_fld2522.ok) { _fbe2517 = _fld2522; goto _fbfail2519; }
-    WRes _mhs2523 = w_method_has(_fld2522.val, _un2514); if (!_mhs2523.ok) { _fbe2517 = _mhs2523; goto _fbfail2519; }
-    WRes _eq2524 = w_eq_or_fail(_mhs2523.val, w_bool(true)); if (!_eq2524.ok) { _fbe2517 = _eq2524; goto _fbfail2519; }
-    WVal _ta2525[2] = {w_bool(true), _un2514};
-    w_tx_commit(_fbtx2521);
-    _fbr2516 = w_tuple_new(2, _ta2525);
-    _fbo2518 = true;
-    goto _fbdone2520;
-    _fbfail2519: ;
-    w_tx_rollback(_fbtx2521);
-    _fbdone2520: ;
-    }
-    if (!_fbo2518) {
-    WVal _ta2529[2] = {w_bool(false), w_str_new("", 0)};
-    _fbr2516 = w_tuple_new(2, _ta2529);
-    _fbo2518 = true;
-    }
-    if (!_fbo2518) { _fbe2508 = _fbe2517; goto _fbfail2510; }
-    (void)_fbr2516;
-    w_tx_commit(_fbtx2512);
-    _fbr2507 = _fbr2516;
-    _fbo2509 = true;
-    goto _fbdone2511;
-    _fbfail2510: ;
-    w_tx_rollback(_fbtx2512);
-    _fbdone2511: ;
-    }
-    if (!_fbo2509) {
-    WVal _ta2533[2] = {w_bool(false), w_str_new("", 0)};
-    _fbr2507 = w_tuple_new(2, _ta2533);
-    _fbo2509 = true;
-    }
-    if (!_fbo2509) { _fbe29 = _fbe2508; goto _fbfail2475; }
-    (void)_fbr2507;
-    WVal _isUFirst2534 = _fbr2507; (void)_isUFirst2534;
-    WVal _eqr2535 = _isUFirst2534;
-    WRes _pt2536 = w_tuple_get(_eqr2535, 0); if (!_pt2536.ok) { _fbe29 = _pt2536; goto _fbfail2475; }
-    WVal _hasUF2537 = _pt2536.val; (void)_hasUF2537;
-    WRes _pt2538 = w_tuple_get(_eqr2535, 1); if (!_pt2538.ok) { _fbe29 = _pt2538; goto _fbfail2475; }
-    WVal _uName2539 = _pt2538.val; (void)_uName2539;
-    WVal _fba2540 = w_unit(); (void)_fba2540;
-    WVal _fbr2541 = w_unit();
-    WRes _fbe2542 = w_fail("fallback exhausted");
-    bool _fbo2543 = false;
-    if (!_fbo2543) {
-    size_t _fbtx2546 = w_tx_begin();
-    WRes _eq2547 = w_eq_or_fail(_hasUF2537, w_bool(true)); if (!_eq2547.ok) { _fbe2542 = _eq2547; goto _fbfail2544; }
-    WRes _fld2548 = w_field_get(_tag2505, ".length"); if (!_fld2548.ok) { _fbe2542 = _fld2548; goto _fbfail2544; }
-    WRes _bi2549 = w_str_slice(_tag2505, w_int(1LL), _fld2548.val); if (!_bi2549.ok) { _fbe2542 = _bi2549; goto _fbfail2544; }
-    WRes _add2550 = w_add(w_str_new("_", 1), _bi2549.val); if (!_add2550.ok) { _fbe2542 = _add2550; goto _fbfail2544; }
-    WRes _add2551 = w_add(_uName2539, _add2550.val); if (!_add2551.ok) { _fbe2542 = _add2551; goto _fbfail2544; }
-    WRes _add2552 = w_add(w_str_new("ctor_", 5), _add2551.val); if (!_add2552.ok) { _fbe2542 = _add2552; goto _fbfail2544; }
-    WRes _call2553 = w_call(env[15], _add2552.val); if (!_call2553.ok) { _fbe2542 = _call2553; goto _fbfail2544; }
-    WVal _vfn2554 = _call2553.val; (void)_vfn2554;
-    WRes _fld2555 = w_field_get(env[16], ".get"); if (!_fld2555.ok) { _fbe2542 = _fld2555; goto _fbfail2544; }
-    WRes _add2556 = w_add(_vfn2554, w_str_new("(WVal *env, WVal arg);", 22)); if (!_add2556.ok) { _fbe2542 = _add2556; goto _fbfail2544; }
-    WRes _add2557 = w_add(w_str_new("static WRes ", 12), _add2556.val); if (!_add2557.ok) { _fbe2542 = _add2557; goto _fbfail2544; }
-    WRes _bi2558 = w_list_append(_fld2555.val, _add2557.val); if (!_bi2558.ok) { _fbe2542 = _bi2558; goto _fbfail2544; }
-    WRes _wr2559 = w_write_ref(env[16], _bi2558.val); if (!_wr2559.ok) { _fbe2542 = _wr2559; goto _fbfail2544; }
-    WRes _fld2560 = w_field_get(env[17], ".get"); if (!_fld2560.ok) { _fbe2542 = _fld2560; goto _fbfail2544; }
-    WRes _call2561 = w_call(g_cEscapeStr, _uName2539); if (!_call2561.ok) { _fbe2542 = _call2561; goto _fbfail2544; }
-    WRes _call2562 = w_call(g_cEscapeStr, _tag2505); if (!_call2562.ok) { _fbe2542 = _call2562; goto _fbfail2544; }
-    WRes _add2563 = w_add(_call2562.val, w_str_new(", arg));\n}", 10)); if (!_add2563.ok) { _fbe2542 = _add2563; goto _fbfail2544; }
-    WRes _add2564 = w_add(w_str_new(", ", 2), _add2563.val); if (!_add2564.ok) { _fbe2542 = _add2564; goto _fbfail2544; }
-    WRes _add2565 = w_add(_call2561.val, _add2564.val); if (!_add2565.ok) { _fbe2542 = _add2565; goto _fbfail2544; }
-    WRes _add2566 = w_add(w_str_new("(WVal *env, WVal arg) {\n    (void)env;\n    return w_ok(w_variant_new(", 69), _add2565.val); if (!_add2566.ok) { _fbe2542 = _add2566; goto _fbfail2544; }
-    WRes _add2567 = w_add(_vfn2554, _add2566.val); if (!_add2567.ok) { _fbe2542 = _add2567; goto _fbfail2544; }
-    WRes _add2568 = w_add(w_str_new("static WRes ", 12), _add2567.val); if (!_add2568.ok) { _fbe2542 = _add2568; goto _fbfail2544; }
-    WRes _bi2569 = w_list_append(_fld2560.val, _add2568.val); if (!_bi2569.ok) { _fbe2542 = _bi2569; goto _fbfail2544; }
-    WRes _wr2570 = w_write_ref(env[17], _bi2569.val); if (!_wr2570.ok) { _fbe2542 = _wr2570; goto _fbfail2544; }
-    WRes _add2571 = w_add(_uName2539, _tag2505); if (!_add2571.ok) { _fbe2542 = _add2571; goto _fbfail2544; }
-    WRes _call2572 = w_call(g_cEscapeStr, _add2571.val); if (!_call2572.ok) { _fbe2542 = _call2572; goto _fbfail2544; }
-    WRes _add2573 = w_add(_call2572.val, w_str_new(")", 1)); if (!_add2573.ok) { _fbe2542 = _add2573; goto _fbfail2544; }
-    WRes _add2574 = w_add(w_str_new(", 0, NULL, ", 11), _add2573.val); if (!_add2574.ok) { _fbe2542 = _add2574; goto _fbfail2544; }
-    WRes _add2575 = w_add(_vfn2554, _add2574.val); if (!_add2575.ok) { _fbe2542 = _add2575; goto _fbfail2544; }
-    WRes _add2576 = w_add(w_str_new("w_closure_new(", 14), _add2575.val); if (!_add2576.ok) { _fbe2542 = _add2576; goto _fbfail2544; }
-    WVal _ta2577[2] = {_add2576.val, _ctx09};
-    w_tx_commit(_fbtx2546);
-    _fbr2541 = w_tuple_new(2, _ta2577);
-    _fbo2543 = true;
-    goto _fbdone2545;
-    _fbfail2544: ;
-    w_tx_rollback(_fbtx2546);
-    _fbdone2545: ;
-    }
-    if (!_fbo2543) {
-    WVal _ta2581[5] = {_fn21, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2582 = w_call(_callEE26, w_tuple_new(5, _ta2581)); if (!_call2582.ok) { _fbe2542 = _call2582; goto _fbfail2578; }
-    WVal _eqr2583 = _call2582.val;
-    WRes _pt2584 = w_tuple_get(_eqr2583, 0); if (!_pt2584.ok) { _fbe2542 = _pt2584; goto _fbfail2578; }
-    WVal _ov2585 = _pt2584.val; (void)_ov2585;
-    WRes _pt2586 = w_tuple_get(_eqr2583, 1); if (!_pt2586.ok) { _fbe2542 = _pt2586; goto _fbfail2578; }
-    WVal _c12587 = _pt2586.val; (void)_c12587;
-    WVal _ta2588[2] = {_c12587, w_str_new("fld", 3)};
-    WRes _call2589 = w_call(env[2], w_tuple_new(2, _ta2588)); if (!_call2589.ok) { _fbe2542 = _call2589; goto _fbfail2578; }
-    WVal _eqr2590 = _call2589.val;
-    WRes _pt2591 = w_tuple_get(_eqr2590, 0); if (!_pt2591.ok) { _fbe2542 = _pt2591; goto _fbfail2578; }
-    WVal _r2592 = _pt2591.val; (void)_r2592;
-    WRes _pt2593 = w_tuple_get(_eqr2590, 1); if (!_pt2593.ok) { _fbe2542 = _pt2593; goto _fbfail2578; }
-    WVal _c22594 = _pt2593.val; (void)_c22594;
-    WRes _call2595 = w_call(g_cEscapeStr, _tag2505); if (!_call2595.ok) { _fbe2542 = _call2595; goto _fbfail2578; }
-    WRes _add2596 = w_add(_call2595.val, w_str_new("); ", 3)); if (!_add2596.ok) { _fbe2542 = _add2596; goto _fbfail2578; }
-    WRes _add2597 = w_add(w_str_new(", ", 2), _add2596.val); if (!_add2597.ok) { _fbe2542 = _add2597; goto _fbfail2578; }
-    WRes _add2598 = w_add(_ov2585, _add2597.val); if (!_add2598.ok) { _fbe2542 = _add2598; goto _fbfail2578; }
-    WRes _add2599 = w_add(w_str_new(" = w_field_get(", 15), _add2598.val); if (!_add2599.ok) { _fbe2542 = _add2599; goto _fbfail2578; }
-    WRes _add2600 = w_add(_r2592, _add2599.val); if (!_add2600.ok) { _fbe2542 = _add2600; goto _fbfail2578; }
-    WRes _add2601 = w_add(w_str_new("WRes ", 5), _add2600.val); if (!_add2601.ok) { _fbe2542 = _add2601; goto _fbfail2578; }
-    WVal _ta2602[3] = {_c22594, _add2601.val, _r2592};
-    WRes _call2603 = w_call(env[3], w_tuple_new(3, _ta2602)); if (!_call2603.ok) { _fbe2542 = _call2603; goto _fbfail2578; }
-    WVal _c32604 = _call2603.val; (void)_c32604;
-    WRes _add2605 = w_add(_r2592, w_str_new(".val", 4)); if (!_add2605.ok) { _fbe2542 = _add2605; goto _fbfail2578; }
-    WVal _ta2606[2] = {_add2605.val, _c32604};
-    _fbr2541 = w_tuple_new(2, _ta2606);
-    _fbo2543 = true;
-    goto _fbdone2579;
-    _fbfail2578: ;
-    _fbdone2579: ;
-    }
-    if (!_fbo2543) { _fbe29 = _fbe2542; goto _fbfail2475; }
-    (void)_fbr2541;
-    w_tx_commit(_fbtx2477);
-    _fbr28 = _fbr2541;
+    size_t _fbtx2526 = w_tx_begin();
+    WRes _call2527 = w_call(env[13], _callNode6); if (!_call2527.ok) { _fbe29 = _call2527; goto _fbfail2524; }
+    WVal _eqr2528 = _call2527.val;
+    WRes _pt2529 = w_tuple_get(_eqr2528, 0); if (!_pt2529.ok) { _fbe29 = _pt2529; goto _fbfail2524; }
+    WVal _isUC2530 = _pt2529.val; (void)_isUC2530;
+    WRes _pt2531 = w_tuple_get(_eqr2528, 1); if (!_pt2531.ok) { _fbe29 = _pt2531; goto _fbfail2524; }
+    WVal _uName2532 = _pt2531.val; (void)_uName2532;
+    WRes _pt2533 = w_tuple_get(_eqr2528, 2); if (!_pt2533.ok) { _fbe29 = _pt2533; goto _fbfail2524; }
+    WVal _uTag2534 = _pt2533.val; (void)_uTag2534;
+    WRes _pt2535 = w_tuple_get(_eqr2528, 3); if (!_pt2535.ok) { _fbe29 = _pt2535; goto _fbfail2524; }
+    WVal _uPay2536 = _pt2535.val; (void)_uPay2536;
+    WRes _eq2537 = w_eq_or_fail(_isUC2530, w_bool(true)); if (!_eq2537.ok) { _fbe29 = _eq2537; goto _fbfail2524; }
+    WVal _ta2538[5] = {_uPay2536, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2539 = w_call(_callEE26, w_tuple_new(5, _ta2538)); if (!_call2539.ok) { _fbe29 = _call2539; goto _fbfail2524; }
+    WVal _eqr2540 = _call2539.val;
+    WRes _pt2541 = w_tuple_get(_eqr2540, 0); if (!_pt2541.ok) { _fbe29 = _pt2541; goto _fbfail2524; }
+    WVal _pv2542 = _pt2541.val; (void)_pv2542;
+    WRes _pt2543 = w_tuple_get(_eqr2540, 1); if (!_pt2543.ok) { _fbe29 = _pt2543; goto _fbfail2524; }
+    WVal _c12544 = _pt2543.val; (void)_c12544;
+    WRes _call2545 = w_call(g_cEscapeStr, _uName2532); if (!_call2545.ok) { _fbe29 = _call2545; goto _fbfail2524; }
+    WRes _call2546 = w_call(g_cEscapeStr, _uTag2534); if (!_call2546.ok) { _fbe29 = _call2546; goto _fbfail2524; }
+    WRes _add2547 = w_add(_pv2542, w_str_new(")", 1)); if (!_add2547.ok) { _fbe29 = _add2547; goto _fbfail2524; }
+    WRes _add2548 = w_add(w_str_new(", ", 2), _add2547.val); if (!_add2548.ok) { _fbe29 = _add2548; goto _fbfail2524; }
+    WRes _add2549 = w_add(_call2546.val, _add2548.val); if (!_add2549.ok) { _fbe29 = _add2549; goto _fbfail2524; }
+    WRes _add2550 = w_add(w_str_new(", ", 2), _add2549.val); if (!_add2550.ok) { _fbe29 = _add2550; goto _fbfail2524; }
+    WRes _add2551 = w_add(_call2545.val, _add2550.val); if (!_add2551.ok) { _fbe29 = _add2551; goto _fbfail2524; }
+    WRes _add2552 = w_add(w_str_new("w_variant_new(", 14), _add2551.val); if (!_add2552.ok) { _fbe29 = _add2552; goto _fbfail2524; }
+    WVal _ta2553[2] = {_add2552.val, _c12544};
+    w_tx_commit(_fbtx2526);
+    _fbr28 = w_tuple_new(2, _ta2553);
     _fbo30 = true;
-    goto _fbdone2476;
-    _fbfail2475: ;
-    w_tx_rollback(_fbtx2477);
-    _fbdone2476: ;
+    goto _fbdone2525;
+    _fbfail2524: ;
+    w_tx_rollback(_fbtx2526);
+    _fbdone2525: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2609 = w_tx_begin();
-    WVal _fba2610 = _fn21; (void)_fba2610;
-    WVal _fbr2611 = w_unit();
-    WRes _fbe2612 = w_fail("fallback exhausted");
-    bool _fbo2613 = false;
-    if (!_fbo2613) {
-    size_t _fbtx2616 = w_tx_begin();
-    WRes _vd2617 = w_deref(_fba2610); if (!_vd2617.ok) { _fbe2612 = _vd2617; goto _fbfail2614; }
-    if (_vd2617.val.tag != W_VARIANT || strcmp(_vd2617.val.as.var->tag, ".ident") != 0) { _fbe2612 = w_fail("variant mismatch"); goto _fbfail2614; }
-    WVal _fnm2618 = _vd2617.val.as.var->payload; (void)_fnm2618;
-    WRes _mhs2619 = w_method_has(g_BUILTIN_C_MAP, _fnm2618); if (!_mhs2619.ok) { _fbe2612 = _mhs2619; goto _fbfail2614; }
-    WRes _eq2620 = w_eq_or_fail(_mhs2619.val, w_bool(true)); if (!_eq2620.ok) { _fbe2612 = _eq2620; goto _fbfail2614; }
-    WRes _fld2621 = w_field_get(_ctx09, ".localsMap"); if (!_fld2621.ok) { _fbe2612 = _fld2621; goto _fbfail2614; }
-    WRes _mhs2622 = w_method_has(_fld2621.val, _fnm2618); if (!_mhs2622.ok) { _fbe2612 = _mhs2622; goto _fbfail2614; }
-    WRes _eq2623 = w_eq_or_fail(_mhs2622.val, w_bool(false)); if (!_eq2623.ok) { _fbe2612 = _eq2623; goto _fbfail2614; }
-    WRes _fld2624 = w_field_get(env[7], ".get"); if (!_fld2624.ok) { _fbe2612 = _fld2624; goto _fbfail2614; }
-    WRes _mhs2625 = w_method_has(_fld2624.val, _fnm2618); if (!_mhs2625.ok) { _fbe2612 = _mhs2625; goto _fbfail2614; }
-    WRes _eq2626 = w_eq_or_fail(_mhs2625.val, w_bool(false)); if (!_eq2626.ok) { _fbe2612 = _eq2626; goto _fbfail2614; }
-    WRes _mgt2627 = w_map_get(g_BUILTIN_C_MAP, _fnm2618); if (!_mgt2627.ok) { _fbe2612 = _mgt2627; goto _fbfail2614; }
-    WVal _bi2628 = _mgt2627.val; (void)_bi2628;
-    WRes _call2629 = w_call(g_unpackComma, _param24); if (!_call2629.ok) { _fbe2612 = _call2629; goto _fbfail2614; }
-    WVal _parts2630 = _call2629.val; (void)_parts2630;
-    WVal _fba2631 = w_unit(); (void)_fba2631;
-    WVal _fbr2632 = w_unit();
-    WRes _fbe2633 = w_fail("fallback exhausted");
-    bool _fbo2634 = false;
-    if (!_fbo2634) {
-    size_t _fbtx2637 = w_tx_begin();
-    WRes _fld2638 = w_field_get(_bi2628, ".arity"); if (!_fld2638.ok) { _fbe2633 = _fld2638; goto _fbfail2635; }
-    WRes _eq2639 = w_eq_or_fail(_fld2638.val, w_int(1LL)); if (!_eq2639.ok) { _fbe2633 = _eq2639; goto _fbfail2635; }
-    WVal _ta2640[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2641 = w_call(_callEE26, w_tuple_new(5, _ta2640)); if (!_call2641.ok) { _fbe2633 = _call2641; goto _fbfail2635; }
-    WVal _eqr2642 = _call2641.val;
-    WRes _pt2643 = w_tuple_get(_eqr2642, 0); if (!_pt2643.ok) { _fbe2633 = _pt2643; goto _fbfail2635; }
-    WVal _a02644 = _pt2643.val; (void)_a02644;
-    WRes _pt2645 = w_tuple_get(_eqr2642, 1); if (!_pt2645.ok) { _fbe2633 = _pt2645; goto _fbfail2635; }
-    WVal _c12646 = _pt2645.val; (void)_c12646;
-    WVal _fba2647 = w_unit(); (void)_fba2647;
-    WVal _fbr2648 = w_unit();
-    WRes _fbe2649 = w_fail("fallback exhausted");
-    bool _fbo2650 = false;
-    if (!_fbo2650) {
-    size_t _fbtx2653 = w_tx_begin();
-    WRes _fld2654 = w_field_get(_bi2628, ".cFn"); if (!_fld2654.ok) { _fbe2649 = _fld2654; goto _fbfail2651; }
-    WRes _eq2655 = w_eq_or_fail(_fld2654.val, w_str_new("_builtin_is_alive", 17)); if (!_eq2655.ok) { _fbe2649 = _eq2655; goto _fbfail2651; }
-    WRes _add2656 = w_add(_a02644, w_str_new(")", 1)); if (!_add2656.ok) { _fbe2649 = _add2656; goto _fbfail2651; }
-    WRes _add2657 = w_add(w_str_new("w_is_alive(", 11), _add2656.val); if (!_add2657.ok) { _fbe2649 = _add2657; goto _fbfail2651; }
-    WVal _ta2658[2] = {_add2657.val, _c12646};
-    w_tx_commit(_fbtx2653);
-    _fbr2648 = w_tuple_new(2, _ta2658);
-    _fbo2650 = true;
-    goto _fbdone2652;
-    _fbfail2651: ;
-    w_tx_rollback(_fbtx2653);
-    _fbdone2652: ;
+    size_t _fbtx2556 = w_tx_begin();
+    WVal _fba2557 = _param24; (void)_fba2557;
+    WVal _fbr2558 = w_unit();
+    WRes _fbe2559 = w_fail("fallback exhausted");
+    bool _fbo2560 = false;
+    if (!_fbo2560) {
+    size_t _fbtx2563 = w_tx_begin();
+    WRes _vd2564 = w_deref(_fba2557); if (!_vd2564.ok) { _fbe2559 = _vd2564; goto _fbfail2561; }
+    if (_vd2564.val.tag != W_VARIANT || strcmp(_vd2564.val.as.var->tag, ".literal") != 0) { _fbe2559 = w_fail("variant mismatch"); goto _fbfail2561; }
+    WVal _lt2565 = _vd2564.val.as.var->payload; (void)_lt2565;
+    WRes _bi2566 = w_str_starts_with(_lt2565, w_str_new(".", 1)); if (!_bi2566.ok) { _fbe2559 = _bi2566; goto _fbfail2561; }
+    WRes _eq2567 = w_eq_or_fail(_bi2566.val, w_bool(true)); if (!_eq2567.ok) { _fbe2559 = _eq2567; goto _fbfail2561; }
+    w_tx_commit(_fbtx2563);
+    _fbr2558 = w_bool(true);
+    _fbo2560 = true;
+    goto _fbdone2562;
+    _fbfail2561: ;
+    w_tx_rollback(_fbtx2563);
+    _fbdone2562: ;
     }
-    if (!_fbo2650) {
-    WVal _ta2662[2] = {_c12646, w_str_new("bi", 2)};
-    WRes _call2663 = w_call(env[2], w_tuple_new(2, _ta2662)); if (!_call2663.ok) { _fbe2649 = _call2663; goto _fbfail2659; }
-    WVal _eqr2664 = _call2663.val;
-    WRes _pt2665 = w_tuple_get(_eqr2664, 0); if (!_pt2665.ok) { _fbe2649 = _pt2665; goto _fbfail2659; }
-    WVal _r2666 = _pt2665.val; (void)_r2666;
-    WRes _pt2667 = w_tuple_get(_eqr2664, 1); if (!_pt2667.ok) { _fbe2649 = _pt2667; goto _fbfail2659; }
-    WVal _c22668 = _pt2667.val; (void)_c22668;
-    WRes _fld2669 = w_field_get(_bi2628, ".cFn"); if (!_fld2669.ok) { _fbe2649 = _fld2669; goto _fbfail2659; }
-    WRes _add2670 = w_add(_a02644, w_str_new("); ", 3)); if (!_add2670.ok) { _fbe2649 = _add2670; goto _fbfail2659; }
-    WRes _add2671 = w_add(w_str_new("(", 1), _add2670.val); if (!_add2671.ok) { _fbe2649 = _add2671; goto _fbfail2659; }
-    WRes _add2672 = w_add(_fld2669.val, _add2671.val); if (!_add2672.ok) { _fbe2649 = _add2672; goto _fbfail2659; }
-    WRes _add2673 = w_add(w_str_new(" = ", 3), _add2672.val); if (!_add2673.ok) { _fbe2649 = _add2673; goto _fbfail2659; }
-    WRes _add2674 = w_add(_r2666, _add2673.val); if (!_add2674.ok) { _fbe2649 = _add2674; goto _fbfail2659; }
-    WRes _add2675 = w_add(w_str_new("WRes ", 5), _add2674.val); if (!_add2675.ok) { _fbe2649 = _add2675; goto _fbfail2659; }
-    WVal _ta2676[3] = {_c22668, _add2675.val, _r2666};
-    WRes _call2677 = w_call(env[3], w_tuple_new(3, _ta2676)); if (!_call2677.ok) { _fbe2649 = _call2677; goto _fbfail2659; }
-    WVal _c32678 = _call2677.val; (void)_c32678;
-    WRes _add2679 = w_add(_r2666, w_str_new(".val", 4)); if (!_add2679.ok) { _fbe2649 = _add2679; goto _fbfail2659; }
-    WVal _ta2680[2] = {_add2679.val, _c32678};
-    _fbr2648 = w_tuple_new(2, _ta2680);
-    _fbo2650 = true;
-    goto _fbdone2660;
-    _fbfail2659: ;
-    _fbdone2660: ;
+    if (!_fbo2560) {
+    _fbr2558 = w_bool(false);
+    _fbo2560 = true;
     }
-    if (!_fbo2650) { _fbe2633 = _fbe2649; goto _fbfail2635; }
-    (void)_fbr2648;
-    w_tx_commit(_fbtx2637);
-    _fbr2632 = _fbr2648;
-    _fbo2634 = true;
-    goto _fbdone2636;
-    _fbfail2635: ;
-    w_tx_rollback(_fbtx2637);
-    _fbdone2636: ;
+    if (!_fbo2560) { _fbe29 = _fbe2559; goto _fbfail2554; }
+    (void)_fbr2558;
+    WRes _eq2571 = w_eq_or_fail(_fbr2558, w_bool(true)); if (!_eq2571.ok) { _fbe29 = _eq2571; goto _fbfail2554; }
+    WVal _fba2572 = _param24; (void)_fba2572;
+    WVal _fbr2573 = w_unit();
+    WRes _fbe2574 = w_fail("fallback exhausted");
+    bool _fbo2575 = false;
+    if (!_fbo2575) {
+    size_t _fbtx2578 = w_tx_begin();
+    WRes _vd2579 = w_deref(_fba2572); if (!_vd2579.ok) { _fbe2574 = _vd2579; goto _fbfail2576; }
+    if (_vd2579.val.tag != W_VARIANT || strcmp(_vd2579.val.as.var->tag, ".literal") != 0) { _fbe2574 = w_fail("variant mismatch"); goto _fbfail2576; }
+    WVal _lt2580 = _vd2579.val.as.var->payload; (void)_lt2580;
+    w_tx_commit(_fbtx2578);
+    _fbr2573 = _lt2580;
+    _fbo2575 = true;
+    goto _fbdone2577;
+    _fbfail2576: ;
+    w_tx_rollback(_fbtx2578);
+    _fbdone2577: ;
     }
-    if (!_fbo2634) {
-    size_t _fbtx2683 = w_tx_begin();
-    WRes _fld2684 = w_field_get(_bi2628, ".arity"); if (!_fld2684.ok) { _fbe2633 = _fld2684; goto _fbfail2681; }
-    WRes _eq2685 = w_eq_or_fail(_fld2684.val, w_int(2LL)); if (!_eq2685.ok) { _fbe2633 = _eq2685; goto _fbfail2681; }
-    WRes _fld2686 = w_field_get(_parts2630, ".length"); if (!_fld2686.ok) { _fbe2633 = _fld2686; goto _fbfail2681; }
-    WRes _eq2687 = w_eq_or_fail(_fld2686.val, w_int(2LL)); if (!_eq2687.ok) { _fbe2633 = _eq2687; goto _fbfail2681; }
-    WRes _mat2688 = w_list_at(_parts2630, w_int(0LL)); if (!_mat2688.ok) { _fbe2633 = _mat2688; goto _fbfail2681; }
-    WVal _ta2689[5] = {_mat2688.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2690 = w_call(_callEE26, w_tuple_new(5, _ta2689)); if (!_call2690.ok) { _fbe2633 = _call2690; goto _fbfail2681; }
-    WVal _eqr2691 = _call2690.val;
-    WRes _pt2692 = w_tuple_get(_eqr2691, 0); if (!_pt2692.ok) { _fbe2633 = _pt2692; goto _fbfail2681; }
-    WVal _a02693 = _pt2692.val; (void)_a02693;
-    WRes _pt2694 = w_tuple_get(_eqr2691, 1); if (!_pt2694.ok) { _fbe2633 = _pt2694; goto _fbfail2681; }
-    WVal _c12695 = _pt2694.val; (void)_c12695;
-    WRes _mat2696 = w_list_at(_parts2630, w_int(1LL)); if (!_mat2696.ok) { _fbe2633 = _mat2696; goto _fbfail2681; }
-    WVal _ta2697[5] = {_mat2696.val, _c12695, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2698 = w_call(_callEE26, w_tuple_new(5, _ta2697)); if (!_call2698.ok) { _fbe2633 = _call2698; goto _fbfail2681; }
-    WVal _eqr2699 = _call2698.val;
-    WRes _pt2700 = w_tuple_get(_eqr2699, 0); if (!_pt2700.ok) { _fbe2633 = _pt2700; goto _fbfail2681; }
-    WVal _a12701 = _pt2700.val; (void)_a12701;
-    WRes _pt2702 = w_tuple_get(_eqr2699, 1); if (!_pt2702.ok) { _fbe2633 = _pt2702; goto _fbfail2681; }
-    WVal _c22703 = _pt2702.val; (void)_c22703;
-    WVal _fba2704 = w_unit(); (void)_fba2704;
-    WVal _fbr2705 = w_unit();
-    WRes _fbe2706 = w_fail("fallback exhausted");
-    bool _fbo2707 = false;
-    if (!_fbo2707) {
-    size_t _fbtx2710 = w_tx_begin();
-    WRes _fld2711 = w_field_get(_bi2628, ".cFn"); if (!_fld2711.ok) { _fbe2706 = _fld2711; goto _fbfail2708; }
-    WRes _eq2712 = w_eq_or_fail(_fld2711.val, w_str_new("_builtin_take_stream", 20)); if (!_eq2712.ok) { _fbe2706 = _eq2712; goto _fbfail2708; }
-    WRes _add2713 = w_add(_a12701, w_str_new(")", 1)); if (!_add2713.ok) { _fbe2706 = _add2713; goto _fbfail2708; }
-    WRes _add2714 = w_add(w_str_new(", ", 2), _add2713.val); if (!_add2714.ok) { _fbe2706 = _add2714; goto _fbfail2708; }
-    WRes _add2715 = w_add(_a02693, _add2714.val); if (!_add2715.ok) { _fbe2706 = _add2715; goto _fbfail2708; }
-    WRes _add2716 = w_add(w_str_new("w_stream_take_lazy(", 19), _add2715.val); if (!_add2716.ok) { _fbe2706 = _add2716; goto _fbfail2708; }
-    WVal _ta2717[2] = {_add2716.val, _c22703};
-    w_tx_commit(_fbtx2710);
-    _fbr2705 = w_tuple_new(2, _ta2717);
-    _fbo2707 = true;
-    goto _fbdone2709;
-    _fbfail2708: ;
-    w_tx_rollback(_fbtx2710);
-    _fbdone2709: ;
+    if (!_fbo2575) {
+    _fbr2573 = w_str_new("", 0);
+    _fbo2575 = true;
     }
-    if (!_fbo2707) {
-    WVal _fba2721 = w_unit(); (void)_fba2721;
-    WVal _fbr2722 = w_unit();
-    WRes _fbe2723 = w_fail("fallback exhausted");
-    bool _fbo2724 = false;
-    if (!_fbo2724) {
-    size_t _fbtx2727 = w_tx_begin();
-    WRes _eq2728 = w_eq_or_fail(_fnm2618, w_str_new("listAppend", 10)); if (!_eq2728.ok) { _fbe2723 = _eq2728; goto _fbfail2725; }
-    WRes _mat2729 = w_list_at(_parts2630, w_int(0LL)); if (!_mat2729.ok) { _fbe2723 = _mat2729; goto _fbfail2725; }
-    WRes _call2730 = w_call(g_isFreshContainerExpr, _mat2729.val); if (!_call2730.ok) { _fbe2723 = _call2730; goto _fbfail2725; }
-    WRes _eq2731 = w_eq_or_fail(_call2730.val, w_bool(true)); if (!_eq2731.ok) { _fbe2723 = _eq2731; goto _fbfail2725; }
-    w_tx_commit(_fbtx2727);
-    _fbr2722 = w_str_new("w_list_append_uniq", 18);
-    _fbo2724 = true;
-    goto _fbdone2726;
-    _fbfail2725: ;
-    w_tx_rollback(_fbtx2727);
-    _fbdone2726: ;
+    if (!_fbo2575) { _fbe29 = _fbe2574; goto _fbfail2554; }
+    (void)_fbr2573;
+    WVal _tag2584 = _fbr2573; (void)_tag2584;
+    WVal _fba2585 = _fn21; (void)_fba2585;
+    WVal _fbr2586 = w_unit();
+    WRes _fbe2587 = w_fail("fallback exhausted");
+    bool _fbo2588 = false;
+    if (!_fbo2588) {
+    size_t _fbtx2591 = w_tx_begin();
+    WRes _vd2592 = w_deref(_fba2585); if (!_vd2592.ok) { _fbe2587 = _vd2592; goto _fbfail2589; }
+    if (_vd2592.val.tag != W_VARIANT || strcmp(_vd2592.val.as.var->tag, ".ident") != 0) { _fbe2587 = w_fail("variant mismatch"); goto _fbfail2589; }
+    WVal _un2593 = _vd2592.val.as.var->payload; (void)_un2593;
+    WVal _fba2594 = w_unit(); (void)_fba2594;
+    WVal _fbr2595 = w_unit();
+    WRes _fbe2596 = w_fail("fallback exhausted");
+    bool _fbo2597 = false;
+    if (!_fbo2597) {
+    size_t _fbtx2600 = w_tx_begin();
+    WRes _fld2601 = w_field_get(env[14], ".get"); if (!_fld2601.ok) { _fbe2596 = _fld2601; goto _fbfail2598; }
+    WRes _mhs2602 = w_method_has(_fld2601.val, _un2593); if (!_mhs2602.ok) { _fbe2596 = _mhs2602; goto _fbfail2598; }
+    WRes _eq2603 = w_eq_or_fail(_mhs2602.val, w_bool(true)); if (!_eq2603.ok) { _fbe2596 = _eq2603; goto _fbfail2598; }
+    WVal _ta2604[2] = {w_bool(true), _un2593};
+    w_tx_commit(_fbtx2600);
+    _fbr2595 = w_tuple_new(2, _ta2604);
+    _fbo2597 = true;
+    goto _fbdone2599;
+    _fbfail2598: ;
+    w_tx_rollback(_fbtx2600);
+    _fbdone2599: ;
     }
-    if (!_fbo2724) {
-    WRes _fld2735 = w_field_get(_bi2628, ".cFn"); if (!_fld2735.ok) { _fbe2723 = _fld2735; goto _fbfail2732; }
-    _fbr2722 = _fld2735.val;
-    _fbo2724 = true;
-    goto _fbdone2733;
-    _fbfail2732: ;
-    _fbdone2733: ;
+    if (!_fbo2597) {
+    WVal _ta2608[2] = {w_bool(false), w_str_new("", 0)};
+    _fbr2595 = w_tuple_new(2, _ta2608);
+    _fbo2597 = true;
     }
-    if (!_fbo2724) { _fbe2706 = _fbe2723; goto _fbfail2718; }
-    (void)_fbr2722;
-    WVal _cFnUse2736 = _fbr2722; (void)_cFnUse2736;
-    WVal _ta2737[2] = {_c22703, w_str_new("bi", 2)};
-    WRes _call2738 = w_call(env[2], w_tuple_new(2, _ta2737)); if (!_call2738.ok) { _fbe2706 = _call2738; goto _fbfail2718; }
-    WVal _eqr2739 = _call2738.val;
-    WRes _pt2740 = w_tuple_get(_eqr2739, 0); if (!_pt2740.ok) { _fbe2706 = _pt2740; goto _fbfail2718; }
-    WVal _r2741 = _pt2740.val; (void)_r2741;
-    WRes _pt2742 = w_tuple_get(_eqr2739, 1); if (!_pt2742.ok) { _fbe2706 = _pt2742; goto _fbfail2718; }
-    WVal _c32743 = _pt2742.val; (void)_c32743;
-    WRes _add2744 = w_add(_a12701, w_str_new("); ", 3)); if (!_add2744.ok) { _fbe2706 = _add2744; goto _fbfail2718; }
-    WRes _add2745 = w_add(w_str_new(", ", 2), _add2744.val); if (!_add2745.ok) { _fbe2706 = _add2745; goto _fbfail2718; }
-    WRes _add2746 = w_add(_a02693, _add2745.val); if (!_add2746.ok) { _fbe2706 = _add2746; goto _fbfail2718; }
-    WRes _add2747 = w_add(w_str_new("(", 1), _add2746.val); if (!_add2747.ok) { _fbe2706 = _add2747; goto _fbfail2718; }
-    WRes _add2748 = w_add(_cFnUse2736, _add2747.val); if (!_add2748.ok) { _fbe2706 = _add2748; goto _fbfail2718; }
-    WRes _add2749 = w_add(w_str_new(" = ", 3), _add2748.val); if (!_add2749.ok) { _fbe2706 = _add2749; goto _fbfail2718; }
-    WRes _add2750 = w_add(_r2741, _add2749.val); if (!_add2750.ok) { _fbe2706 = _add2750; goto _fbfail2718; }
-    WRes _add2751 = w_add(w_str_new("WRes ", 5), _add2750.val); if (!_add2751.ok) { _fbe2706 = _add2751; goto _fbfail2718; }
-    WVal _ta2752[3] = {_c32743, _add2751.val, _r2741};
-    WRes _call2753 = w_call(env[3], w_tuple_new(3, _ta2752)); if (!_call2753.ok) { _fbe2706 = _call2753; goto _fbfail2718; }
-    WVal _c42754 = _call2753.val; (void)_c42754;
-    WRes _add2755 = w_add(_r2741, w_str_new(".val", 4)); if (!_add2755.ok) { _fbe2706 = _add2755; goto _fbfail2718; }
-    WVal _ta2756[2] = {_add2755.val, _c42754};
-    _fbr2705 = w_tuple_new(2, _ta2756);
-    _fbo2707 = true;
-    goto _fbdone2719;
-    _fbfail2718: ;
-    _fbdone2719: ;
+    if (!_fbo2597) { _fbe2587 = _fbe2596; goto _fbfail2589; }
+    (void)_fbr2595;
+    w_tx_commit(_fbtx2591);
+    _fbr2586 = _fbr2595;
+    _fbo2588 = true;
+    goto _fbdone2590;
+    _fbfail2589: ;
+    w_tx_rollback(_fbtx2591);
+    _fbdone2590: ;
     }
-    if (!_fbo2707) { _fbe2633 = _fbe2706; goto _fbfail2681; }
-    (void)_fbr2705;
-    w_tx_commit(_fbtx2683);
-    _fbr2632 = _fbr2705;
-    _fbo2634 = true;
-    goto _fbdone2682;
-    _fbfail2681: ;
-    w_tx_rollback(_fbtx2683);
-    _fbdone2682: ;
+    if (!_fbo2588) {
+    WVal _ta2612[2] = {w_bool(false), w_str_new("", 0)};
+    _fbr2586 = w_tuple_new(2, _ta2612);
+    _fbo2588 = true;
     }
-    if (!_fbo2634) {
-    size_t _fbtx2759 = w_tx_begin();
-    WRes _fld2760 = w_field_get(_bi2628, ".arity"); if (!_fld2760.ok) { _fbe2633 = _fld2760; goto _fbfail2757; }
-    WRes _eq2761 = w_eq_or_fail(_fld2760.val, w_int(3LL)); if (!_eq2761.ok) { _fbe2633 = _eq2761; goto _fbfail2757; }
-    WRes _fld2762 = w_field_get(_parts2630, ".length"); if (!_fld2762.ok) { _fbe2633 = _fld2762; goto _fbfail2757; }
-    WRes _eq2763 = w_eq_or_fail(_fld2762.val, w_int(3LL)); if (!_eq2763.ok) { _fbe2633 = _eq2763; goto _fbfail2757; }
-    WRes _mat2764 = w_list_at(_parts2630, w_int(0LL)); if (!_mat2764.ok) { _fbe2633 = _mat2764; goto _fbfail2757; }
-    WVal _ta2765[5] = {_mat2764.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2766 = w_call(_callEE26, w_tuple_new(5, _ta2765)); if (!_call2766.ok) { _fbe2633 = _call2766; goto _fbfail2757; }
-    WVal _eqr2767 = _call2766.val;
-    WRes _pt2768 = w_tuple_get(_eqr2767, 0); if (!_pt2768.ok) { _fbe2633 = _pt2768; goto _fbfail2757; }
-    WVal _a02769 = _pt2768.val; (void)_a02769;
-    WRes _pt2770 = w_tuple_get(_eqr2767, 1); if (!_pt2770.ok) { _fbe2633 = _pt2770; goto _fbfail2757; }
-    WVal _c12771 = _pt2770.val; (void)_c12771;
-    WRes _mat2772 = w_list_at(_parts2630, w_int(1LL)); if (!_mat2772.ok) { _fbe2633 = _mat2772; goto _fbfail2757; }
-    WVal _ta2773[5] = {_mat2772.val, _c12771, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2774 = w_call(_callEE26, w_tuple_new(5, _ta2773)); if (!_call2774.ok) { _fbe2633 = _call2774; goto _fbfail2757; }
-    WVal _eqr2775 = _call2774.val;
-    WRes _pt2776 = w_tuple_get(_eqr2775, 0); if (!_pt2776.ok) { _fbe2633 = _pt2776; goto _fbfail2757; }
-    WVal _a12777 = _pt2776.val; (void)_a12777;
-    WRes _pt2778 = w_tuple_get(_eqr2775, 1); if (!_pt2778.ok) { _fbe2633 = _pt2778; goto _fbfail2757; }
-    WVal _c22779 = _pt2778.val; (void)_c22779;
-    WRes _mat2780 = w_list_at(_parts2630, w_int(2LL)); if (!_mat2780.ok) { _fbe2633 = _mat2780; goto _fbfail2757; }
-    WVal _ta2781[5] = {_mat2780.val, _c22779, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2782 = w_call(_callEE26, w_tuple_new(5, _ta2781)); if (!_call2782.ok) { _fbe2633 = _call2782; goto _fbfail2757; }
-    WVal _eqr2783 = _call2782.val;
-    WRes _pt2784 = w_tuple_get(_eqr2783, 0); if (!_pt2784.ok) { _fbe2633 = _pt2784; goto _fbfail2757; }
-    WVal _a22785 = _pt2784.val; (void)_a22785;
-    WRes _pt2786 = w_tuple_get(_eqr2783, 1); if (!_pt2786.ok) { _fbe2633 = _pt2786; goto _fbfail2757; }
-    WVal _c32787 = _pt2786.val; (void)_c32787;
-    WVal _fba2788 = w_unit(); (void)_fba2788;
-    WVal _fbr2789 = w_unit();
-    WRes _fbe2790 = w_fail("fallback exhausted");
-    bool _fbo2791 = false;
-    if (!_fbo2791) {
-    size_t _fbtx2794 = w_tx_begin();
-    WRes _eq2795 = w_eq_or_fail(_fnm2618, w_str_new("listSetAt", 9)); if (!_eq2795.ok) { _fbe2790 = _eq2795; goto _fbfail2792; }
-    WRes _mat2796 = w_list_at(_parts2630, w_int(0LL)); if (!_mat2796.ok) { _fbe2790 = _mat2796; goto _fbfail2792; }
-    WRes _call2797 = w_call(g_isFreshContainerExpr, _mat2796.val); if (!_call2797.ok) { _fbe2790 = _call2797; goto _fbfail2792; }
-    WRes _eq2798 = w_eq_or_fail(_call2797.val, w_bool(true)); if (!_eq2798.ok) { _fbe2790 = _eq2798; goto _fbfail2792; }
-    w_tx_commit(_fbtx2794);
-    _fbr2789 = w_str_new("w_list_set_at_uniq", 18);
-    _fbo2791 = true;
-    goto _fbdone2793;
-    _fbfail2792: ;
-    w_tx_rollback(_fbtx2794);
-    _fbdone2793: ;
+    if (!_fbo2588) { _fbe29 = _fbe2587; goto _fbfail2554; }
+    (void)_fbr2586;
+    WVal _isUFirst2613 = _fbr2586; (void)_isUFirst2613;
+    WVal _eqr2614 = _isUFirst2613;
+    WRes _pt2615 = w_tuple_get(_eqr2614, 0); if (!_pt2615.ok) { _fbe29 = _pt2615; goto _fbfail2554; }
+    WVal _hasUF2616 = _pt2615.val; (void)_hasUF2616;
+    WRes _pt2617 = w_tuple_get(_eqr2614, 1); if (!_pt2617.ok) { _fbe29 = _pt2617; goto _fbfail2554; }
+    WVal _uName2618 = _pt2617.val; (void)_uName2618;
+    WVal _fba2619 = w_unit(); (void)_fba2619;
+    WVal _fbr2620 = w_unit();
+    WRes _fbe2621 = w_fail("fallback exhausted");
+    bool _fbo2622 = false;
+    if (!_fbo2622) {
+    size_t _fbtx2625 = w_tx_begin();
+    WRes _eq2626 = w_eq_or_fail(_hasUF2616, w_bool(true)); if (!_eq2626.ok) { _fbe2621 = _eq2626; goto _fbfail2623; }
+    WRes _fld2627 = w_field_get(_tag2584, ".length"); if (!_fld2627.ok) { _fbe2621 = _fld2627; goto _fbfail2623; }
+    WRes _bi2628 = w_str_slice(_tag2584, w_int(1LL), _fld2627.val); if (!_bi2628.ok) { _fbe2621 = _bi2628; goto _fbfail2623; }
+    WRes _add2629 = w_add(w_str_new("_", 1), _bi2628.val); if (!_add2629.ok) { _fbe2621 = _add2629; goto _fbfail2623; }
+    WRes _add2630 = w_add(_uName2618, _add2629.val); if (!_add2630.ok) { _fbe2621 = _add2630; goto _fbfail2623; }
+    WRes _add2631 = w_add(w_str_new("ctor_", 5), _add2630.val); if (!_add2631.ok) { _fbe2621 = _add2631; goto _fbfail2623; }
+    WRes _call2632 = w_call(env[15], _add2631.val); if (!_call2632.ok) { _fbe2621 = _call2632; goto _fbfail2623; }
+    WVal _vfn2633 = _call2632.val; (void)_vfn2633;
+    WRes _fld2634 = w_field_get(env[16], ".get"); if (!_fld2634.ok) { _fbe2621 = _fld2634; goto _fbfail2623; }
+    WRes _add2635 = w_add(_vfn2633, w_str_new("(WVal *env, WVal arg);", 22)); if (!_add2635.ok) { _fbe2621 = _add2635; goto _fbfail2623; }
+    WRes _add2636 = w_add(w_str_new("static WRes ", 12), _add2635.val); if (!_add2636.ok) { _fbe2621 = _add2636; goto _fbfail2623; }
+    WRes _bi2637 = w_list_append(_fld2634.val, _add2636.val); if (!_bi2637.ok) { _fbe2621 = _bi2637; goto _fbfail2623; }
+    WRes _wr2638 = w_write_ref(env[16], _bi2637.val); if (!_wr2638.ok) { _fbe2621 = _wr2638; goto _fbfail2623; }
+    WRes _fld2639 = w_field_get(env[17], ".get"); if (!_fld2639.ok) { _fbe2621 = _fld2639; goto _fbfail2623; }
+    WRes _call2640 = w_call(g_cEscapeStr, _uName2618); if (!_call2640.ok) { _fbe2621 = _call2640; goto _fbfail2623; }
+    WRes _call2641 = w_call(g_cEscapeStr, _tag2584); if (!_call2641.ok) { _fbe2621 = _call2641; goto _fbfail2623; }
+    WRes _add2642 = w_add(_call2641.val, w_str_new(", arg));\n}", 10)); if (!_add2642.ok) { _fbe2621 = _add2642; goto _fbfail2623; }
+    WRes _add2643 = w_add(w_str_new(", ", 2), _add2642.val); if (!_add2643.ok) { _fbe2621 = _add2643; goto _fbfail2623; }
+    WRes _add2644 = w_add(_call2640.val, _add2643.val); if (!_add2644.ok) { _fbe2621 = _add2644; goto _fbfail2623; }
+    WRes _add2645 = w_add(w_str_new("(WVal *env, WVal arg) {\n    (void)env;\n    return w_ok(w_variant_new(", 69), _add2644.val); if (!_add2645.ok) { _fbe2621 = _add2645; goto _fbfail2623; }
+    WRes _add2646 = w_add(_vfn2633, _add2645.val); if (!_add2646.ok) { _fbe2621 = _add2646; goto _fbfail2623; }
+    WRes _add2647 = w_add(w_str_new("static WRes ", 12), _add2646.val); if (!_add2647.ok) { _fbe2621 = _add2647; goto _fbfail2623; }
+    WRes _bi2648 = w_list_append(_fld2639.val, _add2647.val); if (!_bi2648.ok) { _fbe2621 = _bi2648; goto _fbfail2623; }
+    WRes _wr2649 = w_write_ref(env[17], _bi2648.val); if (!_wr2649.ok) { _fbe2621 = _wr2649; goto _fbfail2623; }
+    WRes _add2650 = w_add(_uName2618, _tag2584); if (!_add2650.ok) { _fbe2621 = _add2650; goto _fbfail2623; }
+    WRes _call2651 = w_call(g_cEscapeStr, _add2650.val); if (!_call2651.ok) { _fbe2621 = _call2651; goto _fbfail2623; }
+    WRes _add2652 = w_add(_call2651.val, w_str_new(")", 1)); if (!_add2652.ok) { _fbe2621 = _add2652; goto _fbfail2623; }
+    WRes _add2653 = w_add(w_str_new(", 0, NULL, ", 11), _add2652.val); if (!_add2653.ok) { _fbe2621 = _add2653; goto _fbfail2623; }
+    WRes _add2654 = w_add(_vfn2633, _add2653.val); if (!_add2654.ok) { _fbe2621 = _add2654; goto _fbfail2623; }
+    WRes _add2655 = w_add(w_str_new("w_closure_new(", 14), _add2654.val); if (!_add2655.ok) { _fbe2621 = _add2655; goto _fbfail2623; }
+    WVal _ta2656[2] = {_add2655.val, _ctx09};
+    w_tx_commit(_fbtx2625);
+    _fbr2620 = w_tuple_new(2, _ta2656);
+    _fbo2622 = true;
+    goto _fbdone2624;
+    _fbfail2623: ;
+    w_tx_rollback(_fbtx2625);
+    _fbdone2624: ;
     }
-    if (!_fbo2791) {
-    size_t _fbtx2801 = w_tx_begin();
-    WRes _eq2802 = w_eq_or_fail(_fnm2618, w_str_new("f64Set", 6)); if (!_eq2802.ok) { _fbe2790 = _eq2802; goto _fbfail2799; }
-    WRes _mat2803 = w_list_at(_parts2630, w_int(0LL)); if (!_mat2803.ok) { _fbe2790 = _mat2803; goto _fbfail2799; }
-    WRes _call2804 = w_call(g_isFreshContainerExpr, _mat2803.val); if (!_call2804.ok) { _fbe2790 = _call2804; goto _fbfail2799; }
-    WRes _eq2805 = w_eq_or_fail(_call2804.val, w_bool(true)); if (!_eq2805.ok) { _fbe2790 = _eq2805; goto _fbfail2799; }
-    w_tx_commit(_fbtx2801);
-    _fbr2789 = w_str_new("w_f64_set_uniq", 14);
-    _fbo2791 = true;
-    goto _fbdone2800;
-    _fbfail2799: ;
-    w_tx_rollback(_fbtx2801);
-    _fbdone2800: ;
+    if (!_fbo2622) {
+    WVal _ta2660[5] = {_fn21, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2661 = w_call(_callEE26, w_tuple_new(5, _ta2660)); if (!_call2661.ok) { _fbe2621 = _call2661; goto _fbfail2657; }
+    WVal _eqr2662 = _call2661.val;
+    WRes _pt2663 = w_tuple_get(_eqr2662, 0); if (!_pt2663.ok) { _fbe2621 = _pt2663; goto _fbfail2657; }
+    WVal _ov2664 = _pt2663.val; (void)_ov2664;
+    WRes _pt2665 = w_tuple_get(_eqr2662, 1); if (!_pt2665.ok) { _fbe2621 = _pt2665; goto _fbfail2657; }
+    WVal _c12666 = _pt2665.val; (void)_c12666;
+    WVal _ta2667[2] = {_c12666, w_str_new("fld", 3)};
+    WRes _call2668 = w_call(env[2], w_tuple_new(2, _ta2667)); if (!_call2668.ok) { _fbe2621 = _call2668; goto _fbfail2657; }
+    WVal _eqr2669 = _call2668.val;
+    WRes _pt2670 = w_tuple_get(_eqr2669, 0); if (!_pt2670.ok) { _fbe2621 = _pt2670; goto _fbfail2657; }
+    WVal _r2671 = _pt2670.val; (void)_r2671;
+    WRes _pt2672 = w_tuple_get(_eqr2669, 1); if (!_pt2672.ok) { _fbe2621 = _pt2672; goto _fbfail2657; }
+    WVal _c22673 = _pt2672.val; (void)_c22673;
+    WRes _call2674 = w_call(g_cEscapeStr, _tag2584); if (!_call2674.ok) { _fbe2621 = _call2674; goto _fbfail2657; }
+    WRes _add2675 = w_add(_call2674.val, w_str_new("); ", 3)); if (!_add2675.ok) { _fbe2621 = _add2675; goto _fbfail2657; }
+    WRes _add2676 = w_add(w_str_new(", ", 2), _add2675.val); if (!_add2676.ok) { _fbe2621 = _add2676; goto _fbfail2657; }
+    WRes _add2677 = w_add(_ov2664, _add2676.val); if (!_add2677.ok) { _fbe2621 = _add2677; goto _fbfail2657; }
+    WRes _add2678 = w_add(w_str_new(" = w_field_get(", 15), _add2677.val); if (!_add2678.ok) { _fbe2621 = _add2678; goto _fbfail2657; }
+    WRes _add2679 = w_add(_r2671, _add2678.val); if (!_add2679.ok) { _fbe2621 = _add2679; goto _fbfail2657; }
+    WRes _add2680 = w_add(w_str_new("WRes ", 5), _add2679.val); if (!_add2680.ok) { _fbe2621 = _add2680; goto _fbfail2657; }
+    WVal _ta2681[3] = {_c22673, _add2680.val, _r2671};
+    WRes _call2682 = w_call(env[3], w_tuple_new(3, _ta2681)); if (!_call2682.ok) { _fbe2621 = _call2682; goto _fbfail2657; }
+    WVal _c32683 = _call2682.val; (void)_c32683;
+    WRes _add2684 = w_add(_r2671, w_str_new(".val", 4)); if (!_add2684.ok) { _fbe2621 = _add2684; goto _fbfail2657; }
+    WVal _ta2685[2] = {_add2684.val, _c32683};
+    _fbr2620 = w_tuple_new(2, _ta2685);
+    _fbo2622 = true;
+    goto _fbdone2658;
+    _fbfail2657: ;
+    _fbdone2658: ;
     }
-    if (!_fbo2791) {
-    WRes _fld2809 = w_field_get(_bi2628, ".cFn"); if (!_fld2809.ok) { _fbe2790 = _fld2809; goto _fbfail2806; }
-    _fbr2789 = _fld2809.val;
-    _fbo2791 = true;
-    goto _fbdone2807;
-    _fbfail2806: ;
-    _fbdone2807: ;
-    }
-    if (!_fbo2791) { _fbe2633 = _fbe2790; goto _fbfail2757; }
-    (void)_fbr2789;
-    WVal _cFnUse2810 = _fbr2789; (void)_cFnUse2810;
-    WVal _ta2811[2] = {_c32787, w_str_new("bi", 2)};
-    WRes _call2812 = w_call(env[2], w_tuple_new(2, _ta2811)); if (!_call2812.ok) { _fbe2633 = _call2812; goto _fbfail2757; }
-    WVal _eqr2813 = _call2812.val;
-    WRes _pt2814 = w_tuple_get(_eqr2813, 0); if (!_pt2814.ok) { _fbe2633 = _pt2814; goto _fbfail2757; }
-    WVal _r2815 = _pt2814.val; (void)_r2815;
-    WRes _pt2816 = w_tuple_get(_eqr2813, 1); if (!_pt2816.ok) { _fbe2633 = _pt2816; goto _fbfail2757; }
-    WVal _c42817 = _pt2816.val; (void)_c42817;
-    WRes _add2818 = w_add(_a22785, w_str_new("); ", 3)); if (!_add2818.ok) { _fbe2633 = _add2818; goto _fbfail2757; }
-    WRes _add2819 = w_add(w_str_new(", ", 2), _add2818.val); if (!_add2819.ok) { _fbe2633 = _add2819; goto _fbfail2757; }
-    WRes _add2820 = w_add(_a12777, _add2819.val); if (!_add2820.ok) { _fbe2633 = _add2820; goto _fbfail2757; }
-    WRes _add2821 = w_add(w_str_new(", ", 2), _add2820.val); if (!_add2821.ok) { _fbe2633 = _add2821; goto _fbfail2757; }
-    WRes _add2822 = w_add(_a02769, _add2821.val); if (!_add2822.ok) { _fbe2633 = _add2822; goto _fbfail2757; }
-    WRes _add2823 = w_add(w_str_new("(", 1), _add2822.val); if (!_add2823.ok) { _fbe2633 = _add2823; goto _fbfail2757; }
-    WRes _add2824 = w_add(_cFnUse2810, _add2823.val); if (!_add2824.ok) { _fbe2633 = _add2824; goto _fbfail2757; }
-    WRes _add2825 = w_add(w_str_new(" = ", 3), _add2824.val); if (!_add2825.ok) { _fbe2633 = _add2825; goto _fbfail2757; }
-    WRes _add2826 = w_add(_r2815, _add2825.val); if (!_add2826.ok) { _fbe2633 = _add2826; goto _fbfail2757; }
-    WRes _add2827 = w_add(w_str_new("WRes ", 5), _add2826.val); if (!_add2827.ok) { _fbe2633 = _add2827; goto _fbfail2757; }
-    WVal _ta2828[3] = {_c42817, _add2827.val, _r2815};
-    WRes _call2829 = w_call(env[3], w_tuple_new(3, _ta2828)); if (!_call2829.ok) { _fbe2633 = _call2829; goto _fbfail2757; }
-    WVal _c52830 = _call2829.val; (void)_c52830;
-    WRes _add2831 = w_add(_r2815, w_str_new(".val", 4)); if (!_add2831.ok) { _fbe2633 = _add2831; goto _fbfail2757; }
-    WVal _ta2832[2] = {_add2831.val, _c52830};
-    w_tx_commit(_fbtx2759);
-    _fbr2632 = w_tuple_new(2, _ta2832);
-    _fbo2634 = true;
-    goto _fbdone2758;
-    _fbfail2757: ;
-    w_tx_rollback(_fbtx2759);
-    _fbdone2758: ;
-    }
-    if (!_fbo2634) {
-    size_t _fbtx2835 = w_tx_begin();
-    WRes _fld2836 = w_field_get(_bi2628, ".cFn"); if (!_fld2836.ok) { _fbe2633 = _fld2836; goto _fbfail2833; }
-    WRes _eq2837 = w_eq_or_fail(_fld2836.val, w_str_new("_builtin_index_of", 17)); if (!_eq2837.ok) { _fbe2633 = _eq2837; goto _fbfail2833; }
-    WRes _mat2838 = w_list_at(_parts2630, w_int(0LL)); if (!_mat2838.ok) { _fbe2633 = _mat2838; goto _fbfail2833; }
-    WVal _ta2839[5] = {_mat2838.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2840 = w_call(_callEE26, w_tuple_new(5, _ta2839)); if (!_call2840.ok) { _fbe2633 = _call2840; goto _fbfail2833; }
-    WVal _eqr2841 = _call2840.val;
-    WRes _pt2842 = w_tuple_get(_eqr2841, 0); if (!_pt2842.ok) { _fbe2633 = _pt2842; goto _fbfail2833; }
-    WVal _a02843 = _pt2842.val; (void)_a02843;
-    WRes _pt2844 = w_tuple_get(_eqr2841, 1); if (!_pt2844.ok) { _fbe2633 = _pt2844; goto _fbfail2833; }
-    WVal _c12845 = _pt2844.val; (void)_c12845;
-    WRes _mat2846 = w_list_at(_parts2630, w_int(1LL)); if (!_mat2846.ok) { _fbe2633 = _mat2846; goto _fbfail2833; }
-    WVal _ta2847[5] = {_mat2846.val, _c12845, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2848 = w_call(_callEE26, w_tuple_new(5, _ta2847)); if (!_call2848.ok) { _fbe2633 = _call2848; goto _fbfail2833; }
-    WVal _eqr2849 = _call2848.val;
-    WRes _pt2850 = w_tuple_get(_eqr2849, 0); if (!_pt2850.ok) { _fbe2633 = _pt2850; goto _fbfail2833; }
-    WVal _a12851 = _pt2850.val; (void)_a12851;
-    WRes _pt2852 = w_tuple_get(_eqr2849, 1); if (!_pt2852.ok) { _fbe2633 = _pt2852; goto _fbfail2833; }
-    WVal _c22853 = _pt2852.val; (void)_c22853;
-    WVal _fba2854 = w_unit(); (void)_fba2854;
-    WVal _fbr2855 = w_unit();
-    WRes _fbe2856 = w_fail("fallback exhausted");
-    bool _fbo2857 = false;
-    if (!_fbo2857) {
-    size_t _fbtx2860 = w_tx_begin();
-    WRes _fld2861 = w_field_get(_parts2630, ".length"); if (!_fld2861.ok) { _fbe2856 = _fld2861; goto _fbfail2858; }
-    WRes _eq2862 = w_eq_or_fail(_fld2861.val, w_int(3LL)); if (!_eq2862.ok) { _fbe2856 = _eq2862; goto _fbfail2858; }
-    WRes _mat2863 = w_list_at(_parts2630, w_int(2LL)); if (!_mat2863.ok) { _fbe2856 = _mat2863; goto _fbfail2858; }
-    WVal _ta2864[5] = {_mat2863.val, _c22853, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2865 = w_call(_callEE26, w_tuple_new(5, _ta2864)); if (!_call2865.ok) { _fbe2856 = _call2865; goto _fbfail2858; }
-    w_tx_commit(_fbtx2860);
-    _fbr2855 = _call2865.val;
-    _fbo2857 = true;
-    goto _fbdone2859;
-    _fbfail2858: ;
-    w_tx_rollback(_fbtx2860);
-    _fbdone2859: ;
-    }
-    if (!_fbo2857) {
-    WVal _ta2869[2] = {w_str_new("w_int(0)", 8), _c22853};
-    _fbr2855 = w_tuple_new(2, _ta2869);
-    _fbo2857 = true;
-    }
-    if (!_fbo2857) { _fbe2633 = _fbe2856; goto _fbfail2833; }
-    (void)_fbr2855;
-    WVal _eqr2870 = _fbr2855;
-    WRes _pt2871 = w_tuple_get(_eqr2870, 0); if (!_pt2871.ok) { _fbe2633 = _pt2871; goto _fbfail2833; }
-    WVal _a22872 = _pt2871.val; (void)_a22872;
-    WRes _pt2873 = w_tuple_get(_eqr2870, 1); if (!_pt2873.ok) { _fbe2633 = _pt2873; goto _fbfail2833; }
-    WVal _c32874 = _pt2873.val; (void)_c32874;
-    WVal _ta2875[2] = {_c32874, w_str_new("bi", 2)};
-    WRes _call2876 = w_call(env[2], w_tuple_new(2, _ta2875)); if (!_call2876.ok) { _fbe2633 = _call2876; goto _fbfail2833; }
-    WVal _eqr2877 = _call2876.val;
-    WRes _pt2878 = w_tuple_get(_eqr2877, 0); if (!_pt2878.ok) { _fbe2633 = _pt2878; goto _fbfail2833; }
-    WVal _r2879 = _pt2878.val; (void)_r2879;
-    WRes _pt2880 = w_tuple_get(_eqr2877, 1); if (!_pt2880.ok) { _fbe2633 = _pt2880; goto _fbfail2833; }
-    WVal _c42881 = _pt2880.val; (void)_c42881;
-    WRes _add2882 = w_add(_a22872, w_str_new("); ", 3)); if (!_add2882.ok) { _fbe2633 = _add2882; goto _fbfail2833; }
-    WRes _add2883 = w_add(w_str_new(", ", 2), _add2882.val); if (!_add2883.ok) { _fbe2633 = _add2883; goto _fbfail2833; }
-    WRes _add2884 = w_add(_a12851, _add2883.val); if (!_add2884.ok) { _fbe2633 = _add2884; goto _fbfail2833; }
-    WRes _add2885 = w_add(w_str_new(", ", 2), _add2884.val); if (!_add2885.ok) { _fbe2633 = _add2885; goto _fbfail2833; }
-    WRes _add2886 = w_add(_a02843, _add2885.val); if (!_add2886.ok) { _fbe2633 = _add2886; goto _fbfail2833; }
-    WRes _add2887 = w_add(w_str_new(" = w_str_index_of(", 18), _add2886.val); if (!_add2887.ok) { _fbe2633 = _add2887; goto _fbfail2833; }
-    WRes _add2888 = w_add(_r2879, _add2887.val); if (!_add2888.ok) { _fbe2633 = _add2888; goto _fbfail2833; }
-    WRes _add2889 = w_add(w_str_new("WRes ", 5), _add2888.val); if (!_add2889.ok) { _fbe2633 = _add2889; goto _fbfail2833; }
-    WVal _ta2890[3] = {_c42881, _add2889.val, _r2879};
-    WRes _call2891 = w_call(env[3], w_tuple_new(3, _ta2890)); if (!_call2891.ok) { _fbe2633 = _call2891; goto _fbfail2833; }
-    WVal _c52892 = _call2891.val; (void)_c52892;
-    WRes _add2893 = w_add(_r2879, w_str_new(".val", 4)); if (!_add2893.ok) { _fbe2633 = _add2893; goto _fbfail2833; }
-    WVal _ta2894[2] = {_add2893.val, _c52892};
-    w_tx_commit(_fbtx2835);
-    _fbr2632 = w_tuple_new(2, _ta2894);
-    _fbo2634 = true;
-    goto _fbdone2834;
-    _fbfail2833: ;
-    w_tx_rollback(_fbtx2835);
-    _fbdone2834: ;
-    }
-    if (!_fbo2634) {
-    WRes _bot2898 = w_fail("@⊥"); { _fbe2633 = _bot2898; goto _fbfail2895; }
-    _fbr2632 = w_unit();
-    _fbo2634 = true;
-    goto _fbdone2896;
-    _fbfail2895: ;
-    _fbdone2896: ;
-    }
-    if (!_fbo2634) { _fbe2612 = _fbe2633; goto _fbfail2614; }
-    (void)_fbr2632;
-    w_tx_commit(_fbtx2616);
-    _fbr2611 = _fbr2632;
-    _fbo2613 = true;
-    goto _fbdone2615;
-    _fbfail2614: ;
-    w_tx_rollback(_fbtx2616);
-    _fbdone2615: ;
-    }
-    if (!_fbo2613) {
-    WRes _bot2902 = w_fail("@⊥"); { _fbe2612 = _bot2902; goto _fbfail2899; }
-    _fbr2611 = w_unit();
-    _fbo2613 = true;
-    goto _fbdone2900;
-    _fbfail2899: ;
-    _fbdone2900: ;
-    }
-    if (!_fbo2613) { _fbe29 = _fbe2612; goto _fbfail2607; }
-    (void)_fbr2611;
-    w_tx_commit(_fbtx2609);
-    _fbr28 = _fbr2611;
+    if (!_fbo2622) { _fbe29 = _fbe2621; goto _fbfail2554; }
+    (void)_fbr2620;
+    w_tx_commit(_fbtx2556);
+    _fbr28 = _fbr2620;
     _fbo30 = true;
-    goto _fbdone2608;
-    _fbfail2607: ;
-    w_tx_rollback(_fbtx2609);
-    _fbdone2608: ;
+    goto _fbdone2555;
+    _fbfail2554: ;
+    w_tx_rollback(_fbtx2556);
+    _fbdone2555: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2905 = w_tx_begin();
-    WVal _fba2906 = _fn21; (void)_fba2906;
-    WVal _fbr2907 = w_unit();
-    WRes _fbe2908 = w_fail("fallback exhausted");
-    bool _fbo2909 = false;
-    if (!_fbo2909) {
-    size_t _fbtx2912 = w_tx_begin();
-    WRes _vd2913 = w_deref(_fba2906); if (!_vd2913.ok) { _fbe2908 = _vd2913; goto _fbfail2910; }
-    if (_vd2913.val.tag != W_VARIANT || strcmp(_vd2913.val.as.var->tag, ".ident") != 0) { _fbe2908 = w_fail("variant mismatch"); goto _fbfail2910; }
-    WVal _fnm2914 = _vd2913.val.as.var->payload; (void)_fnm2914;
-    WRes _mhs2915 = w_method_has(g_VALUE_TYPE_CTORS, _fnm2914); if (!_mhs2915.ok) { _fbe2908 = _mhs2915; goto _fbfail2910; }
-    WRes _eq2916 = w_eq_or_fail(_mhs2915.val, w_bool(true)); if (!_eq2916.ok) { _fbe2908 = _eq2916; goto _fbfail2910; }
-    WRes _call2917 = w_call(g_cEscapeStr, _fnm2914); if (!_call2917.ok) { _fbe2908 = _call2917; goto _fbfail2910; }
-    WRes _add2918 = w_add(_call2917.val, w_str_new(")", 1)); if (!_add2918.ok) { _fbe2908 = _add2918; goto _fbfail2910; }
-    WRes _add2919 = w_add(w_str_new("w_type(", 7), _add2918.val); if (!_add2919.ok) { _fbe2908 = _add2919; goto _fbfail2910; }
-    WVal _ta2920[2] = {_add2919.val, _ctx09};
-    w_tx_commit(_fbtx2912);
-    _fbr2907 = w_tuple_new(2, _ta2920);
-    _fbo2909 = true;
-    goto _fbdone2911;
-    _fbfail2910: ;
-    w_tx_rollback(_fbtx2912);
-    _fbdone2911: ;
+    size_t _fbtx2688 = w_tx_begin();
+    WVal _fba2689 = _fn21; (void)_fba2689;
+    WVal _fbr2690 = w_unit();
+    WRes _fbe2691 = w_fail("fallback exhausted");
+    bool _fbo2692 = false;
+    if (!_fbo2692) {
+    size_t _fbtx2695 = w_tx_begin();
+    WRes _vd2696 = w_deref(_fba2689); if (!_vd2696.ok) { _fbe2691 = _vd2696; goto _fbfail2693; }
+    if (_vd2696.val.tag != W_VARIANT || strcmp(_vd2696.val.as.var->tag, ".ident") != 0) { _fbe2691 = w_fail("variant mismatch"); goto _fbfail2693; }
+    WVal _fnm2697 = _vd2696.val.as.var->payload; (void)_fnm2697;
+    WRes _mhs2698 = w_method_has(g_BUILTIN_C_MAP, _fnm2697); if (!_mhs2698.ok) { _fbe2691 = _mhs2698; goto _fbfail2693; }
+    WRes _eq2699 = w_eq_or_fail(_mhs2698.val, w_bool(true)); if (!_eq2699.ok) { _fbe2691 = _eq2699; goto _fbfail2693; }
+    WRes _fld2700 = w_field_get(_ctx09, ".localsMap"); if (!_fld2700.ok) { _fbe2691 = _fld2700; goto _fbfail2693; }
+    WRes _mhs2701 = w_method_has(_fld2700.val, _fnm2697); if (!_mhs2701.ok) { _fbe2691 = _mhs2701; goto _fbfail2693; }
+    WRes _eq2702 = w_eq_or_fail(_mhs2701.val, w_bool(false)); if (!_eq2702.ok) { _fbe2691 = _eq2702; goto _fbfail2693; }
+    WRes _fld2703 = w_field_get(env[7], ".get"); if (!_fld2703.ok) { _fbe2691 = _fld2703; goto _fbfail2693; }
+    WRes _mhs2704 = w_method_has(_fld2703.val, _fnm2697); if (!_mhs2704.ok) { _fbe2691 = _mhs2704; goto _fbfail2693; }
+    WRes _eq2705 = w_eq_or_fail(_mhs2704.val, w_bool(false)); if (!_eq2705.ok) { _fbe2691 = _eq2705; goto _fbfail2693; }
+    WRes _mgt2706 = w_map_get(g_BUILTIN_C_MAP, _fnm2697); if (!_mgt2706.ok) { _fbe2691 = _mgt2706; goto _fbfail2693; }
+    WVal _bi2707 = _mgt2706.val; (void)_bi2707;
+    WRes _call2708 = w_call(g_unpackComma, _param24); if (!_call2708.ok) { _fbe2691 = _call2708; goto _fbfail2693; }
+    WVal _parts2709 = _call2708.val; (void)_parts2709;
+    WVal _fba2710 = w_unit(); (void)_fba2710;
+    WVal _fbr2711 = w_unit();
+    WRes _fbe2712 = w_fail("fallback exhausted");
+    bool _fbo2713 = false;
+    if (!_fbo2713) {
+    size_t _fbtx2716 = w_tx_begin();
+    WRes _fld2717 = w_field_get(_bi2707, ".arity"); if (!_fld2717.ok) { _fbe2712 = _fld2717; goto _fbfail2714; }
+    WRes _eq2718 = w_eq_or_fail(_fld2717.val, w_int(1LL)); if (!_eq2718.ok) { _fbe2712 = _eq2718; goto _fbfail2714; }
+    WVal _ta2719[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2720 = w_call(_callEE26, w_tuple_new(5, _ta2719)); if (!_call2720.ok) { _fbe2712 = _call2720; goto _fbfail2714; }
+    WVal _eqr2721 = _call2720.val;
+    WRes _pt2722 = w_tuple_get(_eqr2721, 0); if (!_pt2722.ok) { _fbe2712 = _pt2722; goto _fbfail2714; }
+    WVal _a02723 = _pt2722.val; (void)_a02723;
+    WRes _pt2724 = w_tuple_get(_eqr2721, 1); if (!_pt2724.ok) { _fbe2712 = _pt2724; goto _fbfail2714; }
+    WVal _c12725 = _pt2724.val; (void)_c12725;
+    WVal _fba2726 = w_unit(); (void)_fba2726;
+    WVal _fbr2727 = w_unit();
+    WRes _fbe2728 = w_fail("fallback exhausted");
+    bool _fbo2729 = false;
+    if (!_fbo2729) {
+    size_t _fbtx2732 = w_tx_begin();
+    WRes _fld2733 = w_field_get(_bi2707, ".cFn"); if (!_fld2733.ok) { _fbe2728 = _fld2733; goto _fbfail2730; }
+    WRes _eq2734 = w_eq_or_fail(_fld2733.val, w_str_new("_builtin_is_alive", 17)); if (!_eq2734.ok) { _fbe2728 = _eq2734; goto _fbfail2730; }
+    WRes _add2735 = w_add(_a02723, w_str_new(")", 1)); if (!_add2735.ok) { _fbe2728 = _add2735; goto _fbfail2730; }
+    WRes _add2736 = w_add(w_str_new("w_is_alive(", 11), _add2735.val); if (!_add2736.ok) { _fbe2728 = _add2736; goto _fbfail2730; }
+    WVal _ta2737[2] = {_add2736.val, _c12725};
+    w_tx_commit(_fbtx2732);
+    _fbr2727 = w_tuple_new(2, _ta2737);
+    _fbo2729 = true;
+    goto _fbdone2731;
+    _fbfail2730: ;
+    w_tx_rollback(_fbtx2732);
+    _fbdone2731: ;
     }
-    if (!_fbo2909) {
-    WRes _bot2924 = w_fail("@⊥"); { _fbe2908 = _bot2924; goto _fbfail2921; }
-    _fbr2907 = w_unit();
-    _fbo2909 = true;
-    goto _fbdone2922;
-    _fbfail2921: ;
-    _fbdone2922: ;
+    if (!_fbo2729) {
+    WVal _ta2741[2] = {_c12725, w_str_new("bi", 2)};
+    WRes _call2742 = w_call(env[2], w_tuple_new(2, _ta2741)); if (!_call2742.ok) { _fbe2728 = _call2742; goto _fbfail2738; }
+    WVal _eqr2743 = _call2742.val;
+    WRes _pt2744 = w_tuple_get(_eqr2743, 0); if (!_pt2744.ok) { _fbe2728 = _pt2744; goto _fbfail2738; }
+    WVal _r2745 = _pt2744.val; (void)_r2745;
+    WRes _pt2746 = w_tuple_get(_eqr2743, 1); if (!_pt2746.ok) { _fbe2728 = _pt2746; goto _fbfail2738; }
+    WVal _c22747 = _pt2746.val; (void)_c22747;
+    WRes _fld2748 = w_field_get(_bi2707, ".cFn"); if (!_fld2748.ok) { _fbe2728 = _fld2748; goto _fbfail2738; }
+    WRes _add2749 = w_add(_a02723, w_str_new("); ", 3)); if (!_add2749.ok) { _fbe2728 = _add2749; goto _fbfail2738; }
+    WRes _add2750 = w_add(w_str_new("(", 1), _add2749.val); if (!_add2750.ok) { _fbe2728 = _add2750; goto _fbfail2738; }
+    WRes _add2751 = w_add(_fld2748.val, _add2750.val); if (!_add2751.ok) { _fbe2728 = _add2751; goto _fbfail2738; }
+    WRes _add2752 = w_add(w_str_new(" = ", 3), _add2751.val); if (!_add2752.ok) { _fbe2728 = _add2752; goto _fbfail2738; }
+    WRes _add2753 = w_add(_r2745, _add2752.val); if (!_add2753.ok) { _fbe2728 = _add2753; goto _fbfail2738; }
+    WRes _add2754 = w_add(w_str_new("WRes ", 5), _add2753.val); if (!_add2754.ok) { _fbe2728 = _add2754; goto _fbfail2738; }
+    WVal _ta2755[3] = {_c22747, _add2754.val, _r2745};
+    WRes _call2756 = w_call(env[3], w_tuple_new(3, _ta2755)); if (!_call2756.ok) { _fbe2728 = _call2756; goto _fbfail2738; }
+    WVal _c32757 = _call2756.val; (void)_c32757;
+    WRes _add2758 = w_add(_r2745, w_str_new(".val", 4)); if (!_add2758.ok) { _fbe2728 = _add2758; goto _fbfail2738; }
+    WVal _ta2759[2] = {_add2758.val, _c32757};
+    _fbr2727 = w_tuple_new(2, _ta2759);
+    _fbo2729 = true;
+    goto _fbdone2739;
+    _fbfail2738: ;
+    _fbdone2739: ;
     }
-    if (!_fbo2909) { _fbe29 = _fbe2908; goto _fbfail2903; }
-    (void)_fbr2907;
-    w_tx_commit(_fbtx2905);
-    _fbr28 = _fbr2907;
+    if (!_fbo2729) { _fbe2712 = _fbe2728; goto _fbfail2714; }
+    (void)_fbr2727;
+    w_tx_commit(_fbtx2716);
+    _fbr2711 = _fbr2727;
+    _fbo2713 = true;
+    goto _fbdone2715;
+    _fbfail2714: ;
+    w_tx_rollback(_fbtx2716);
+    _fbdone2715: ;
+    }
+    if (!_fbo2713) {
+    size_t _fbtx2762 = w_tx_begin();
+    WRes _fld2763 = w_field_get(_bi2707, ".arity"); if (!_fld2763.ok) { _fbe2712 = _fld2763; goto _fbfail2760; }
+    WRes _eq2764 = w_eq_or_fail(_fld2763.val, w_int(2LL)); if (!_eq2764.ok) { _fbe2712 = _eq2764; goto _fbfail2760; }
+    WRes _fld2765 = w_field_get(_parts2709, ".length"); if (!_fld2765.ok) { _fbe2712 = _fld2765; goto _fbfail2760; }
+    WRes _eq2766 = w_eq_or_fail(_fld2765.val, w_int(2LL)); if (!_eq2766.ok) { _fbe2712 = _eq2766; goto _fbfail2760; }
+    WRes _mat2767 = w_list_at(_parts2709, w_int(0LL)); if (!_mat2767.ok) { _fbe2712 = _mat2767; goto _fbfail2760; }
+    WVal _ta2768[5] = {_mat2767.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2769 = w_call(_callEE26, w_tuple_new(5, _ta2768)); if (!_call2769.ok) { _fbe2712 = _call2769; goto _fbfail2760; }
+    WVal _eqr2770 = _call2769.val;
+    WRes _pt2771 = w_tuple_get(_eqr2770, 0); if (!_pt2771.ok) { _fbe2712 = _pt2771; goto _fbfail2760; }
+    WVal _a02772 = _pt2771.val; (void)_a02772;
+    WRes _pt2773 = w_tuple_get(_eqr2770, 1); if (!_pt2773.ok) { _fbe2712 = _pt2773; goto _fbfail2760; }
+    WVal _c12774 = _pt2773.val; (void)_c12774;
+    WRes _mat2775 = w_list_at(_parts2709, w_int(1LL)); if (!_mat2775.ok) { _fbe2712 = _mat2775; goto _fbfail2760; }
+    WVal _ta2776[5] = {_mat2775.val, _c12774, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2777 = w_call(_callEE26, w_tuple_new(5, _ta2776)); if (!_call2777.ok) { _fbe2712 = _call2777; goto _fbfail2760; }
+    WVal _eqr2778 = _call2777.val;
+    WRes _pt2779 = w_tuple_get(_eqr2778, 0); if (!_pt2779.ok) { _fbe2712 = _pt2779; goto _fbfail2760; }
+    WVal _a12780 = _pt2779.val; (void)_a12780;
+    WRes _pt2781 = w_tuple_get(_eqr2778, 1); if (!_pt2781.ok) { _fbe2712 = _pt2781; goto _fbfail2760; }
+    WVal _c22782 = _pt2781.val; (void)_c22782;
+    WVal _fba2783 = w_unit(); (void)_fba2783;
+    WVal _fbr2784 = w_unit();
+    WRes _fbe2785 = w_fail("fallback exhausted");
+    bool _fbo2786 = false;
+    if (!_fbo2786) {
+    size_t _fbtx2789 = w_tx_begin();
+    WRes _fld2790 = w_field_get(_bi2707, ".cFn"); if (!_fld2790.ok) { _fbe2785 = _fld2790; goto _fbfail2787; }
+    WRes _eq2791 = w_eq_or_fail(_fld2790.val, w_str_new("_builtin_take_stream", 20)); if (!_eq2791.ok) { _fbe2785 = _eq2791; goto _fbfail2787; }
+    WRes _add2792 = w_add(_a12780, w_str_new(")", 1)); if (!_add2792.ok) { _fbe2785 = _add2792; goto _fbfail2787; }
+    WRes _add2793 = w_add(w_str_new(", ", 2), _add2792.val); if (!_add2793.ok) { _fbe2785 = _add2793; goto _fbfail2787; }
+    WRes _add2794 = w_add(_a02772, _add2793.val); if (!_add2794.ok) { _fbe2785 = _add2794; goto _fbfail2787; }
+    WRes _add2795 = w_add(w_str_new("w_stream_take_lazy(", 19), _add2794.val); if (!_add2795.ok) { _fbe2785 = _add2795; goto _fbfail2787; }
+    WVal _ta2796[2] = {_add2795.val, _c22782};
+    w_tx_commit(_fbtx2789);
+    _fbr2784 = w_tuple_new(2, _ta2796);
+    _fbo2786 = true;
+    goto _fbdone2788;
+    _fbfail2787: ;
+    w_tx_rollback(_fbtx2789);
+    _fbdone2788: ;
+    }
+    if (!_fbo2786) {
+    WVal _fba2800 = w_unit(); (void)_fba2800;
+    WVal _fbr2801 = w_unit();
+    WRes _fbe2802 = w_fail("fallback exhausted");
+    bool _fbo2803 = false;
+    if (!_fbo2803) {
+    size_t _fbtx2806 = w_tx_begin();
+    WRes _eq2807 = w_eq_or_fail(_fnm2697, w_str_new("listAppend", 10)); if (!_eq2807.ok) { _fbe2802 = _eq2807; goto _fbfail2804; }
+    WRes _mat2808 = w_list_at(_parts2709, w_int(0LL)); if (!_mat2808.ok) { _fbe2802 = _mat2808; goto _fbfail2804; }
+    WRes _call2809 = w_call(g_isFreshContainerExpr, _mat2808.val); if (!_call2809.ok) { _fbe2802 = _call2809; goto _fbfail2804; }
+    WRes _eq2810 = w_eq_or_fail(_call2809.val, w_bool(true)); if (!_eq2810.ok) { _fbe2802 = _eq2810; goto _fbfail2804; }
+    w_tx_commit(_fbtx2806);
+    _fbr2801 = w_str_new("w_list_append_uniq", 18);
+    _fbo2803 = true;
+    goto _fbdone2805;
+    _fbfail2804: ;
+    w_tx_rollback(_fbtx2806);
+    _fbdone2805: ;
+    }
+    if (!_fbo2803) {
+    WRes _fld2814 = w_field_get(_bi2707, ".cFn"); if (!_fld2814.ok) { _fbe2802 = _fld2814; goto _fbfail2811; }
+    _fbr2801 = _fld2814.val;
+    _fbo2803 = true;
+    goto _fbdone2812;
+    _fbfail2811: ;
+    _fbdone2812: ;
+    }
+    if (!_fbo2803) { _fbe2785 = _fbe2802; goto _fbfail2797; }
+    (void)_fbr2801;
+    WVal _cFnUse2815 = _fbr2801; (void)_cFnUse2815;
+    WVal _ta2816[2] = {_c22782, w_str_new("bi", 2)};
+    WRes _call2817 = w_call(env[2], w_tuple_new(2, _ta2816)); if (!_call2817.ok) { _fbe2785 = _call2817; goto _fbfail2797; }
+    WVal _eqr2818 = _call2817.val;
+    WRes _pt2819 = w_tuple_get(_eqr2818, 0); if (!_pt2819.ok) { _fbe2785 = _pt2819; goto _fbfail2797; }
+    WVal _r2820 = _pt2819.val; (void)_r2820;
+    WRes _pt2821 = w_tuple_get(_eqr2818, 1); if (!_pt2821.ok) { _fbe2785 = _pt2821; goto _fbfail2797; }
+    WVal _c32822 = _pt2821.val; (void)_c32822;
+    WRes _add2823 = w_add(_a12780, w_str_new("); ", 3)); if (!_add2823.ok) { _fbe2785 = _add2823; goto _fbfail2797; }
+    WRes _add2824 = w_add(w_str_new(", ", 2), _add2823.val); if (!_add2824.ok) { _fbe2785 = _add2824; goto _fbfail2797; }
+    WRes _add2825 = w_add(_a02772, _add2824.val); if (!_add2825.ok) { _fbe2785 = _add2825; goto _fbfail2797; }
+    WRes _add2826 = w_add(w_str_new("(", 1), _add2825.val); if (!_add2826.ok) { _fbe2785 = _add2826; goto _fbfail2797; }
+    WRes _add2827 = w_add(_cFnUse2815, _add2826.val); if (!_add2827.ok) { _fbe2785 = _add2827; goto _fbfail2797; }
+    WRes _add2828 = w_add(w_str_new(" = ", 3), _add2827.val); if (!_add2828.ok) { _fbe2785 = _add2828; goto _fbfail2797; }
+    WRes _add2829 = w_add(_r2820, _add2828.val); if (!_add2829.ok) { _fbe2785 = _add2829; goto _fbfail2797; }
+    WRes _add2830 = w_add(w_str_new("WRes ", 5), _add2829.val); if (!_add2830.ok) { _fbe2785 = _add2830; goto _fbfail2797; }
+    WVal _ta2831[3] = {_c32822, _add2830.val, _r2820};
+    WRes _call2832 = w_call(env[3], w_tuple_new(3, _ta2831)); if (!_call2832.ok) { _fbe2785 = _call2832; goto _fbfail2797; }
+    WVal _c42833 = _call2832.val; (void)_c42833;
+    WRes _add2834 = w_add(_r2820, w_str_new(".val", 4)); if (!_add2834.ok) { _fbe2785 = _add2834; goto _fbfail2797; }
+    WVal _ta2835[2] = {_add2834.val, _c42833};
+    _fbr2784 = w_tuple_new(2, _ta2835);
+    _fbo2786 = true;
+    goto _fbdone2798;
+    _fbfail2797: ;
+    _fbdone2798: ;
+    }
+    if (!_fbo2786) { _fbe2712 = _fbe2785; goto _fbfail2760; }
+    (void)_fbr2784;
+    w_tx_commit(_fbtx2762);
+    _fbr2711 = _fbr2784;
+    _fbo2713 = true;
+    goto _fbdone2761;
+    _fbfail2760: ;
+    w_tx_rollback(_fbtx2762);
+    _fbdone2761: ;
+    }
+    if (!_fbo2713) {
+    size_t _fbtx2838 = w_tx_begin();
+    WRes _fld2839 = w_field_get(_bi2707, ".arity"); if (!_fld2839.ok) { _fbe2712 = _fld2839; goto _fbfail2836; }
+    WRes _eq2840 = w_eq_or_fail(_fld2839.val, w_int(3LL)); if (!_eq2840.ok) { _fbe2712 = _eq2840; goto _fbfail2836; }
+    WRes _fld2841 = w_field_get(_parts2709, ".length"); if (!_fld2841.ok) { _fbe2712 = _fld2841; goto _fbfail2836; }
+    WRes _eq2842 = w_eq_or_fail(_fld2841.val, w_int(3LL)); if (!_eq2842.ok) { _fbe2712 = _eq2842; goto _fbfail2836; }
+    WRes _mat2843 = w_list_at(_parts2709, w_int(0LL)); if (!_mat2843.ok) { _fbe2712 = _mat2843; goto _fbfail2836; }
+    WVal _ta2844[5] = {_mat2843.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2845 = w_call(_callEE26, w_tuple_new(5, _ta2844)); if (!_call2845.ok) { _fbe2712 = _call2845; goto _fbfail2836; }
+    WVal _eqr2846 = _call2845.val;
+    WRes _pt2847 = w_tuple_get(_eqr2846, 0); if (!_pt2847.ok) { _fbe2712 = _pt2847; goto _fbfail2836; }
+    WVal _a02848 = _pt2847.val; (void)_a02848;
+    WRes _pt2849 = w_tuple_get(_eqr2846, 1); if (!_pt2849.ok) { _fbe2712 = _pt2849; goto _fbfail2836; }
+    WVal _c12850 = _pt2849.val; (void)_c12850;
+    WRes _mat2851 = w_list_at(_parts2709, w_int(1LL)); if (!_mat2851.ok) { _fbe2712 = _mat2851; goto _fbfail2836; }
+    WVal _ta2852[5] = {_mat2851.val, _c12850, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2853 = w_call(_callEE26, w_tuple_new(5, _ta2852)); if (!_call2853.ok) { _fbe2712 = _call2853; goto _fbfail2836; }
+    WVal _eqr2854 = _call2853.val;
+    WRes _pt2855 = w_tuple_get(_eqr2854, 0); if (!_pt2855.ok) { _fbe2712 = _pt2855; goto _fbfail2836; }
+    WVal _a12856 = _pt2855.val; (void)_a12856;
+    WRes _pt2857 = w_tuple_get(_eqr2854, 1); if (!_pt2857.ok) { _fbe2712 = _pt2857; goto _fbfail2836; }
+    WVal _c22858 = _pt2857.val; (void)_c22858;
+    WRes _mat2859 = w_list_at(_parts2709, w_int(2LL)); if (!_mat2859.ok) { _fbe2712 = _mat2859; goto _fbfail2836; }
+    WVal _ta2860[5] = {_mat2859.val, _c22858, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2861 = w_call(_callEE26, w_tuple_new(5, _ta2860)); if (!_call2861.ok) { _fbe2712 = _call2861; goto _fbfail2836; }
+    WVal _eqr2862 = _call2861.val;
+    WRes _pt2863 = w_tuple_get(_eqr2862, 0); if (!_pt2863.ok) { _fbe2712 = _pt2863; goto _fbfail2836; }
+    WVal _a22864 = _pt2863.val; (void)_a22864;
+    WRes _pt2865 = w_tuple_get(_eqr2862, 1); if (!_pt2865.ok) { _fbe2712 = _pt2865; goto _fbfail2836; }
+    WVal _c32866 = _pt2865.val; (void)_c32866;
+    WVal _fba2867 = w_unit(); (void)_fba2867;
+    WVal _fbr2868 = w_unit();
+    WRes _fbe2869 = w_fail("fallback exhausted");
+    bool _fbo2870 = false;
+    if (!_fbo2870) {
+    size_t _fbtx2873 = w_tx_begin();
+    WRes _eq2874 = w_eq_or_fail(_fnm2697, w_str_new("listSetAt", 9)); if (!_eq2874.ok) { _fbe2869 = _eq2874; goto _fbfail2871; }
+    WRes _mat2875 = w_list_at(_parts2709, w_int(0LL)); if (!_mat2875.ok) { _fbe2869 = _mat2875; goto _fbfail2871; }
+    WRes _call2876 = w_call(g_isFreshContainerExpr, _mat2875.val); if (!_call2876.ok) { _fbe2869 = _call2876; goto _fbfail2871; }
+    WRes _eq2877 = w_eq_or_fail(_call2876.val, w_bool(true)); if (!_eq2877.ok) { _fbe2869 = _eq2877; goto _fbfail2871; }
+    w_tx_commit(_fbtx2873);
+    _fbr2868 = w_str_new("w_list_set_at_uniq", 18);
+    _fbo2870 = true;
+    goto _fbdone2872;
+    _fbfail2871: ;
+    w_tx_rollback(_fbtx2873);
+    _fbdone2872: ;
+    }
+    if (!_fbo2870) {
+    size_t _fbtx2880 = w_tx_begin();
+    WRes _eq2881 = w_eq_or_fail(_fnm2697, w_str_new("f64Set", 6)); if (!_eq2881.ok) { _fbe2869 = _eq2881; goto _fbfail2878; }
+    WRes _mat2882 = w_list_at(_parts2709, w_int(0LL)); if (!_mat2882.ok) { _fbe2869 = _mat2882; goto _fbfail2878; }
+    WRes _call2883 = w_call(g_isFreshContainerExpr, _mat2882.val); if (!_call2883.ok) { _fbe2869 = _call2883; goto _fbfail2878; }
+    WRes _eq2884 = w_eq_or_fail(_call2883.val, w_bool(true)); if (!_eq2884.ok) { _fbe2869 = _eq2884; goto _fbfail2878; }
+    w_tx_commit(_fbtx2880);
+    _fbr2868 = w_str_new("w_f64_set_uniq", 14);
+    _fbo2870 = true;
+    goto _fbdone2879;
+    _fbfail2878: ;
+    w_tx_rollback(_fbtx2880);
+    _fbdone2879: ;
+    }
+    if (!_fbo2870) {
+    WRes _fld2888 = w_field_get(_bi2707, ".cFn"); if (!_fld2888.ok) { _fbe2869 = _fld2888; goto _fbfail2885; }
+    _fbr2868 = _fld2888.val;
+    _fbo2870 = true;
+    goto _fbdone2886;
+    _fbfail2885: ;
+    _fbdone2886: ;
+    }
+    if (!_fbo2870) { _fbe2712 = _fbe2869; goto _fbfail2836; }
+    (void)_fbr2868;
+    WVal _cFnUse2889 = _fbr2868; (void)_cFnUse2889;
+    WVal _ta2890[2] = {_c32866, w_str_new("bi", 2)};
+    WRes _call2891 = w_call(env[2], w_tuple_new(2, _ta2890)); if (!_call2891.ok) { _fbe2712 = _call2891; goto _fbfail2836; }
+    WVal _eqr2892 = _call2891.val;
+    WRes _pt2893 = w_tuple_get(_eqr2892, 0); if (!_pt2893.ok) { _fbe2712 = _pt2893; goto _fbfail2836; }
+    WVal _r2894 = _pt2893.val; (void)_r2894;
+    WRes _pt2895 = w_tuple_get(_eqr2892, 1); if (!_pt2895.ok) { _fbe2712 = _pt2895; goto _fbfail2836; }
+    WVal _c42896 = _pt2895.val; (void)_c42896;
+    WRes _add2897 = w_add(_a22864, w_str_new("); ", 3)); if (!_add2897.ok) { _fbe2712 = _add2897; goto _fbfail2836; }
+    WRes _add2898 = w_add(w_str_new(", ", 2), _add2897.val); if (!_add2898.ok) { _fbe2712 = _add2898; goto _fbfail2836; }
+    WRes _add2899 = w_add(_a12856, _add2898.val); if (!_add2899.ok) { _fbe2712 = _add2899; goto _fbfail2836; }
+    WRes _add2900 = w_add(w_str_new(", ", 2), _add2899.val); if (!_add2900.ok) { _fbe2712 = _add2900; goto _fbfail2836; }
+    WRes _add2901 = w_add(_a02848, _add2900.val); if (!_add2901.ok) { _fbe2712 = _add2901; goto _fbfail2836; }
+    WRes _add2902 = w_add(w_str_new("(", 1), _add2901.val); if (!_add2902.ok) { _fbe2712 = _add2902; goto _fbfail2836; }
+    WRes _add2903 = w_add(_cFnUse2889, _add2902.val); if (!_add2903.ok) { _fbe2712 = _add2903; goto _fbfail2836; }
+    WRes _add2904 = w_add(w_str_new(" = ", 3), _add2903.val); if (!_add2904.ok) { _fbe2712 = _add2904; goto _fbfail2836; }
+    WRes _add2905 = w_add(_r2894, _add2904.val); if (!_add2905.ok) { _fbe2712 = _add2905; goto _fbfail2836; }
+    WRes _add2906 = w_add(w_str_new("WRes ", 5), _add2905.val); if (!_add2906.ok) { _fbe2712 = _add2906; goto _fbfail2836; }
+    WVal _ta2907[3] = {_c42896, _add2906.val, _r2894};
+    WRes _call2908 = w_call(env[3], w_tuple_new(3, _ta2907)); if (!_call2908.ok) { _fbe2712 = _call2908; goto _fbfail2836; }
+    WVal _c52909 = _call2908.val; (void)_c52909;
+    WRes _add2910 = w_add(_r2894, w_str_new(".val", 4)); if (!_add2910.ok) { _fbe2712 = _add2910; goto _fbfail2836; }
+    WVal _ta2911[2] = {_add2910.val, _c52909};
+    w_tx_commit(_fbtx2838);
+    _fbr2711 = w_tuple_new(2, _ta2911);
+    _fbo2713 = true;
+    goto _fbdone2837;
+    _fbfail2836: ;
+    w_tx_rollback(_fbtx2838);
+    _fbdone2837: ;
+    }
+    if (!_fbo2713) {
+    size_t _fbtx2914 = w_tx_begin();
+    WRes _fld2915 = w_field_get(_bi2707, ".cFn"); if (!_fld2915.ok) { _fbe2712 = _fld2915; goto _fbfail2912; }
+    WRes _eq2916 = w_eq_or_fail(_fld2915.val, w_str_new("_builtin_index_of", 17)); if (!_eq2916.ok) { _fbe2712 = _eq2916; goto _fbfail2912; }
+    WRes _mat2917 = w_list_at(_parts2709, w_int(0LL)); if (!_mat2917.ok) { _fbe2712 = _mat2917; goto _fbfail2912; }
+    WVal _ta2918[5] = {_mat2917.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2919 = w_call(_callEE26, w_tuple_new(5, _ta2918)); if (!_call2919.ok) { _fbe2712 = _call2919; goto _fbfail2912; }
+    WVal _eqr2920 = _call2919.val;
+    WRes _pt2921 = w_tuple_get(_eqr2920, 0); if (!_pt2921.ok) { _fbe2712 = _pt2921; goto _fbfail2912; }
+    WVal _a02922 = _pt2921.val; (void)_a02922;
+    WRes _pt2923 = w_tuple_get(_eqr2920, 1); if (!_pt2923.ok) { _fbe2712 = _pt2923; goto _fbfail2912; }
+    WVal _c12924 = _pt2923.val; (void)_c12924;
+    WRes _mat2925 = w_list_at(_parts2709, w_int(1LL)); if (!_mat2925.ok) { _fbe2712 = _mat2925; goto _fbfail2912; }
+    WVal _ta2926[5] = {_mat2925.val, _c12924, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2927 = w_call(_callEE26, w_tuple_new(5, _ta2926)); if (!_call2927.ok) { _fbe2712 = _call2927; goto _fbfail2912; }
+    WVal _eqr2928 = _call2927.val;
+    WRes _pt2929 = w_tuple_get(_eqr2928, 0); if (!_pt2929.ok) { _fbe2712 = _pt2929; goto _fbfail2912; }
+    WVal _a12930 = _pt2929.val; (void)_a12930;
+    WRes _pt2931 = w_tuple_get(_eqr2928, 1); if (!_pt2931.ok) { _fbe2712 = _pt2931; goto _fbfail2912; }
+    WVal _c22932 = _pt2931.val; (void)_c22932;
+    WVal _fba2933 = w_unit(); (void)_fba2933;
+    WVal _fbr2934 = w_unit();
+    WRes _fbe2935 = w_fail("fallback exhausted");
+    bool _fbo2936 = false;
+    if (!_fbo2936) {
+    size_t _fbtx2939 = w_tx_begin();
+    WRes _fld2940 = w_field_get(_parts2709, ".length"); if (!_fld2940.ok) { _fbe2935 = _fld2940; goto _fbfail2937; }
+    WRes _eq2941 = w_eq_or_fail(_fld2940.val, w_int(3LL)); if (!_eq2941.ok) { _fbe2935 = _eq2941; goto _fbfail2937; }
+    WRes _mat2942 = w_list_at(_parts2709, w_int(2LL)); if (!_mat2942.ok) { _fbe2935 = _mat2942; goto _fbfail2937; }
+    WVal _ta2943[5] = {_mat2942.val, _c22932, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call2944 = w_call(_callEE26, w_tuple_new(5, _ta2943)); if (!_call2944.ok) { _fbe2935 = _call2944; goto _fbfail2937; }
+    w_tx_commit(_fbtx2939);
+    _fbr2934 = _call2944.val;
+    _fbo2936 = true;
+    goto _fbdone2938;
+    _fbfail2937: ;
+    w_tx_rollback(_fbtx2939);
+    _fbdone2938: ;
+    }
+    if (!_fbo2936) {
+    WVal _ta2948[2] = {w_str_new("w_int(0)", 8), _c22932};
+    _fbr2934 = w_tuple_new(2, _ta2948);
+    _fbo2936 = true;
+    }
+    if (!_fbo2936) { _fbe2712 = _fbe2935; goto _fbfail2912; }
+    (void)_fbr2934;
+    WVal _eqr2949 = _fbr2934;
+    WRes _pt2950 = w_tuple_get(_eqr2949, 0); if (!_pt2950.ok) { _fbe2712 = _pt2950; goto _fbfail2912; }
+    WVal _a22951 = _pt2950.val; (void)_a22951;
+    WRes _pt2952 = w_tuple_get(_eqr2949, 1); if (!_pt2952.ok) { _fbe2712 = _pt2952; goto _fbfail2912; }
+    WVal _c32953 = _pt2952.val; (void)_c32953;
+    WVal _ta2954[2] = {_c32953, w_str_new("bi", 2)};
+    WRes _call2955 = w_call(env[2], w_tuple_new(2, _ta2954)); if (!_call2955.ok) { _fbe2712 = _call2955; goto _fbfail2912; }
+    WVal _eqr2956 = _call2955.val;
+    WRes _pt2957 = w_tuple_get(_eqr2956, 0); if (!_pt2957.ok) { _fbe2712 = _pt2957; goto _fbfail2912; }
+    WVal _r2958 = _pt2957.val; (void)_r2958;
+    WRes _pt2959 = w_tuple_get(_eqr2956, 1); if (!_pt2959.ok) { _fbe2712 = _pt2959; goto _fbfail2912; }
+    WVal _c42960 = _pt2959.val; (void)_c42960;
+    WRes _add2961 = w_add(_a22951, w_str_new("); ", 3)); if (!_add2961.ok) { _fbe2712 = _add2961; goto _fbfail2912; }
+    WRes _add2962 = w_add(w_str_new(", ", 2), _add2961.val); if (!_add2962.ok) { _fbe2712 = _add2962; goto _fbfail2912; }
+    WRes _add2963 = w_add(_a12930, _add2962.val); if (!_add2963.ok) { _fbe2712 = _add2963; goto _fbfail2912; }
+    WRes _add2964 = w_add(w_str_new(", ", 2), _add2963.val); if (!_add2964.ok) { _fbe2712 = _add2964; goto _fbfail2912; }
+    WRes _add2965 = w_add(_a02922, _add2964.val); if (!_add2965.ok) { _fbe2712 = _add2965; goto _fbfail2912; }
+    WRes _add2966 = w_add(w_str_new(" = w_str_index_of(", 18), _add2965.val); if (!_add2966.ok) { _fbe2712 = _add2966; goto _fbfail2912; }
+    WRes _add2967 = w_add(_r2958, _add2966.val); if (!_add2967.ok) { _fbe2712 = _add2967; goto _fbfail2912; }
+    WRes _add2968 = w_add(w_str_new("WRes ", 5), _add2967.val); if (!_add2968.ok) { _fbe2712 = _add2968; goto _fbfail2912; }
+    WVal _ta2969[3] = {_c42960, _add2968.val, _r2958};
+    WRes _call2970 = w_call(env[3], w_tuple_new(3, _ta2969)); if (!_call2970.ok) { _fbe2712 = _call2970; goto _fbfail2912; }
+    WVal _c52971 = _call2970.val; (void)_c52971;
+    WRes _add2972 = w_add(_r2958, w_str_new(".val", 4)); if (!_add2972.ok) { _fbe2712 = _add2972; goto _fbfail2912; }
+    WVal _ta2973[2] = {_add2972.val, _c52971};
+    w_tx_commit(_fbtx2914);
+    _fbr2711 = w_tuple_new(2, _ta2973);
+    _fbo2713 = true;
+    goto _fbdone2913;
+    _fbfail2912: ;
+    w_tx_rollback(_fbtx2914);
+    _fbdone2913: ;
+    }
+    if (!_fbo2713) {
+    WRes _bot2977 = w_fail("@⊥"); { _fbe2712 = _bot2977; goto _fbfail2974; }
+    _fbr2711 = w_unit();
+    _fbo2713 = true;
+    goto _fbdone2975;
+    _fbfail2974: ;
+    _fbdone2975: ;
+    }
+    if (!_fbo2713) { _fbe2691 = _fbe2712; goto _fbfail2693; }
+    (void)_fbr2711;
+    w_tx_commit(_fbtx2695);
+    _fbr2690 = _fbr2711;
+    _fbo2692 = true;
+    goto _fbdone2694;
+    _fbfail2693: ;
+    w_tx_rollback(_fbtx2695);
+    _fbdone2694: ;
+    }
+    if (!_fbo2692) {
+    WRes _bot2981 = w_fail("@⊥"); { _fbe2691 = _bot2981; goto _fbfail2978; }
+    _fbr2690 = w_unit();
+    _fbo2692 = true;
+    goto _fbdone2979;
+    _fbfail2978: ;
+    _fbdone2979: ;
+    }
+    if (!_fbo2692) { _fbe29 = _fbe2691; goto _fbfail2686; }
+    (void)_fbr2690;
+    w_tx_commit(_fbtx2688);
+    _fbr28 = _fbr2690;
     _fbo30 = true;
-    goto _fbdone2904;
-    _fbfail2903: ;
-    w_tx_rollback(_fbtx2905);
-    _fbdone2904: ;
+    goto _fbdone2687;
+    _fbfail2686: ;
+    w_tx_rollback(_fbtx2688);
+    _fbdone2687: ;
     }
     if (!_fbo30) {
-    size_t _fbtx2927 = w_tx_begin();
-    WVal _fba2928 = _fn21; (void)_fba2928;
-    WVal _fbr2929 = w_unit();
-    WRes _fbe2930 = w_fail("fallback exhausted");
-    bool _fbo2931 = false;
-    if (!_fbo2931) {
-    size_t _fbtx2934 = w_tx_begin();
-    WRes _vd2935 = w_deref(_fba2928); if (!_vd2935.ok) { _fbe2930 = _vd2935; goto _fbfail2932; }
-    if (_vd2935.val.tag != W_VARIANT || strcmp(_vd2935.val.as.var->tag, ".call") != 0) { _fbe2930 = w_fail("variant mismatch"); goto _fbfail2932; }
-    WVal _mc2936 = _vd2935.val.as.var->payload; (void)_mc2936;
-    WRes _fld2937 = w_field_get(_mc2936, ".left"); if (!_fld2937.ok) { _fbe2930 = _fld2937; goto _fbfail2932; }
-    WRes _call2938 = w_call(g_unwrapLevel, _fld2937.val); if (!_call2938.ok) { _fbe2930 = _call2938; goto _fbfail2932; }
-    WVal _fba2939 = _call2938.val; (void)_fba2939;
-    WVal _fbr2940 = w_unit();
-    WRes _fbe2941 = w_fail("fallback exhausted");
-    bool _fbo2942 = false;
-    if (!_fbo2942) {
-    size_t _fbtx2945 = w_tx_begin();
-    WRes _vd2946 = w_deref(_fba2939); if (!_vd2946.ok) { _fbe2941 = _vd2946; goto _fbfail2943; }
-    if (_vd2946.val.tag != W_VARIANT || strcmp(_vd2946.val.as.var->tag, ".ident") != 0) { _fbe2941 = w_fail("variant mismatch"); goto _fbfail2943; }
-    WVal _un2947 = _vd2946.val.as.var->payload; (void)_un2947;
-    WRes _fld2948 = w_field_get(env[14], ".get"); if (!_fld2948.ok) { _fbe2941 = _fld2948; goto _fbfail2943; }
-    WRes _mhs2949 = w_method_has(_fld2948.val, _un2947); if (!_mhs2949.ok) { _fbe2941 = _mhs2949; goto _fbfail2943; }
-    w_tx_commit(_fbtx2945);
-    _fbr2940 = _mhs2949.val;
-    _fbo2942 = true;
-    goto _fbdone2944;
-    _fbfail2943: ;
-    w_tx_rollback(_fbtx2945);
-    _fbdone2944: ;
+    size_t _fbtx2984 = w_tx_begin();
+    WVal _fba2985 = _fn21; (void)_fba2985;
+    WVal _fbr2986 = w_unit();
+    WRes _fbe2987 = w_fail("fallback exhausted");
+    bool _fbo2988 = false;
+    if (!_fbo2988) {
+    size_t _fbtx2991 = w_tx_begin();
+    WRes _vd2992 = w_deref(_fba2985); if (!_vd2992.ok) { _fbe2987 = _vd2992; goto _fbfail2989; }
+    if (_vd2992.val.tag != W_VARIANT || strcmp(_vd2992.val.as.var->tag, ".ident") != 0) { _fbe2987 = w_fail("variant mismatch"); goto _fbfail2989; }
+    WVal _fnm2993 = _vd2992.val.as.var->payload; (void)_fnm2993;
+    WRes _mhs2994 = w_method_has(g_VALUE_TYPE_CTORS, _fnm2993); if (!_mhs2994.ok) { _fbe2987 = _mhs2994; goto _fbfail2989; }
+    WRes _eq2995 = w_eq_or_fail(_mhs2994.val, w_bool(true)); if (!_eq2995.ok) { _fbe2987 = _eq2995; goto _fbfail2989; }
+    WRes _call2996 = w_call(g_cEscapeStr, _fnm2993); if (!_call2996.ok) { _fbe2987 = _call2996; goto _fbfail2989; }
+    WRes _add2997 = w_add(_call2996.val, w_str_new(")", 1)); if (!_add2997.ok) { _fbe2987 = _add2997; goto _fbfail2989; }
+    WRes _add2998 = w_add(w_str_new("w_type(", 7), _add2997.val); if (!_add2998.ok) { _fbe2987 = _add2998; goto _fbfail2989; }
+    WVal _ta2999[2] = {_add2998.val, _ctx09};
+    w_tx_commit(_fbtx2991);
+    _fbr2986 = w_tuple_new(2, _ta2999);
+    _fbo2988 = true;
+    goto _fbdone2990;
+    _fbfail2989: ;
+    w_tx_rollback(_fbtx2991);
+    _fbdone2990: ;
     }
-    if (!_fbo2942) {
-    _fbr2940 = w_bool(false);
-    _fbo2942 = true;
+    if (!_fbo2988) {
+    WRes _bot3003 = w_fail("@⊥"); { _fbe2987 = _bot3003; goto _fbfail3000; }
+    _fbr2986 = w_unit();
+    _fbo2988 = true;
+    goto _fbdone3001;
+    _fbfail3000: ;
+    _fbdone3001: ;
     }
-    if (!_fbo2942) { _fbe2930 = _fbe2941; goto _fbfail2932; }
-    (void)_fbr2940;
-    WVal _isUn2953 = _fbr2940; (void)_isUn2953;
-    WRes _eq2954 = w_eq_or_fail(_isUn2953, w_bool(false)); if (!_eq2954.ok) { _fbe2930 = _eq2954; goto _fbfail2932; }
-    WRes _fld2955 = w_field_get(_mc2936, ".right"); if (!_fld2955.ok) { _fbe2930 = _fld2955; goto _fbfail2932; }
-    WRes _call2956 = w_call(g_unwrapLevel, _fld2955.val); if (!_call2956.ok) { _fbe2930 = _call2956; goto _fbfail2932; }
-    WVal _fba2957 = _call2956.val; (void)_fba2957;
-    WVal _fbr2958 = w_unit();
-    WRes _fbe2959 = w_fail("fallback exhausted");
-    bool _fbo2960 = false;
-    if (!_fbo2960) {
-    size_t _fbtx2963 = w_tx_begin();
-    WRes _vd2964 = w_deref(_fba2957); if (!_vd2964.ok) { _fbe2959 = _vd2964; goto _fbfail2961; }
-    if (_vd2964.val.tag != W_VARIANT || strcmp(_vd2964.val.as.var->tag, ".literal") != 0) { _fbe2959 = w_fail("variant mismatch"); goto _fbfail2961; }
-    WVal _mn2965 = _vd2964.val.as.var->payload; (void)_mn2965;
-    WRes _call2966 = w_call(g_unpackComma, _param24); if (!_call2966.ok) { _fbe2959 = _call2966; goto _fbfail2961; }
-    WVal _parts2967 = _call2966.val; (void)_parts2967;
-    WVal _fba2968 = w_unit(); (void)_fba2968;
-    WVal _fbr2969 = w_unit();
-    WRes _fbe2970 = w_fail("fallback exhausted");
-    bool _fbo2971 = false;
-    if (!_fbo2971) {
-    size_t _fbtx2974 = w_tx_begin();
-    WRes _eq2975 = w_eq_or_fail(_mn2965, w_str_new(".at", 3)); if (!_eq2975.ok) { _fbe2970 = _eq2975; goto _fbfail2972; }
-    WRes _fld2976 = w_field_get(_mc2936, ".left"); if (!_fld2976.ok) { _fbe2970 = _fld2976; goto _fbfail2972; }
-    WVal _ta2977[5] = {_fld2976.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2978 = w_call(_callEE26, w_tuple_new(5, _ta2977)); if (!_call2978.ok) { _fbe2970 = _call2978; goto _fbfail2972; }
-    WVal _eqr2979 = _call2978.val;
-    WRes _pt2980 = w_tuple_get(_eqr2979, 0); if (!_pt2980.ok) { _fbe2970 = _pt2980; goto _fbfail2972; }
-    WVal _ov2981 = _pt2980.val; (void)_ov2981;
-    WRes _pt2982 = w_tuple_get(_eqr2979, 1); if (!_pt2982.ok) { _fbe2970 = _pt2982; goto _fbfail2972; }
-    WVal _c12983 = _pt2982.val; (void)_c12983;
-    WVal _ta2984[5] = {_param24, _c12983, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call2985 = w_call(_callEE26, w_tuple_new(5, _ta2984)); if (!_call2985.ok) { _fbe2970 = _call2985; goto _fbfail2972; }
-    WVal _eqr2986 = _call2985.val;
-    WRes _pt2987 = w_tuple_get(_eqr2986, 0); if (!_pt2987.ok) { _fbe2970 = _pt2987; goto _fbfail2972; }
-    WVal _av2988 = _pt2987.val; (void)_av2988;
-    WRes _pt2989 = w_tuple_get(_eqr2986, 1); if (!_pt2989.ok) { _fbe2970 = _pt2989; goto _fbfail2972; }
-    WVal _c22990 = _pt2989.val; (void)_c22990;
-    WVal _ta2991[2] = {_c22990, w_str_new("mat", 3)};
-    WRes _call2992 = w_call(env[2], w_tuple_new(2, _ta2991)); if (!_call2992.ok) { _fbe2970 = _call2992; goto _fbfail2972; }
-    WVal _eqr2993 = _call2992.val;
-    WRes _pt2994 = w_tuple_get(_eqr2993, 0); if (!_pt2994.ok) { _fbe2970 = _pt2994; goto _fbfail2972; }
-    WVal _r2995 = _pt2994.val; (void)_r2995;
-    WRes _pt2996 = w_tuple_get(_eqr2993, 1); if (!_pt2996.ok) { _fbe2970 = _pt2996; goto _fbfail2972; }
-    WVal _c32997 = _pt2996.val; (void)_c32997;
-    WRes _add2998 = w_add(_av2988, w_str_new("); ", 3)); if (!_add2998.ok) { _fbe2970 = _add2998; goto _fbfail2972; }
-    WRes _add2999 = w_add(w_str_new(", ", 2), _add2998.val); if (!_add2999.ok) { _fbe2970 = _add2999; goto _fbfail2972; }
-    WRes _add3000 = w_add(_ov2981, _add2999.val); if (!_add3000.ok) { _fbe2970 = _add3000; goto _fbfail2972; }
-    WRes _add3001 = w_add(w_str_new(" = w_list_at(", 13), _add3000.val); if (!_add3001.ok) { _fbe2970 = _add3001; goto _fbfail2972; }
-    WRes _add3002 = w_add(_r2995, _add3001.val); if (!_add3002.ok) { _fbe2970 = _add3002; goto _fbfail2972; }
-    WRes _add3003 = w_add(w_str_new("WRes ", 5), _add3002.val); if (!_add3003.ok) { _fbe2970 = _add3003; goto _fbfail2972; }
-    WVal _ta3004[3] = {_c32997, _add3003.val, _r2995};
-    WRes _call3005 = w_call(env[3], w_tuple_new(3, _ta3004)); if (!_call3005.ok) { _fbe2970 = _call3005; goto _fbfail2972; }
-    WVal _c43006 = _call3005.val; (void)_c43006;
-    WRes _add3007 = w_add(_r2995, w_str_new(".val", 4)); if (!_add3007.ok) { _fbe2970 = _add3007; goto _fbfail2972; }
-    WVal _ta3008[2] = {_add3007.val, _c43006};
-    w_tx_commit(_fbtx2974);
-    _fbr2969 = w_tuple_new(2, _ta3008);
-    _fbo2971 = true;
-    goto _fbdone2973;
-    _fbfail2972: ;
-    w_tx_rollback(_fbtx2974);
-    _fbdone2973: ;
-    }
-    if (!_fbo2971) {
-    size_t _fbtx3011 = w_tx_begin();
-    WRes _eq3012 = w_eq_or_fail(_mn2965, w_str_new(".charAt", 7)); if (!_eq3012.ok) { _fbe2970 = _eq3012; goto _fbfail3009; }
-    WRes _fld3013 = w_field_get(_mc2936, ".left"); if (!_fld3013.ok) { _fbe2970 = _fld3013; goto _fbfail3009; }
-    WVal _ta3014[5] = {_fld3013.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3015 = w_call(_callEE26, w_tuple_new(5, _ta3014)); if (!_call3015.ok) { _fbe2970 = _call3015; goto _fbfail3009; }
-    WVal _eqr3016 = _call3015.val;
-    WRes _pt3017 = w_tuple_get(_eqr3016, 0); if (!_pt3017.ok) { _fbe2970 = _pt3017; goto _fbfail3009; }
-    WVal _ov3018 = _pt3017.val; (void)_ov3018;
-    WRes _pt3019 = w_tuple_get(_eqr3016, 1); if (!_pt3019.ok) { _fbe2970 = _pt3019; goto _fbfail3009; }
-    WVal _c13020 = _pt3019.val; (void)_c13020;
-    WVal _ta3021[5] = {_param24, _c13020, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3022 = w_call(_callEE26, w_tuple_new(5, _ta3021)); if (!_call3022.ok) { _fbe2970 = _call3022; goto _fbfail3009; }
-    WVal _eqr3023 = _call3022.val;
-    WRes _pt3024 = w_tuple_get(_eqr3023, 0); if (!_pt3024.ok) { _fbe2970 = _pt3024; goto _fbfail3009; }
-    WVal _av3025 = _pt3024.val; (void)_av3025;
-    WRes _pt3026 = w_tuple_get(_eqr3023, 1); if (!_pt3026.ok) { _fbe2970 = _pt3026; goto _fbfail3009; }
-    WVal _c23027 = _pt3026.val; (void)_c23027;
-    WVal _ta3028[2] = {_c23027, w_str_new("mca", 3)};
-    WRes _call3029 = w_call(env[2], w_tuple_new(2, _ta3028)); if (!_call3029.ok) { _fbe2970 = _call3029; goto _fbfail3009; }
-    WVal _eqr3030 = _call3029.val;
-    WRes _pt3031 = w_tuple_get(_eqr3030, 0); if (!_pt3031.ok) { _fbe2970 = _pt3031; goto _fbfail3009; }
-    WVal _r3032 = _pt3031.val; (void)_r3032;
-    WRes _pt3033 = w_tuple_get(_eqr3030, 1); if (!_pt3033.ok) { _fbe2970 = _pt3033; goto _fbfail3009; }
-    WVal _c33034 = _pt3033.val; (void)_c33034;
-    WRes _add3035 = w_add(_av3025, w_str_new("); ", 3)); if (!_add3035.ok) { _fbe2970 = _add3035; goto _fbfail3009; }
-    WRes _add3036 = w_add(w_str_new(", ", 2), _add3035.val); if (!_add3036.ok) { _fbe2970 = _add3036; goto _fbfail3009; }
-    WRes _add3037 = w_add(_ov3018, _add3036.val); if (!_add3037.ok) { _fbe2970 = _add3037; goto _fbfail3009; }
-    WRes _add3038 = w_add(w_str_new(" = w_str_char_at(", 17), _add3037.val); if (!_add3038.ok) { _fbe2970 = _add3038; goto _fbfail3009; }
-    WRes _add3039 = w_add(_r3032, _add3038.val); if (!_add3039.ok) { _fbe2970 = _add3039; goto _fbfail3009; }
-    WRes _add3040 = w_add(w_str_new("WRes ", 5), _add3039.val); if (!_add3040.ok) { _fbe2970 = _add3040; goto _fbfail3009; }
-    WVal _ta3041[3] = {_c33034, _add3040.val, _r3032};
-    WRes _call3042 = w_call(env[3], w_tuple_new(3, _ta3041)); if (!_call3042.ok) { _fbe2970 = _call3042; goto _fbfail3009; }
-    WVal _c43043 = _call3042.val; (void)_c43043;
-    WRes _add3044 = w_add(_r3032, w_str_new(".val", 4)); if (!_add3044.ok) { _fbe2970 = _add3044; goto _fbfail3009; }
-    WVal _ta3045[2] = {_add3044.val, _c43043};
-    w_tx_commit(_fbtx3011);
-    _fbr2969 = w_tuple_new(2, _ta3045);
-    _fbo2971 = true;
-    goto _fbdone3010;
-    _fbfail3009: ;
-    w_tx_rollback(_fbtx3011);
-    _fbdone3010: ;
-    }
-    if (!_fbo2971) {
-    size_t _fbtx3048 = w_tx_begin();
-    WRes _eq3049 = w_eq_or_fail(_mn2965, w_str_new(".has", 4)); if (!_eq3049.ok) { _fbe2970 = _eq3049; goto _fbfail3046; }
-    WRes _fld3050 = w_field_get(_mc2936, ".left"); if (!_fld3050.ok) { _fbe2970 = _fld3050; goto _fbfail3046; }
-    WVal _ta3051[5] = {_fld3050.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3052 = w_call(_callEE26, w_tuple_new(5, _ta3051)); if (!_call3052.ok) { _fbe2970 = _call3052; goto _fbfail3046; }
-    WVal _eqr3053 = _call3052.val;
-    WRes _pt3054 = w_tuple_get(_eqr3053, 0); if (!_pt3054.ok) { _fbe2970 = _pt3054; goto _fbfail3046; }
-    WVal _ov3055 = _pt3054.val; (void)_ov3055;
-    WRes _pt3056 = w_tuple_get(_eqr3053, 1); if (!_pt3056.ok) { _fbe2970 = _pt3056; goto _fbfail3046; }
-    WVal _c13057 = _pt3056.val; (void)_c13057;
-    WVal _ta3058[5] = {_param24, _c13057, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3059 = w_call(_callEE26, w_tuple_new(5, _ta3058)); if (!_call3059.ok) { _fbe2970 = _call3059; goto _fbfail3046; }
-    WVal _eqr3060 = _call3059.val;
-    WRes _pt3061 = w_tuple_get(_eqr3060, 0); if (!_pt3061.ok) { _fbe2970 = _pt3061; goto _fbfail3046; }
-    WVal _av3062 = _pt3061.val; (void)_av3062;
-    WRes _pt3063 = w_tuple_get(_eqr3060, 1); if (!_pt3063.ok) { _fbe2970 = _pt3063; goto _fbfail3046; }
-    WVal _c23064 = _pt3063.val; (void)_c23064;
-    WVal _ta3065[2] = {_c23064, w_str_new("mhs", 3)};
-    WRes _call3066 = w_call(env[2], w_tuple_new(2, _ta3065)); if (!_call3066.ok) { _fbe2970 = _call3066; goto _fbfail3046; }
-    WVal _eqr3067 = _call3066.val;
-    WRes _pt3068 = w_tuple_get(_eqr3067, 0); if (!_pt3068.ok) { _fbe2970 = _pt3068; goto _fbfail3046; }
-    WVal _r3069 = _pt3068.val; (void)_r3069;
-    WRes _pt3070 = w_tuple_get(_eqr3067, 1); if (!_pt3070.ok) { _fbe2970 = _pt3070; goto _fbfail3046; }
-    WVal _c33071 = _pt3070.val; (void)_c33071;
-    WRes _add3072 = w_add(_av3062, w_str_new("); ", 3)); if (!_add3072.ok) { _fbe2970 = _add3072; goto _fbfail3046; }
-    WRes _add3073 = w_add(w_str_new(", ", 2), _add3072.val); if (!_add3073.ok) { _fbe2970 = _add3073; goto _fbfail3046; }
-    WRes _add3074 = w_add(_ov3055, _add3073.val); if (!_add3074.ok) { _fbe2970 = _add3074; goto _fbfail3046; }
-    WRes _add3075 = w_add(w_str_new(" = w_method_has(", 16), _add3074.val); if (!_add3075.ok) { _fbe2970 = _add3075; goto _fbfail3046; }
-    WRes _add3076 = w_add(_r3069, _add3075.val); if (!_add3076.ok) { _fbe2970 = _add3076; goto _fbfail3046; }
-    WRes _add3077 = w_add(w_str_new("WRes ", 5), _add3076.val); if (!_add3077.ok) { _fbe2970 = _add3077; goto _fbfail3046; }
-    WVal _ta3078[3] = {_c33071, _add3077.val, _r3069};
-    WRes _call3079 = w_call(env[3], w_tuple_new(3, _ta3078)); if (!_call3079.ok) { _fbe2970 = _call3079; goto _fbfail3046; }
-    WVal _c43080 = _call3079.val; (void)_c43080;
-    WRes _add3081 = w_add(_r3069, w_str_new(".val", 4)); if (!_add3081.ok) { _fbe2970 = _add3081; goto _fbfail3046; }
-    WVal _ta3082[2] = {_add3081.val, _c43080};
-    w_tx_commit(_fbtx3048);
-    _fbr2969 = w_tuple_new(2, _ta3082);
-    _fbo2971 = true;
-    goto _fbdone3047;
-    _fbfail3046: ;
-    w_tx_rollback(_fbtx3048);
-    _fbdone3047: ;
-    }
-    if (!_fbo2971) {
-    size_t _fbtx3085 = w_tx_begin();
-    WRes _eq3086 = w_eq_or_fail(_mn2965, w_str_new(".get", 4)); if (!_eq3086.ok) { _fbe2970 = _eq3086; goto _fbfail3083; }
-    WRes _fld3087 = w_field_get(_mc2936, ".left"); if (!_fld3087.ok) { _fbe2970 = _fld3087; goto _fbfail3083; }
-    WVal _ta3088[5] = {_fld3087.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3089 = w_call(_callEE26, w_tuple_new(5, _ta3088)); if (!_call3089.ok) { _fbe2970 = _call3089; goto _fbfail3083; }
-    WVal _eqr3090 = _call3089.val;
-    WRes _pt3091 = w_tuple_get(_eqr3090, 0); if (!_pt3091.ok) { _fbe2970 = _pt3091; goto _fbfail3083; }
-    WVal _ov3092 = _pt3091.val; (void)_ov3092;
-    WRes _pt3093 = w_tuple_get(_eqr3090, 1); if (!_pt3093.ok) { _fbe2970 = _pt3093; goto _fbfail3083; }
-    WVal _c13094 = _pt3093.val; (void)_c13094;
-    WVal _ta3095[5] = {_param24, _c13094, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3096 = w_call(_callEE26, w_tuple_new(5, _ta3095)); if (!_call3096.ok) { _fbe2970 = _call3096; goto _fbfail3083; }
-    WVal _eqr3097 = _call3096.val;
-    WRes _pt3098 = w_tuple_get(_eqr3097, 0); if (!_pt3098.ok) { _fbe2970 = _pt3098; goto _fbfail3083; }
-    WVal _av3099 = _pt3098.val; (void)_av3099;
-    WRes _pt3100 = w_tuple_get(_eqr3097, 1); if (!_pt3100.ok) { _fbe2970 = _pt3100; goto _fbfail3083; }
-    WVal _c23101 = _pt3100.val; (void)_c23101;
-    WVal _ta3102[2] = {_c23101, w_str_new("mgt", 3)};
-    WRes _call3103 = w_call(env[2], w_tuple_new(2, _ta3102)); if (!_call3103.ok) { _fbe2970 = _call3103; goto _fbfail3083; }
-    WVal _eqr3104 = _call3103.val;
-    WRes _pt3105 = w_tuple_get(_eqr3104, 0); if (!_pt3105.ok) { _fbe2970 = _pt3105; goto _fbfail3083; }
-    WVal _r3106 = _pt3105.val; (void)_r3106;
-    WRes _pt3107 = w_tuple_get(_eqr3104, 1); if (!_pt3107.ok) { _fbe2970 = _pt3107; goto _fbfail3083; }
-    WVal _c33108 = _pt3107.val; (void)_c33108;
-    WRes _add3109 = w_add(_av3099, w_str_new("); ", 3)); if (!_add3109.ok) { _fbe2970 = _add3109; goto _fbfail3083; }
-    WRes _add3110 = w_add(w_str_new(", ", 2), _add3109.val); if (!_add3110.ok) { _fbe2970 = _add3110; goto _fbfail3083; }
-    WRes _add3111 = w_add(_ov3092, _add3110.val); if (!_add3111.ok) { _fbe2970 = _add3111; goto _fbfail3083; }
-    WRes _add3112 = w_add(w_str_new(" = w_map_get(", 13), _add3111.val); if (!_add3112.ok) { _fbe2970 = _add3112; goto _fbfail3083; }
-    WRes _add3113 = w_add(_r3106, _add3112.val); if (!_add3113.ok) { _fbe2970 = _add3113; goto _fbfail3083; }
-    WRes _add3114 = w_add(w_str_new("WRes ", 5), _add3113.val); if (!_add3114.ok) { _fbe2970 = _add3114; goto _fbfail3083; }
-    WVal _ta3115[3] = {_c33108, _add3114.val, _r3106};
-    WRes _call3116 = w_call(env[3], w_tuple_new(3, _ta3115)); if (!_call3116.ok) { _fbe2970 = _call3116; goto _fbfail3083; }
-    WVal _c43117 = _call3116.val; (void)_c43117;
-    WRes _add3118 = w_add(_r3106, w_str_new(".val", 4)); if (!_add3118.ok) { _fbe2970 = _add3118; goto _fbfail3083; }
-    WVal _ta3119[2] = {_add3118.val, _c43117};
-    w_tx_commit(_fbtx3085);
-    _fbr2969 = w_tuple_new(2, _ta3119);
-    _fbo2971 = true;
-    goto _fbdone3084;
-    _fbfail3083: ;
-    w_tx_rollback(_fbtx3085);
-    _fbdone3084: ;
-    }
-    if (!_fbo2971) {
-    size_t _fbtx3122 = w_tx_begin();
-    WRes _eq3123 = w_eq_or_fail(_mn2965, w_str_new(".add", 4)); if (!_eq3123.ok) { _fbe2970 = _eq3123; goto _fbfail3120; }
-    WRes _fld3124 = w_field_get(_mc2936, ".left"); if (!_fld3124.ok) { _fbe2970 = _fld3124; goto _fbfail3120; }
-    WVal _ta3125[5] = {_fld3124.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3126 = w_call(_callEE26, w_tuple_new(5, _ta3125)); if (!_call3126.ok) { _fbe2970 = _call3126; goto _fbfail3120; }
-    WVal _eqr3127 = _call3126.val;
-    WRes _pt3128 = w_tuple_get(_eqr3127, 0); if (!_pt3128.ok) { _fbe2970 = _pt3128; goto _fbfail3120; }
-    WVal _ov3129 = _pt3128.val; (void)_ov3129;
-    WRes _pt3130 = w_tuple_get(_eqr3127, 1); if (!_pt3130.ok) { _fbe2970 = _pt3130; goto _fbfail3120; }
-    WVal _c13131 = _pt3130.val; (void)_c13131;
-    WVal _ta3132[5] = {_param24, _c13131, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3133 = w_call(_callEE26, w_tuple_new(5, _ta3132)); if (!_call3133.ok) { _fbe2970 = _call3133; goto _fbfail3120; }
-    WVal _eqr3134 = _call3133.val;
-    WRes _pt3135 = w_tuple_get(_eqr3134, 0); if (!_pt3135.ok) { _fbe2970 = _pt3135; goto _fbfail3120; }
-    WVal _av3136 = _pt3135.val; (void)_av3136;
-    WRes _pt3137 = w_tuple_get(_eqr3134, 1); if (!_pt3137.ok) { _fbe2970 = _pt3137; goto _fbfail3120; }
-    WVal _c23138 = _pt3137.val; (void)_c23138;
-    WVal _fba3139 = w_unit(); (void)_fba3139;
-    WVal _fbr3140 = w_unit();
-    WRes _fbe3141 = w_fail("fallback exhausted");
-    bool _fbo3142 = false;
-    if (!_fbo3142) {
-    size_t _fbtx3145 = w_tx_begin();
-    WRes _fld3146 = w_field_get(_mc2936, ".left"); if (!_fld3146.ok) { _fbe3141 = _fld3146; goto _fbfail3143; }
-    WRes _call3147 = w_call(g_isFreshContainerExpr, _fld3146.val); if (!_call3147.ok) { _fbe3141 = _call3147; goto _fbfail3143; }
-    WRes _eq3148 = w_eq_or_fail(_call3147.val, w_bool(true)); if (!_eq3148.ok) { _fbe3141 = _eq3148; goto _fbfail3143; }
-    w_tx_commit(_fbtx3145);
-    _fbr3140 = w_str_new("w_finset_add_uniq", 17);
-    _fbo3142 = true;
-    goto _fbdone3144;
-    _fbfail3143: ;
-    w_tx_rollback(_fbtx3145);
-    _fbdone3144: ;
-    }
-    if (!_fbo3142) {
-    _fbr3140 = w_str_new("w_finset_add", 12);
-    _fbo3142 = true;
-    }
-    if (!_fbo3142) { _fbe2970 = _fbe3141; goto _fbfail3120; }
-    (void)_fbr3140;
-    WVal _addFn3152 = _fbr3140; (void)_addFn3152;
-    WVal _ta3153[2] = {_c23138, w_str_new("mad", 3)};
-    WRes _call3154 = w_call(env[2], w_tuple_new(2, _ta3153)); if (!_call3154.ok) { _fbe2970 = _call3154; goto _fbfail3120; }
-    WVal _eqr3155 = _call3154.val;
-    WRes _pt3156 = w_tuple_get(_eqr3155, 0); if (!_pt3156.ok) { _fbe2970 = _pt3156; goto _fbfail3120; }
-    WVal _r3157 = _pt3156.val; (void)_r3157;
-    WRes _pt3158 = w_tuple_get(_eqr3155, 1); if (!_pt3158.ok) { _fbe2970 = _pt3158; goto _fbfail3120; }
-    WVal _c33159 = _pt3158.val; (void)_c33159;
-    WRes _add3160 = w_add(_av3136, w_str_new("); ", 3)); if (!_add3160.ok) { _fbe2970 = _add3160; goto _fbfail3120; }
-    WRes _add3161 = w_add(w_str_new(", ", 2), _add3160.val); if (!_add3161.ok) { _fbe2970 = _add3161; goto _fbfail3120; }
-    WRes _add3162 = w_add(_ov3129, _add3161.val); if (!_add3162.ok) { _fbe2970 = _add3162; goto _fbfail3120; }
-    WRes _add3163 = w_add(w_str_new("(", 1), _add3162.val); if (!_add3163.ok) { _fbe2970 = _add3163; goto _fbfail3120; }
-    WRes _add3164 = w_add(_addFn3152, _add3163.val); if (!_add3164.ok) { _fbe2970 = _add3164; goto _fbfail3120; }
-    WRes _add3165 = w_add(w_str_new(" = ", 3), _add3164.val); if (!_add3165.ok) { _fbe2970 = _add3165; goto _fbfail3120; }
-    WRes _add3166 = w_add(_r3157, _add3165.val); if (!_add3166.ok) { _fbe2970 = _add3166; goto _fbfail3120; }
-    WRes _add3167 = w_add(w_str_new("WRes ", 5), _add3166.val); if (!_add3167.ok) { _fbe2970 = _add3167; goto _fbfail3120; }
-    WVal _ta3168[3] = {_c33159, _add3167.val, _r3157};
-    WRes _call3169 = w_call(env[3], w_tuple_new(3, _ta3168)); if (!_call3169.ok) { _fbe2970 = _call3169; goto _fbfail3120; }
-    WVal _c43170 = _call3169.val; (void)_c43170;
-    WRes _add3171 = w_add(_r3157, w_str_new(".val", 4)); if (!_add3171.ok) { _fbe2970 = _add3171; goto _fbfail3120; }
-    WVal _ta3172[2] = {_add3171.val, _c43170};
-    w_tx_commit(_fbtx3122);
-    _fbr2969 = w_tuple_new(2, _ta3172);
-    _fbo2971 = true;
-    goto _fbdone3121;
-    _fbfail3120: ;
-    w_tx_rollback(_fbtx3122);
-    _fbdone3121: ;
-    }
-    if (!_fbo2971) {
-    size_t _fbtx3175 = w_tx_begin();
-    WRes _eq3176 = w_eq_or_fail(_mn2965, w_str_new(".put", 4)); if (!_eq3176.ok) { _fbe2970 = _eq3176; goto _fbfail3173; }
-    WRes _fld3177 = w_field_get(_parts2967, ".length"); if (!_fld3177.ok) { _fbe2970 = _fld3177; goto _fbfail3173; }
-    WRes _eq3178 = w_eq_or_fail(_fld3177.val, w_int(2LL)); if (!_eq3178.ok) { _fbe2970 = _eq3178; goto _fbfail3173; }
-    WRes _fld3179 = w_field_get(_mc2936, ".left"); if (!_fld3179.ok) { _fbe2970 = _fld3179; goto _fbfail3173; }
-    WVal _ta3180[5] = {_fld3179.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3181 = w_call(_callEE26, w_tuple_new(5, _ta3180)); if (!_call3181.ok) { _fbe2970 = _call3181; goto _fbfail3173; }
-    WVal _eqr3182 = _call3181.val;
-    WRes _pt3183 = w_tuple_get(_eqr3182, 0); if (!_pt3183.ok) { _fbe2970 = _pt3183; goto _fbfail3173; }
-    WVal _ov3184 = _pt3183.val; (void)_ov3184;
-    WRes _pt3185 = w_tuple_get(_eqr3182, 1); if (!_pt3185.ok) { _fbe2970 = _pt3185; goto _fbfail3173; }
-    WVal _c13186 = _pt3185.val; (void)_c13186;
-    WRes _mat3187 = w_list_at(_parts2967, w_int(0LL)); if (!_mat3187.ok) { _fbe2970 = _mat3187; goto _fbfail3173; }
-    WVal _ta3188[5] = {_mat3187.val, _c13186, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3189 = w_call(_callEE26, w_tuple_new(5, _ta3188)); if (!_call3189.ok) { _fbe2970 = _call3189; goto _fbfail3173; }
-    WVal _eqr3190 = _call3189.val;
-    WRes _pt3191 = w_tuple_get(_eqr3190, 0); if (!_pt3191.ok) { _fbe2970 = _pt3191; goto _fbfail3173; }
-    WVal _kv3192 = _pt3191.val; (void)_kv3192;
-    WRes _pt3193 = w_tuple_get(_eqr3190, 1); if (!_pt3193.ok) { _fbe2970 = _pt3193; goto _fbfail3173; }
-    WVal _c23194 = _pt3193.val; (void)_c23194;
-    WRes _mat3195 = w_list_at(_parts2967, w_int(1LL)); if (!_mat3195.ok) { _fbe2970 = _mat3195; goto _fbfail3173; }
-    WVal _ta3196[5] = {_mat3195.val, _c23194, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3197 = w_call(_callEE26, w_tuple_new(5, _ta3196)); if (!_call3197.ok) { _fbe2970 = _call3197; goto _fbfail3173; }
-    WVal _eqr3198 = _call3197.val;
-    WRes _pt3199 = w_tuple_get(_eqr3198, 0); if (!_pt3199.ok) { _fbe2970 = _pt3199; goto _fbfail3173; }
-    WVal _vv3200 = _pt3199.val; (void)_vv3200;
-    WRes _pt3201 = w_tuple_get(_eqr3198, 1); if (!_pt3201.ok) { _fbe2970 = _pt3201; goto _fbfail3173; }
-    WVal _c33202 = _pt3201.val; (void)_c33202;
-    WVal _fba3203 = w_unit(); (void)_fba3203;
-    WVal _fbr3204 = w_unit();
-    WRes _fbe3205 = w_fail("fallback exhausted");
-    bool _fbo3206 = false;
-    if (!_fbo3206) {
-    size_t _fbtx3209 = w_tx_begin();
-    WRes _fld3210 = w_field_get(_mc2936, ".left"); if (!_fld3210.ok) { _fbe3205 = _fld3210; goto _fbfail3207; }
-    WRes _call3211 = w_call(g_isFreshContainerExpr, _fld3210.val); if (!_call3211.ok) { _fbe3205 = _call3211; goto _fbfail3207; }
-    WRes _eq3212 = w_eq_or_fail(_call3211.val, w_bool(true)); if (!_eq3212.ok) { _fbe3205 = _eq3212; goto _fbfail3207; }
-    w_tx_commit(_fbtx3209);
-    _fbr3204 = w_str_new("w_map_put_uniq", 14);
-    _fbo3206 = true;
-    goto _fbdone3208;
-    _fbfail3207: ;
-    w_tx_rollback(_fbtx3209);
-    _fbdone3208: ;
-    }
-    if (!_fbo3206) {
-    _fbr3204 = w_str_new("w_map_put", 9);
-    _fbo3206 = true;
-    }
-    if (!_fbo3206) { _fbe2970 = _fbe3205; goto _fbfail3173; }
-    (void)_fbr3204;
-    WVal _putFn3216 = _fbr3204; (void)_putFn3216;
-    WVal _ta3217[2] = {_c33202, w_str_new("mpt", 3)};
-    WRes _call3218 = w_call(env[2], w_tuple_new(2, _ta3217)); if (!_call3218.ok) { _fbe2970 = _call3218; goto _fbfail3173; }
-    WVal _eqr3219 = _call3218.val;
-    WRes _pt3220 = w_tuple_get(_eqr3219, 0); if (!_pt3220.ok) { _fbe2970 = _pt3220; goto _fbfail3173; }
-    WVal _r3221 = _pt3220.val; (void)_r3221;
-    WRes _pt3222 = w_tuple_get(_eqr3219, 1); if (!_pt3222.ok) { _fbe2970 = _pt3222; goto _fbfail3173; }
-    WVal _c43223 = _pt3222.val; (void)_c43223;
-    WRes _add3224 = w_add(_vv3200, w_str_new("); ", 3)); if (!_add3224.ok) { _fbe2970 = _add3224; goto _fbfail3173; }
-    WRes _add3225 = w_add(w_str_new(", ", 2), _add3224.val); if (!_add3225.ok) { _fbe2970 = _add3225; goto _fbfail3173; }
-    WRes _add3226 = w_add(_kv3192, _add3225.val); if (!_add3226.ok) { _fbe2970 = _add3226; goto _fbfail3173; }
-    WRes _add3227 = w_add(w_str_new(", ", 2), _add3226.val); if (!_add3227.ok) { _fbe2970 = _add3227; goto _fbfail3173; }
-    WRes _add3228 = w_add(_ov3184, _add3227.val); if (!_add3228.ok) { _fbe2970 = _add3228; goto _fbfail3173; }
-    WRes _add3229 = w_add(w_str_new("(", 1), _add3228.val); if (!_add3229.ok) { _fbe2970 = _add3229; goto _fbfail3173; }
-    WRes _add3230 = w_add(_putFn3216, _add3229.val); if (!_add3230.ok) { _fbe2970 = _add3230; goto _fbfail3173; }
-    WRes _add3231 = w_add(w_str_new(" = ", 3), _add3230.val); if (!_add3231.ok) { _fbe2970 = _add3231; goto _fbfail3173; }
-    WRes _add3232 = w_add(_r3221, _add3231.val); if (!_add3232.ok) { _fbe2970 = _add3232; goto _fbfail3173; }
-    WRes _add3233 = w_add(w_str_new("WRes ", 5), _add3232.val); if (!_add3233.ok) { _fbe2970 = _add3233; goto _fbfail3173; }
-    WVal _ta3234[3] = {_c43223, _add3233.val, _r3221};
-    WRes _call3235 = w_call(env[3], w_tuple_new(3, _ta3234)); if (!_call3235.ok) { _fbe2970 = _call3235; goto _fbfail3173; }
-    WVal _c53236 = _call3235.val; (void)_c53236;
-    WRes _add3237 = w_add(_r3221, w_str_new(".val", 4)); if (!_add3237.ok) { _fbe2970 = _add3237; goto _fbfail3173; }
-    WVal _ta3238[2] = {_add3237.val, _c53236};
-    w_tx_commit(_fbtx3175);
-    _fbr2969 = w_tuple_new(2, _ta3238);
-    _fbo2971 = true;
-    goto _fbdone3174;
-    _fbfail3173: ;
-    w_tx_rollback(_fbtx3175);
-    _fbdone3174: ;
-    }
-    if (!_fbo2971) {
-    size_t _fbtx3241 = w_tx_begin();
-    WRes _eq3242 = w_eq_or_fail(_mn2965, w_str_new(".getOr", 6)); if (!_eq3242.ok) { _fbe2970 = _eq3242; goto _fbfail3239; }
-    WRes _fld3243 = w_field_get(_parts2967, ".length"); if (!_fld3243.ok) { _fbe2970 = _fld3243; goto _fbfail3239; }
-    WRes _eq3244 = w_eq_or_fail(_fld3243.val, w_int(2LL)); if (!_eq3244.ok) { _fbe2970 = _eq3244; goto _fbfail3239; }
-    WRes _fld3245 = w_field_get(_mc2936, ".left"); if (!_fld3245.ok) { _fbe2970 = _fld3245; goto _fbfail3239; }
-    WVal _ta3246[5] = {_fld3245.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3247 = w_call(_callEE26, w_tuple_new(5, _ta3246)); if (!_call3247.ok) { _fbe2970 = _call3247; goto _fbfail3239; }
-    WVal _eqr3248 = _call3247.val;
-    WRes _pt3249 = w_tuple_get(_eqr3248, 0); if (!_pt3249.ok) { _fbe2970 = _pt3249; goto _fbfail3239; }
-    WVal _ov3250 = _pt3249.val; (void)_ov3250;
-    WRes _pt3251 = w_tuple_get(_eqr3248, 1); if (!_pt3251.ok) { _fbe2970 = _pt3251; goto _fbfail3239; }
-    WVal _c13252 = _pt3251.val; (void)_c13252;
-    WRes _mat3253 = w_list_at(_parts2967, w_int(0LL)); if (!_mat3253.ok) { _fbe2970 = _mat3253; goto _fbfail3239; }
-    WVal _ta3254[5] = {_mat3253.val, _c13252, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3255 = w_call(_callEE26, w_tuple_new(5, _ta3254)); if (!_call3255.ok) { _fbe2970 = _call3255; goto _fbfail3239; }
-    WVal _eqr3256 = _call3255.val;
-    WRes _pt3257 = w_tuple_get(_eqr3256, 0); if (!_pt3257.ok) { _fbe2970 = _pt3257; goto _fbfail3239; }
-    WVal _kv3258 = _pt3257.val; (void)_kv3258;
-    WRes _pt3259 = w_tuple_get(_eqr3256, 1); if (!_pt3259.ok) { _fbe2970 = _pt3259; goto _fbfail3239; }
-    WVal _c23260 = _pt3259.val; (void)_c23260;
-    WRes _mat3261 = w_list_at(_parts2967, w_int(1LL)); if (!_mat3261.ok) { _fbe2970 = _mat3261; goto _fbfail3239; }
-    WVal _ta3262[5] = {_mat3261.val, _c23260, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3263 = w_call(_callEE26, w_tuple_new(5, _ta3262)); if (!_call3263.ok) { _fbe2970 = _call3263; goto _fbfail3239; }
-    WVal _eqr3264 = _call3263.val;
-    WRes _pt3265 = w_tuple_get(_eqr3264, 0); if (!_pt3265.ok) { _fbe2970 = _pt3265; goto _fbfail3239; }
-    WVal _dv3266 = _pt3265.val; (void)_dv3266;
-    WRes _pt3267 = w_tuple_get(_eqr3264, 1); if (!_pt3267.ok) { _fbe2970 = _pt3267; goto _fbfail3239; }
-    WVal _c33268 = _pt3267.val; (void)_c33268;
-    WVal _ta3269[2] = {_c33268, w_str_new("mgo", 3)};
-    WRes _call3270 = w_call(env[2], w_tuple_new(2, _ta3269)); if (!_call3270.ok) { _fbe2970 = _call3270; goto _fbfail3239; }
-    WVal _eqr3271 = _call3270.val;
-    WRes _pt3272 = w_tuple_get(_eqr3271, 0); if (!_pt3272.ok) { _fbe2970 = _pt3272; goto _fbfail3239; }
-    WVal _r3273 = _pt3272.val; (void)_r3273;
-    WRes _pt3274 = w_tuple_get(_eqr3271, 1); if (!_pt3274.ok) { _fbe2970 = _pt3274; goto _fbfail3239; }
-    WVal _c43275 = _pt3274.val; (void)_c43275;
-    WRes _add3276 = w_add(_dv3266, w_str_new("); ", 3)); if (!_add3276.ok) { _fbe2970 = _add3276; goto _fbfail3239; }
-    WRes _add3277 = w_add(w_str_new(", ", 2), _add3276.val); if (!_add3277.ok) { _fbe2970 = _add3277; goto _fbfail3239; }
-    WRes _add3278 = w_add(_kv3258, _add3277.val); if (!_add3278.ok) { _fbe2970 = _add3278; goto _fbfail3239; }
-    WRes _add3279 = w_add(w_str_new(", ", 2), _add3278.val); if (!_add3279.ok) { _fbe2970 = _add3279; goto _fbfail3239; }
-    WRes _add3280 = w_add(_ov3250, _add3279.val); if (!_add3280.ok) { _fbe2970 = _add3280; goto _fbfail3239; }
-    WRes _add3281 = w_add(w_str_new(" = w_map_get_or(", 16), _add3280.val); if (!_add3281.ok) { _fbe2970 = _add3281; goto _fbfail3239; }
-    WRes _add3282 = w_add(_r3273, _add3281.val); if (!_add3282.ok) { _fbe2970 = _add3282; goto _fbfail3239; }
-    WRes _add3283 = w_add(w_str_new("WRes ", 5), _add3282.val); if (!_add3283.ok) { _fbe2970 = _add3283; goto _fbfail3239; }
-    WVal _ta3284[3] = {_c43275, _add3283.val, _r3273};
-    WRes _call3285 = w_call(env[3], w_tuple_new(3, _ta3284)); if (!_call3285.ok) { _fbe2970 = _call3285; goto _fbfail3239; }
-    WVal _c53286 = _call3285.val; (void)_c53286;
-    WRes _add3287 = w_add(_r3273, w_str_new(".val", 4)); if (!_add3287.ok) { _fbe2970 = _add3287; goto _fbfail3239; }
-    WVal _ta3288[2] = {_add3287.val, _c53286};
-    w_tx_commit(_fbtx3241);
-    _fbr2969 = w_tuple_new(2, _ta3288);
-    _fbo2971 = true;
-    goto _fbdone3240;
-    _fbfail3239: ;
-    w_tx_rollback(_fbtx3241);
-    _fbdone3240: ;
-    }
-    if (!_fbo2971) {
-    WRes _bot3292 = w_fail("@⊥"); { _fbe2970 = _bot3292; goto _fbfail3289; }
-    _fbr2969 = w_unit();
-    _fbo2971 = true;
-    goto _fbdone3290;
-    _fbfail3289: ;
-    _fbdone3290: ;
-    }
-    if (!_fbo2971) { _fbe2959 = _fbe2970; goto _fbfail2961; }
-    (void)_fbr2969;
-    w_tx_commit(_fbtx2963);
-    _fbr2958 = _fbr2969;
-    _fbo2960 = true;
-    goto _fbdone2962;
-    _fbfail2961: ;
-    w_tx_rollback(_fbtx2963);
-    _fbdone2962: ;
-    }
-    if (!_fbo2960) {
-    WRes _bot3296 = w_fail("@⊥"); { _fbe2959 = _bot3296; goto _fbfail3293; }
-    _fbr2958 = w_unit();
-    _fbo2960 = true;
-    goto _fbdone3294;
-    _fbfail3293: ;
-    _fbdone3294: ;
-    }
-    if (!_fbo2960) { _fbe2930 = _fbe2959; goto _fbfail2932; }
-    (void)_fbr2958;
-    w_tx_commit(_fbtx2934);
-    _fbr2929 = _fbr2958;
-    _fbo2931 = true;
-    goto _fbdone2933;
-    _fbfail2932: ;
-    w_tx_rollback(_fbtx2934);
-    _fbdone2933: ;
-    }
-    if (!_fbo2931) {
-    WRes _bot3300 = w_fail("@⊥"); { _fbe2930 = _bot3300; goto _fbfail3297; }
-    _fbr2929 = w_unit();
-    _fbo2931 = true;
-    goto _fbdone3298;
-    _fbfail3297: ;
-    _fbdone3298: ;
-    }
-    if (!_fbo2931) { _fbe29 = _fbe2930; goto _fbfail2925; }
-    (void)_fbr2929;
-    w_tx_commit(_fbtx2927);
-    _fbr28 = _fbr2929;
+    if (!_fbo2988) { _fbe29 = _fbe2987; goto _fbfail2982; }
+    (void)_fbr2986;
+    w_tx_commit(_fbtx2984);
+    _fbr28 = _fbr2986;
     _fbo30 = true;
-    goto _fbdone2926;
-    _fbfail2925: ;
-    w_tx_rollback(_fbtx2927);
-    _fbdone2926: ;
+    goto _fbdone2983;
+    _fbfail2982: ;
+    w_tx_rollback(_fbtx2984);
+    _fbdone2983: ;
     }
     if (!_fbo30) {
-    size_t _fbtx3303 = w_tx_begin();
-    WRes _fld3304 = w_field_get(_ctx09, ".hasYieldAcc"); if (!_fld3304.ok) { _fbe29 = _fld3304; goto _fbfail3301; }
-    WRes _eq3305 = w_eq_or_fail(_fld3304.val, w_bool(false)); if (!_eq3305.ok) { _fbe29 = _eq3305; goto _fbfail3301; }
-    WRes _call3306 = w_call(env[8], _fn21); if (!_call3306.ok) { _fbe29 = _call3306; goto _fbfail3301; }
-    WVal _eqr3307 = _call3306.val;
-    WRes _pt3308 = w_tuple_get(_eqr3307, 0); if (!_pt3308.ok) { _fbe29 = _pt3308; goto _fbfail3301; }
-    WVal _okIn3309 = _pt3308.val; (void)_okIn3309;
-    WRes _pt3310 = w_tuple_get(_eqr3307, 1); if (!_pt3310.ok) { _fbe29 = _pt3310; goto _fbfail3301; }
-    WVal _inBrs3311 = _pt3310.val; (void)_inBrs3311;
-    WRes _eq3312 = w_eq_or_fail(_okIn3309, w_bool(true)); if (!_eq3312.ok) { _fbe29 = _eq3312; goto _fbfail3301; }
-    WVal _ta3313[5] = {_inBrs3311, _param24, _ctx09, _discard15, _isTail18};
-    WRes _call3314 = w_call(env[9], w_tuple_new(5, _ta3313)); if (!_call3314.ok) { _fbe29 = _call3314; goto _fbfail3301; }
-    w_tx_commit(_fbtx3303);
-    _fbr28 = _call3314.val;
+    size_t _fbtx3006 = w_tx_begin();
+    WVal _fba3007 = _fn21; (void)_fba3007;
+    WVal _fbr3008 = w_unit();
+    WRes _fbe3009 = w_fail("fallback exhausted");
+    bool _fbo3010 = false;
+    if (!_fbo3010) {
+    size_t _fbtx3013 = w_tx_begin();
+    WRes _vd3014 = w_deref(_fba3007); if (!_vd3014.ok) { _fbe3009 = _vd3014; goto _fbfail3011; }
+    if (_vd3014.val.tag != W_VARIANT || strcmp(_vd3014.val.as.var->tag, ".call") != 0) { _fbe3009 = w_fail("variant mismatch"); goto _fbfail3011; }
+    WVal _mc3015 = _vd3014.val.as.var->payload; (void)_mc3015;
+    WRes _fld3016 = w_field_get(_mc3015, ".left"); if (!_fld3016.ok) { _fbe3009 = _fld3016; goto _fbfail3011; }
+    WRes _call3017 = w_call(g_unwrapLevel, _fld3016.val); if (!_call3017.ok) { _fbe3009 = _call3017; goto _fbfail3011; }
+    WVal _fba3018 = _call3017.val; (void)_fba3018;
+    WVal _fbr3019 = w_unit();
+    WRes _fbe3020 = w_fail("fallback exhausted");
+    bool _fbo3021 = false;
+    if (!_fbo3021) {
+    size_t _fbtx3024 = w_tx_begin();
+    WRes _vd3025 = w_deref(_fba3018); if (!_vd3025.ok) { _fbe3020 = _vd3025; goto _fbfail3022; }
+    if (_vd3025.val.tag != W_VARIANT || strcmp(_vd3025.val.as.var->tag, ".ident") != 0) { _fbe3020 = w_fail("variant mismatch"); goto _fbfail3022; }
+    WVal _un3026 = _vd3025.val.as.var->payload; (void)_un3026;
+    WRes _fld3027 = w_field_get(env[14], ".get"); if (!_fld3027.ok) { _fbe3020 = _fld3027; goto _fbfail3022; }
+    WRes _mhs3028 = w_method_has(_fld3027.val, _un3026); if (!_mhs3028.ok) { _fbe3020 = _mhs3028; goto _fbfail3022; }
+    w_tx_commit(_fbtx3024);
+    _fbr3019 = _mhs3028.val;
+    _fbo3021 = true;
+    goto _fbdone3023;
+    _fbfail3022: ;
+    w_tx_rollback(_fbtx3024);
+    _fbdone3023: ;
+    }
+    if (!_fbo3021) {
+    _fbr3019 = w_bool(false);
+    _fbo3021 = true;
+    }
+    if (!_fbo3021) { _fbe3009 = _fbe3020; goto _fbfail3011; }
+    (void)_fbr3019;
+    WVal _isUn3032 = _fbr3019; (void)_isUn3032;
+    WRes _eq3033 = w_eq_or_fail(_isUn3032, w_bool(false)); if (!_eq3033.ok) { _fbe3009 = _eq3033; goto _fbfail3011; }
+    WRes _fld3034 = w_field_get(_mc3015, ".right"); if (!_fld3034.ok) { _fbe3009 = _fld3034; goto _fbfail3011; }
+    WRes _call3035 = w_call(g_unwrapLevel, _fld3034.val); if (!_call3035.ok) { _fbe3009 = _call3035; goto _fbfail3011; }
+    WVal _fba3036 = _call3035.val; (void)_fba3036;
+    WVal _fbr3037 = w_unit();
+    WRes _fbe3038 = w_fail("fallback exhausted");
+    bool _fbo3039 = false;
+    if (!_fbo3039) {
+    size_t _fbtx3042 = w_tx_begin();
+    WRes _vd3043 = w_deref(_fba3036); if (!_vd3043.ok) { _fbe3038 = _vd3043; goto _fbfail3040; }
+    if (_vd3043.val.tag != W_VARIANT || strcmp(_vd3043.val.as.var->tag, ".literal") != 0) { _fbe3038 = w_fail("variant mismatch"); goto _fbfail3040; }
+    WVal _mn3044 = _vd3043.val.as.var->payload; (void)_mn3044;
+    WRes _call3045 = w_call(g_unpackComma, _param24); if (!_call3045.ok) { _fbe3038 = _call3045; goto _fbfail3040; }
+    WVal _parts3046 = _call3045.val; (void)_parts3046;
+    WVal _fba3047 = w_unit(); (void)_fba3047;
+    WVal _fbr3048 = w_unit();
+    WRes _fbe3049 = w_fail("fallback exhausted");
+    bool _fbo3050 = false;
+    if (!_fbo3050) {
+    size_t _fbtx3053 = w_tx_begin();
+    WRes _eq3054 = w_eq_or_fail(_mn3044, w_str_new(".at", 3)); if (!_eq3054.ok) { _fbe3049 = _eq3054; goto _fbfail3051; }
+    WRes _fld3055 = w_field_get(_mc3015, ".left"); if (!_fld3055.ok) { _fbe3049 = _fld3055; goto _fbfail3051; }
+    WVal _ta3056[5] = {_fld3055.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3057 = w_call(_callEE26, w_tuple_new(5, _ta3056)); if (!_call3057.ok) { _fbe3049 = _call3057; goto _fbfail3051; }
+    WVal _eqr3058 = _call3057.val;
+    WRes _pt3059 = w_tuple_get(_eqr3058, 0); if (!_pt3059.ok) { _fbe3049 = _pt3059; goto _fbfail3051; }
+    WVal _ov3060 = _pt3059.val; (void)_ov3060;
+    WRes _pt3061 = w_tuple_get(_eqr3058, 1); if (!_pt3061.ok) { _fbe3049 = _pt3061; goto _fbfail3051; }
+    WVal _c13062 = _pt3061.val; (void)_c13062;
+    WVal _ta3063[5] = {_param24, _c13062, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3064 = w_call(_callEE26, w_tuple_new(5, _ta3063)); if (!_call3064.ok) { _fbe3049 = _call3064; goto _fbfail3051; }
+    WVal _eqr3065 = _call3064.val;
+    WRes _pt3066 = w_tuple_get(_eqr3065, 0); if (!_pt3066.ok) { _fbe3049 = _pt3066; goto _fbfail3051; }
+    WVal _av3067 = _pt3066.val; (void)_av3067;
+    WRes _pt3068 = w_tuple_get(_eqr3065, 1); if (!_pt3068.ok) { _fbe3049 = _pt3068; goto _fbfail3051; }
+    WVal _c23069 = _pt3068.val; (void)_c23069;
+    WVal _ta3070[2] = {_c23069, w_str_new("mat", 3)};
+    WRes _call3071 = w_call(env[2], w_tuple_new(2, _ta3070)); if (!_call3071.ok) { _fbe3049 = _call3071; goto _fbfail3051; }
+    WVal _eqr3072 = _call3071.val;
+    WRes _pt3073 = w_tuple_get(_eqr3072, 0); if (!_pt3073.ok) { _fbe3049 = _pt3073; goto _fbfail3051; }
+    WVal _r3074 = _pt3073.val; (void)_r3074;
+    WRes _pt3075 = w_tuple_get(_eqr3072, 1); if (!_pt3075.ok) { _fbe3049 = _pt3075; goto _fbfail3051; }
+    WVal _c33076 = _pt3075.val; (void)_c33076;
+    WRes _add3077 = w_add(_av3067, w_str_new("); ", 3)); if (!_add3077.ok) { _fbe3049 = _add3077; goto _fbfail3051; }
+    WRes _add3078 = w_add(w_str_new(", ", 2), _add3077.val); if (!_add3078.ok) { _fbe3049 = _add3078; goto _fbfail3051; }
+    WRes _add3079 = w_add(_ov3060, _add3078.val); if (!_add3079.ok) { _fbe3049 = _add3079; goto _fbfail3051; }
+    WRes _add3080 = w_add(w_str_new(" = w_list_at(", 13), _add3079.val); if (!_add3080.ok) { _fbe3049 = _add3080; goto _fbfail3051; }
+    WRes _add3081 = w_add(_r3074, _add3080.val); if (!_add3081.ok) { _fbe3049 = _add3081; goto _fbfail3051; }
+    WRes _add3082 = w_add(w_str_new("WRes ", 5), _add3081.val); if (!_add3082.ok) { _fbe3049 = _add3082; goto _fbfail3051; }
+    WVal _ta3083[3] = {_c33076, _add3082.val, _r3074};
+    WRes _call3084 = w_call(env[3], w_tuple_new(3, _ta3083)); if (!_call3084.ok) { _fbe3049 = _call3084; goto _fbfail3051; }
+    WVal _c43085 = _call3084.val; (void)_c43085;
+    WRes _add3086 = w_add(_r3074, w_str_new(".val", 4)); if (!_add3086.ok) { _fbe3049 = _add3086; goto _fbfail3051; }
+    WVal _ta3087[2] = {_add3086.val, _c43085};
+    w_tx_commit(_fbtx3053);
+    _fbr3048 = w_tuple_new(2, _ta3087);
+    _fbo3050 = true;
+    goto _fbdone3052;
+    _fbfail3051: ;
+    w_tx_rollback(_fbtx3053);
+    _fbdone3052: ;
+    }
+    if (!_fbo3050) {
+    size_t _fbtx3090 = w_tx_begin();
+    WRes _eq3091 = w_eq_or_fail(_mn3044, w_str_new(".charAt", 7)); if (!_eq3091.ok) { _fbe3049 = _eq3091; goto _fbfail3088; }
+    WRes _fld3092 = w_field_get(_mc3015, ".left"); if (!_fld3092.ok) { _fbe3049 = _fld3092; goto _fbfail3088; }
+    WVal _ta3093[5] = {_fld3092.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3094 = w_call(_callEE26, w_tuple_new(5, _ta3093)); if (!_call3094.ok) { _fbe3049 = _call3094; goto _fbfail3088; }
+    WVal _eqr3095 = _call3094.val;
+    WRes _pt3096 = w_tuple_get(_eqr3095, 0); if (!_pt3096.ok) { _fbe3049 = _pt3096; goto _fbfail3088; }
+    WVal _ov3097 = _pt3096.val; (void)_ov3097;
+    WRes _pt3098 = w_tuple_get(_eqr3095, 1); if (!_pt3098.ok) { _fbe3049 = _pt3098; goto _fbfail3088; }
+    WVal _c13099 = _pt3098.val; (void)_c13099;
+    WVal _ta3100[5] = {_param24, _c13099, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3101 = w_call(_callEE26, w_tuple_new(5, _ta3100)); if (!_call3101.ok) { _fbe3049 = _call3101; goto _fbfail3088; }
+    WVal _eqr3102 = _call3101.val;
+    WRes _pt3103 = w_tuple_get(_eqr3102, 0); if (!_pt3103.ok) { _fbe3049 = _pt3103; goto _fbfail3088; }
+    WVal _av3104 = _pt3103.val; (void)_av3104;
+    WRes _pt3105 = w_tuple_get(_eqr3102, 1); if (!_pt3105.ok) { _fbe3049 = _pt3105; goto _fbfail3088; }
+    WVal _c23106 = _pt3105.val; (void)_c23106;
+    WVal _ta3107[2] = {_c23106, w_str_new("mca", 3)};
+    WRes _call3108 = w_call(env[2], w_tuple_new(2, _ta3107)); if (!_call3108.ok) { _fbe3049 = _call3108; goto _fbfail3088; }
+    WVal _eqr3109 = _call3108.val;
+    WRes _pt3110 = w_tuple_get(_eqr3109, 0); if (!_pt3110.ok) { _fbe3049 = _pt3110; goto _fbfail3088; }
+    WVal _r3111 = _pt3110.val; (void)_r3111;
+    WRes _pt3112 = w_tuple_get(_eqr3109, 1); if (!_pt3112.ok) { _fbe3049 = _pt3112; goto _fbfail3088; }
+    WVal _c33113 = _pt3112.val; (void)_c33113;
+    WRes _add3114 = w_add(_av3104, w_str_new("); ", 3)); if (!_add3114.ok) { _fbe3049 = _add3114; goto _fbfail3088; }
+    WRes _add3115 = w_add(w_str_new(", ", 2), _add3114.val); if (!_add3115.ok) { _fbe3049 = _add3115; goto _fbfail3088; }
+    WRes _add3116 = w_add(_ov3097, _add3115.val); if (!_add3116.ok) { _fbe3049 = _add3116; goto _fbfail3088; }
+    WRes _add3117 = w_add(w_str_new(" = w_str_char_at(", 17), _add3116.val); if (!_add3117.ok) { _fbe3049 = _add3117; goto _fbfail3088; }
+    WRes _add3118 = w_add(_r3111, _add3117.val); if (!_add3118.ok) { _fbe3049 = _add3118; goto _fbfail3088; }
+    WRes _add3119 = w_add(w_str_new("WRes ", 5), _add3118.val); if (!_add3119.ok) { _fbe3049 = _add3119; goto _fbfail3088; }
+    WVal _ta3120[3] = {_c33113, _add3119.val, _r3111};
+    WRes _call3121 = w_call(env[3], w_tuple_new(3, _ta3120)); if (!_call3121.ok) { _fbe3049 = _call3121; goto _fbfail3088; }
+    WVal _c43122 = _call3121.val; (void)_c43122;
+    WRes _add3123 = w_add(_r3111, w_str_new(".val", 4)); if (!_add3123.ok) { _fbe3049 = _add3123; goto _fbfail3088; }
+    WVal _ta3124[2] = {_add3123.val, _c43122};
+    w_tx_commit(_fbtx3090);
+    _fbr3048 = w_tuple_new(2, _ta3124);
+    _fbo3050 = true;
+    goto _fbdone3089;
+    _fbfail3088: ;
+    w_tx_rollback(_fbtx3090);
+    _fbdone3089: ;
+    }
+    if (!_fbo3050) {
+    size_t _fbtx3127 = w_tx_begin();
+    WRes _eq3128 = w_eq_or_fail(_mn3044, w_str_new(".has", 4)); if (!_eq3128.ok) { _fbe3049 = _eq3128; goto _fbfail3125; }
+    WRes _fld3129 = w_field_get(_mc3015, ".left"); if (!_fld3129.ok) { _fbe3049 = _fld3129; goto _fbfail3125; }
+    WVal _ta3130[5] = {_fld3129.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3131 = w_call(_callEE26, w_tuple_new(5, _ta3130)); if (!_call3131.ok) { _fbe3049 = _call3131; goto _fbfail3125; }
+    WVal _eqr3132 = _call3131.val;
+    WRes _pt3133 = w_tuple_get(_eqr3132, 0); if (!_pt3133.ok) { _fbe3049 = _pt3133; goto _fbfail3125; }
+    WVal _ov3134 = _pt3133.val; (void)_ov3134;
+    WRes _pt3135 = w_tuple_get(_eqr3132, 1); if (!_pt3135.ok) { _fbe3049 = _pt3135; goto _fbfail3125; }
+    WVal _c13136 = _pt3135.val; (void)_c13136;
+    WVal _ta3137[5] = {_param24, _c13136, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3138 = w_call(_callEE26, w_tuple_new(5, _ta3137)); if (!_call3138.ok) { _fbe3049 = _call3138; goto _fbfail3125; }
+    WVal _eqr3139 = _call3138.val;
+    WRes _pt3140 = w_tuple_get(_eqr3139, 0); if (!_pt3140.ok) { _fbe3049 = _pt3140; goto _fbfail3125; }
+    WVal _av3141 = _pt3140.val; (void)_av3141;
+    WRes _pt3142 = w_tuple_get(_eqr3139, 1); if (!_pt3142.ok) { _fbe3049 = _pt3142; goto _fbfail3125; }
+    WVal _c23143 = _pt3142.val; (void)_c23143;
+    WVal _ta3144[2] = {_c23143, w_str_new("mhs", 3)};
+    WRes _call3145 = w_call(env[2], w_tuple_new(2, _ta3144)); if (!_call3145.ok) { _fbe3049 = _call3145; goto _fbfail3125; }
+    WVal _eqr3146 = _call3145.val;
+    WRes _pt3147 = w_tuple_get(_eqr3146, 0); if (!_pt3147.ok) { _fbe3049 = _pt3147; goto _fbfail3125; }
+    WVal _r3148 = _pt3147.val; (void)_r3148;
+    WRes _pt3149 = w_tuple_get(_eqr3146, 1); if (!_pt3149.ok) { _fbe3049 = _pt3149; goto _fbfail3125; }
+    WVal _c33150 = _pt3149.val; (void)_c33150;
+    WRes _add3151 = w_add(_av3141, w_str_new("); ", 3)); if (!_add3151.ok) { _fbe3049 = _add3151; goto _fbfail3125; }
+    WRes _add3152 = w_add(w_str_new(", ", 2), _add3151.val); if (!_add3152.ok) { _fbe3049 = _add3152; goto _fbfail3125; }
+    WRes _add3153 = w_add(_ov3134, _add3152.val); if (!_add3153.ok) { _fbe3049 = _add3153; goto _fbfail3125; }
+    WRes _add3154 = w_add(w_str_new(" = w_method_has(", 16), _add3153.val); if (!_add3154.ok) { _fbe3049 = _add3154; goto _fbfail3125; }
+    WRes _add3155 = w_add(_r3148, _add3154.val); if (!_add3155.ok) { _fbe3049 = _add3155; goto _fbfail3125; }
+    WRes _add3156 = w_add(w_str_new("WRes ", 5), _add3155.val); if (!_add3156.ok) { _fbe3049 = _add3156; goto _fbfail3125; }
+    WVal _ta3157[3] = {_c33150, _add3156.val, _r3148};
+    WRes _call3158 = w_call(env[3], w_tuple_new(3, _ta3157)); if (!_call3158.ok) { _fbe3049 = _call3158; goto _fbfail3125; }
+    WVal _c43159 = _call3158.val; (void)_c43159;
+    WRes _add3160 = w_add(_r3148, w_str_new(".val", 4)); if (!_add3160.ok) { _fbe3049 = _add3160; goto _fbfail3125; }
+    WVal _ta3161[2] = {_add3160.val, _c43159};
+    w_tx_commit(_fbtx3127);
+    _fbr3048 = w_tuple_new(2, _ta3161);
+    _fbo3050 = true;
+    goto _fbdone3126;
+    _fbfail3125: ;
+    w_tx_rollback(_fbtx3127);
+    _fbdone3126: ;
+    }
+    if (!_fbo3050) {
+    size_t _fbtx3164 = w_tx_begin();
+    WRes _eq3165 = w_eq_or_fail(_mn3044, w_str_new(".get", 4)); if (!_eq3165.ok) { _fbe3049 = _eq3165; goto _fbfail3162; }
+    WRes _fld3166 = w_field_get(_mc3015, ".left"); if (!_fld3166.ok) { _fbe3049 = _fld3166; goto _fbfail3162; }
+    WVal _ta3167[5] = {_fld3166.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3168 = w_call(_callEE26, w_tuple_new(5, _ta3167)); if (!_call3168.ok) { _fbe3049 = _call3168; goto _fbfail3162; }
+    WVal _eqr3169 = _call3168.val;
+    WRes _pt3170 = w_tuple_get(_eqr3169, 0); if (!_pt3170.ok) { _fbe3049 = _pt3170; goto _fbfail3162; }
+    WVal _ov3171 = _pt3170.val; (void)_ov3171;
+    WRes _pt3172 = w_tuple_get(_eqr3169, 1); if (!_pt3172.ok) { _fbe3049 = _pt3172; goto _fbfail3162; }
+    WVal _c13173 = _pt3172.val; (void)_c13173;
+    WVal _ta3174[5] = {_param24, _c13173, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3175 = w_call(_callEE26, w_tuple_new(5, _ta3174)); if (!_call3175.ok) { _fbe3049 = _call3175; goto _fbfail3162; }
+    WVal _eqr3176 = _call3175.val;
+    WRes _pt3177 = w_tuple_get(_eqr3176, 0); if (!_pt3177.ok) { _fbe3049 = _pt3177; goto _fbfail3162; }
+    WVal _av3178 = _pt3177.val; (void)_av3178;
+    WRes _pt3179 = w_tuple_get(_eqr3176, 1); if (!_pt3179.ok) { _fbe3049 = _pt3179; goto _fbfail3162; }
+    WVal _c23180 = _pt3179.val; (void)_c23180;
+    WVal _ta3181[2] = {_c23180, w_str_new("mgt", 3)};
+    WRes _call3182 = w_call(env[2], w_tuple_new(2, _ta3181)); if (!_call3182.ok) { _fbe3049 = _call3182; goto _fbfail3162; }
+    WVal _eqr3183 = _call3182.val;
+    WRes _pt3184 = w_tuple_get(_eqr3183, 0); if (!_pt3184.ok) { _fbe3049 = _pt3184; goto _fbfail3162; }
+    WVal _r3185 = _pt3184.val; (void)_r3185;
+    WRes _pt3186 = w_tuple_get(_eqr3183, 1); if (!_pt3186.ok) { _fbe3049 = _pt3186; goto _fbfail3162; }
+    WVal _c33187 = _pt3186.val; (void)_c33187;
+    WRes _add3188 = w_add(_av3178, w_str_new("); ", 3)); if (!_add3188.ok) { _fbe3049 = _add3188; goto _fbfail3162; }
+    WRes _add3189 = w_add(w_str_new(", ", 2), _add3188.val); if (!_add3189.ok) { _fbe3049 = _add3189; goto _fbfail3162; }
+    WRes _add3190 = w_add(_ov3171, _add3189.val); if (!_add3190.ok) { _fbe3049 = _add3190; goto _fbfail3162; }
+    WRes _add3191 = w_add(w_str_new(" = w_map_get(", 13), _add3190.val); if (!_add3191.ok) { _fbe3049 = _add3191; goto _fbfail3162; }
+    WRes _add3192 = w_add(_r3185, _add3191.val); if (!_add3192.ok) { _fbe3049 = _add3192; goto _fbfail3162; }
+    WRes _add3193 = w_add(w_str_new("WRes ", 5), _add3192.val); if (!_add3193.ok) { _fbe3049 = _add3193; goto _fbfail3162; }
+    WVal _ta3194[3] = {_c33187, _add3193.val, _r3185};
+    WRes _call3195 = w_call(env[3], w_tuple_new(3, _ta3194)); if (!_call3195.ok) { _fbe3049 = _call3195; goto _fbfail3162; }
+    WVal _c43196 = _call3195.val; (void)_c43196;
+    WRes _add3197 = w_add(_r3185, w_str_new(".val", 4)); if (!_add3197.ok) { _fbe3049 = _add3197; goto _fbfail3162; }
+    WVal _ta3198[2] = {_add3197.val, _c43196};
+    w_tx_commit(_fbtx3164);
+    _fbr3048 = w_tuple_new(2, _ta3198);
+    _fbo3050 = true;
+    goto _fbdone3163;
+    _fbfail3162: ;
+    w_tx_rollback(_fbtx3164);
+    _fbdone3163: ;
+    }
+    if (!_fbo3050) {
+    size_t _fbtx3201 = w_tx_begin();
+    WRes _eq3202 = w_eq_or_fail(_mn3044, w_str_new(".add", 4)); if (!_eq3202.ok) { _fbe3049 = _eq3202; goto _fbfail3199; }
+    WRes _fld3203 = w_field_get(_mc3015, ".left"); if (!_fld3203.ok) { _fbe3049 = _fld3203; goto _fbfail3199; }
+    WVal _ta3204[5] = {_fld3203.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3205 = w_call(_callEE26, w_tuple_new(5, _ta3204)); if (!_call3205.ok) { _fbe3049 = _call3205; goto _fbfail3199; }
+    WVal _eqr3206 = _call3205.val;
+    WRes _pt3207 = w_tuple_get(_eqr3206, 0); if (!_pt3207.ok) { _fbe3049 = _pt3207; goto _fbfail3199; }
+    WVal _ov3208 = _pt3207.val; (void)_ov3208;
+    WRes _pt3209 = w_tuple_get(_eqr3206, 1); if (!_pt3209.ok) { _fbe3049 = _pt3209; goto _fbfail3199; }
+    WVal _c13210 = _pt3209.val; (void)_c13210;
+    WVal _ta3211[5] = {_param24, _c13210, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3212 = w_call(_callEE26, w_tuple_new(5, _ta3211)); if (!_call3212.ok) { _fbe3049 = _call3212; goto _fbfail3199; }
+    WVal _eqr3213 = _call3212.val;
+    WRes _pt3214 = w_tuple_get(_eqr3213, 0); if (!_pt3214.ok) { _fbe3049 = _pt3214; goto _fbfail3199; }
+    WVal _av3215 = _pt3214.val; (void)_av3215;
+    WRes _pt3216 = w_tuple_get(_eqr3213, 1); if (!_pt3216.ok) { _fbe3049 = _pt3216; goto _fbfail3199; }
+    WVal _c23217 = _pt3216.val; (void)_c23217;
+    WVal _fba3218 = w_unit(); (void)_fba3218;
+    WVal _fbr3219 = w_unit();
+    WRes _fbe3220 = w_fail("fallback exhausted");
+    bool _fbo3221 = false;
+    if (!_fbo3221) {
+    size_t _fbtx3224 = w_tx_begin();
+    WRes _fld3225 = w_field_get(_mc3015, ".left"); if (!_fld3225.ok) { _fbe3220 = _fld3225; goto _fbfail3222; }
+    WRes _call3226 = w_call(g_isFreshContainerExpr, _fld3225.val); if (!_call3226.ok) { _fbe3220 = _call3226; goto _fbfail3222; }
+    WRes _eq3227 = w_eq_or_fail(_call3226.val, w_bool(true)); if (!_eq3227.ok) { _fbe3220 = _eq3227; goto _fbfail3222; }
+    w_tx_commit(_fbtx3224);
+    _fbr3219 = w_str_new("w_finset_add_uniq", 17);
+    _fbo3221 = true;
+    goto _fbdone3223;
+    _fbfail3222: ;
+    w_tx_rollback(_fbtx3224);
+    _fbdone3223: ;
+    }
+    if (!_fbo3221) {
+    _fbr3219 = w_str_new("w_finset_add", 12);
+    _fbo3221 = true;
+    }
+    if (!_fbo3221) { _fbe3049 = _fbe3220; goto _fbfail3199; }
+    (void)_fbr3219;
+    WVal _addFn3231 = _fbr3219; (void)_addFn3231;
+    WVal _ta3232[2] = {_c23217, w_str_new("mad", 3)};
+    WRes _call3233 = w_call(env[2], w_tuple_new(2, _ta3232)); if (!_call3233.ok) { _fbe3049 = _call3233; goto _fbfail3199; }
+    WVal _eqr3234 = _call3233.val;
+    WRes _pt3235 = w_tuple_get(_eqr3234, 0); if (!_pt3235.ok) { _fbe3049 = _pt3235; goto _fbfail3199; }
+    WVal _r3236 = _pt3235.val; (void)_r3236;
+    WRes _pt3237 = w_tuple_get(_eqr3234, 1); if (!_pt3237.ok) { _fbe3049 = _pt3237; goto _fbfail3199; }
+    WVal _c33238 = _pt3237.val; (void)_c33238;
+    WRes _add3239 = w_add(_av3215, w_str_new("); ", 3)); if (!_add3239.ok) { _fbe3049 = _add3239; goto _fbfail3199; }
+    WRes _add3240 = w_add(w_str_new(", ", 2), _add3239.val); if (!_add3240.ok) { _fbe3049 = _add3240; goto _fbfail3199; }
+    WRes _add3241 = w_add(_ov3208, _add3240.val); if (!_add3241.ok) { _fbe3049 = _add3241; goto _fbfail3199; }
+    WRes _add3242 = w_add(w_str_new("(", 1), _add3241.val); if (!_add3242.ok) { _fbe3049 = _add3242; goto _fbfail3199; }
+    WRes _add3243 = w_add(_addFn3231, _add3242.val); if (!_add3243.ok) { _fbe3049 = _add3243; goto _fbfail3199; }
+    WRes _add3244 = w_add(w_str_new(" = ", 3), _add3243.val); if (!_add3244.ok) { _fbe3049 = _add3244; goto _fbfail3199; }
+    WRes _add3245 = w_add(_r3236, _add3244.val); if (!_add3245.ok) { _fbe3049 = _add3245; goto _fbfail3199; }
+    WRes _add3246 = w_add(w_str_new("WRes ", 5), _add3245.val); if (!_add3246.ok) { _fbe3049 = _add3246; goto _fbfail3199; }
+    WVal _ta3247[3] = {_c33238, _add3246.val, _r3236};
+    WRes _call3248 = w_call(env[3], w_tuple_new(3, _ta3247)); if (!_call3248.ok) { _fbe3049 = _call3248; goto _fbfail3199; }
+    WVal _c43249 = _call3248.val; (void)_c43249;
+    WRes _add3250 = w_add(_r3236, w_str_new(".val", 4)); if (!_add3250.ok) { _fbe3049 = _add3250; goto _fbfail3199; }
+    WVal _ta3251[2] = {_add3250.val, _c43249};
+    w_tx_commit(_fbtx3201);
+    _fbr3048 = w_tuple_new(2, _ta3251);
+    _fbo3050 = true;
+    goto _fbdone3200;
+    _fbfail3199: ;
+    w_tx_rollback(_fbtx3201);
+    _fbdone3200: ;
+    }
+    if (!_fbo3050) {
+    size_t _fbtx3254 = w_tx_begin();
+    WRes _eq3255 = w_eq_or_fail(_mn3044, w_str_new(".put", 4)); if (!_eq3255.ok) { _fbe3049 = _eq3255; goto _fbfail3252; }
+    WRes _fld3256 = w_field_get(_parts3046, ".length"); if (!_fld3256.ok) { _fbe3049 = _fld3256; goto _fbfail3252; }
+    WRes _eq3257 = w_eq_or_fail(_fld3256.val, w_int(2LL)); if (!_eq3257.ok) { _fbe3049 = _eq3257; goto _fbfail3252; }
+    WRes _fld3258 = w_field_get(_mc3015, ".left"); if (!_fld3258.ok) { _fbe3049 = _fld3258; goto _fbfail3252; }
+    WVal _ta3259[5] = {_fld3258.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3260 = w_call(_callEE26, w_tuple_new(5, _ta3259)); if (!_call3260.ok) { _fbe3049 = _call3260; goto _fbfail3252; }
+    WVal _eqr3261 = _call3260.val;
+    WRes _pt3262 = w_tuple_get(_eqr3261, 0); if (!_pt3262.ok) { _fbe3049 = _pt3262; goto _fbfail3252; }
+    WVal _ov3263 = _pt3262.val; (void)_ov3263;
+    WRes _pt3264 = w_tuple_get(_eqr3261, 1); if (!_pt3264.ok) { _fbe3049 = _pt3264; goto _fbfail3252; }
+    WVal _c13265 = _pt3264.val; (void)_c13265;
+    WRes _mat3266 = w_list_at(_parts3046, w_int(0LL)); if (!_mat3266.ok) { _fbe3049 = _mat3266; goto _fbfail3252; }
+    WVal _ta3267[5] = {_mat3266.val, _c13265, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3268 = w_call(_callEE26, w_tuple_new(5, _ta3267)); if (!_call3268.ok) { _fbe3049 = _call3268; goto _fbfail3252; }
+    WVal _eqr3269 = _call3268.val;
+    WRes _pt3270 = w_tuple_get(_eqr3269, 0); if (!_pt3270.ok) { _fbe3049 = _pt3270; goto _fbfail3252; }
+    WVal _kv3271 = _pt3270.val; (void)_kv3271;
+    WRes _pt3272 = w_tuple_get(_eqr3269, 1); if (!_pt3272.ok) { _fbe3049 = _pt3272; goto _fbfail3252; }
+    WVal _c23273 = _pt3272.val; (void)_c23273;
+    WRes _mat3274 = w_list_at(_parts3046, w_int(1LL)); if (!_mat3274.ok) { _fbe3049 = _mat3274; goto _fbfail3252; }
+    WVal _ta3275[5] = {_mat3274.val, _c23273, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3276 = w_call(_callEE26, w_tuple_new(5, _ta3275)); if (!_call3276.ok) { _fbe3049 = _call3276; goto _fbfail3252; }
+    WVal _eqr3277 = _call3276.val;
+    WRes _pt3278 = w_tuple_get(_eqr3277, 0); if (!_pt3278.ok) { _fbe3049 = _pt3278; goto _fbfail3252; }
+    WVal _vv3279 = _pt3278.val; (void)_vv3279;
+    WRes _pt3280 = w_tuple_get(_eqr3277, 1); if (!_pt3280.ok) { _fbe3049 = _pt3280; goto _fbfail3252; }
+    WVal _c33281 = _pt3280.val; (void)_c33281;
+    WVal _fba3282 = w_unit(); (void)_fba3282;
+    WVal _fbr3283 = w_unit();
+    WRes _fbe3284 = w_fail("fallback exhausted");
+    bool _fbo3285 = false;
+    if (!_fbo3285) {
+    size_t _fbtx3288 = w_tx_begin();
+    WRes _fld3289 = w_field_get(_mc3015, ".left"); if (!_fld3289.ok) { _fbe3284 = _fld3289; goto _fbfail3286; }
+    WRes _call3290 = w_call(g_isFreshContainerExpr, _fld3289.val); if (!_call3290.ok) { _fbe3284 = _call3290; goto _fbfail3286; }
+    WRes _eq3291 = w_eq_or_fail(_call3290.val, w_bool(true)); if (!_eq3291.ok) { _fbe3284 = _eq3291; goto _fbfail3286; }
+    w_tx_commit(_fbtx3288);
+    _fbr3283 = w_str_new("w_map_put_uniq", 14);
+    _fbo3285 = true;
+    goto _fbdone3287;
+    _fbfail3286: ;
+    w_tx_rollback(_fbtx3288);
+    _fbdone3287: ;
+    }
+    if (!_fbo3285) {
+    _fbr3283 = w_str_new("w_map_put", 9);
+    _fbo3285 = true;
+    }
+    if (!_fbo3285) { _fbe3049 = _fbe3284; goto _fbfail3252; }
+    (void)_fbr3283;
+    WVal _putFn3295 = _fbr3283; (void)_putFn3295;
+    WVal _ta3296[2] = {_c33281, w_str_new("mpt", 3)};
+    WRes _call3297 = w_call(env[2], w_tuple_new(2, _ta3296)); if (!_call3297.ok) { _fbe3049 = _call3297; goto _fbfail3252; }
+    WVal _eqr3298 = _call3297.val;
+    WRes _pt3299 = w_tuple_get(_eqr3298, 0); if (!_pt3299.ok) { _fbe3049 = _pt3299; goto _fbfail3252; }
+    WVal _r3300 = _pt3299.val; (void)_r3300;
+    WRes _pt3301 = w_tuple_get(_eqr3298, 1); if (!_pt3301.ok) { _fbe3049 = _pt3301; goto _fbfail3252; }
+    WVal _c43302 = _pt3301.val; (void)_c43302;
+    WRes _add3303 = w_add(_vv3279, w_str_new("); ", 3)); if (!_add3303.ok) { _fbe3049 = _add3303; goto _fbfail3252; }
+    WRes _add3304 = w_add(w_str_new(", ", 2), _add3303.val); if (!_add3304.ok) { _fbe3049 = _add3304; goto _fbfail3252; }
+    WRes _add3305 = w_add(_kv3271, _add3304.val); if (!_add3305.ok) { _fbe3049 = _add3305; goto _fbfail3252; }
+    WRes _add3306 = w_add(w_str_new(", ", 2), _add3305.val); if (!_add3306.ok) { _fbe3049 = _add3306; goto _fbfail3252; }
+    WRes _add3307 = w_add(_ov3263, _add3306.val); if (!_add3307.ok) { _fbe3049 = _add3307; goto _fbfail3252; }
+    WRes _add3308 = w_add(w_str_new("(", 1), _add3307.val); if (!_add3308.ok) { _fbe3049 = _add3308; goto _fbfail3252; }
+    WRes _add3309 = w_add(_putFn3295, _add3308.val); if (!_add3309.ok) { _fbe3049 = _add3309; goto _fbfail3252; }
+    WRes _add3310 = w_add(w_str_new(" = ", 3), _add3309.val); if (!_add3310.ok) { _fbe3049 = _add3310; goto _fbfail3252; }
+    WRes _add3311 = w_add(_r3300, _add3310.val); if (!_add3311.ok) { _fbe3049 = _add3311; goto _fbfail3252; }
+    WRes _add3312 = w_add(w_str_new("WRes ", 5), _add3311.val); if (!_add3312.ok) { _fbe3049 = _add3312; goto _fbfail3252; }
+    WVal _ta3313[3] = {_c43302, _add3312.val, _r3300};
+    WRes _call3314 = w_call(env[3], w_tuple_new(3, _ta3313)); if (!_call3314.ok) { _fbe3049 = _call3314; goto _fbfail3252; }
+    WVal _c53315 = _call3314.val; (void)_c53315;
+    WRes _add3316 = w_add(_r3300, w_str_new(".val", 4)); if (!_add3316.ok) { _fbe3049 = _add3316; goto _fbfail3252; }
+    WVal _ta3317[2] = {_add3316.val, _c53315};
+    w_tx_commit(_fbtx3254);
+    _fbr3048 = w_tuple_new(2, _ta3317);
+    _fbo3050 = true;
+    goto _fbdone3253;
+    _fbfail3252: ;
+    w_tx_rollback(_fbtx3254);
+    _fbdone3253: ;
+    }
+    if (!_fbo3050) {
+    size_t _fbtx3320 = w_tx_begin();
+    WRes _eq3321 = w_eq_or_fail(_mn3044, w_str_new(".getOr", 6)); if (!_eq3321.ok) { _fbe3049 = _eq3321; goto _fbfail3318; }
+    WRes _fld3322 = w_field_get(_parts3046, ".length"); if (!_fld3322.ok) { _fbe3049 = _fld3322; goto _fbfail3318; }
+    WRes _eq3323 = w_eq_or_fail(_fld3322.val, w_int(2LL)); if (!_eq3323.ok) { _fbe3049 = _eq3323; goto _fbfail3318; }
+    WRes _fld3324 = w_field_get(_mc3015, ".left"); if (!_fld3324.ok) { _fbe3049 = _fld3324; goto _fbfail3318; }
+    WVal _ta3325[5] = {_fld3324.val, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3326 = w_call(_callEE26, w_tuple_new(5, _ta3325)); if (!_call3326.ok) { _fbe3049 = _call3326; goto _fbfail3318; }
+    WVal _eqr3327 = _call3326.val;
+    WRes _pt3328 = w_tuple_get(_eqr3327, 0); if (!_pt3328.ok) { _fbe3049 = _pt3328; goto _fbfail3318; }
+    WVal _ov3329 = _pt3328.val; (void)_ov3329;
+    WRes _pt3330 = w_tuple_get(_eqr3327, 1); if (!_pt3330.ok) { _fbe3049 = _pt3330; goto _fbfail3318; }
+    WVal _c13331 = _pt3330.val; (void)_c13331;
+    WRes _mat3332 = w_list_at(_parts3046, w_int(0LL)); if (!_mat3332.ok) { _fbe3049 = _mat3332; goto _fbfail3318; }
+    WVal _ta3333[5] = {_mat3332.val, _c13331, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3334 = w_call(_callEE26, w_tuple_new(5, _ta3333)); if (!_call3334.ok) { _fbe3049 = _call3334; goto _fbfail3318; }
+    WVal _eqr3335 = _call3334.val;
+    WRes _pt3336 = w_tuple_get(_eqr3335, 0); if (!_pt3336.ok) { _fbe3049 = _pt3336; goto _fbfail3318; }
+    WVal _kv3337 = _pt3336.val; (void)_kv3337;
+    WRes _pt3338 = w_tuple_get(_eqr3335, 1); if (!_pt3338.ok) { _fbe3049 = _pt3338; goto _fbfail3318; }
+    WVal _c23339 = _pt3338.val; (void)_c23339;
+    WRes _mat3340 = w_list_at(_parts3046, w_int(1LL)); if (!_mat3340.ok) { _fbe3049 = _mat3340; goto _fbfail3318; }
+    WVal _ta3341[5] = {_mat3340.val, _c23339, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3342 = w_call(_callEE26, w_tuple_new(5, _ta3341)); if (!_call3342.ok) { _fbe3049 = _call3342; goto _fbfail3318; }
+    WVal _eqr3343 = _call3342.val;
+    WRes _pt3344 = w_tuple_get(_eqr3343, 0); if (!_pt3344.ok) { _fbe3049 = _pt3344; goto _fbfail3318; }
+    WVal _dv3345 = _pt3344.val; (void)_dv3345;
+    WRes _pt3346 = w_tuple_get(_eqr3343, 1); if (!_pt3346.ok) { _fbe3049 = _pt3346; goto _fbfail3318; }
+    WVal _c33347 = _pt3346.val; (void)_c33347;
+    WVal _ta3348[2] = {_c33347, w_str_new("mgo", 3)};
+    WRes _call3349 = w_call(env[2], w_tuple_new(2, _ta3348)); if (!_call3349.ok) { _fbe3049 = _call3349; goto _fbfail3318; }
+    WVal _eqr3350 = _call3349.val;
+    WRes _pt3351 = w_tuple_get(_eqr3350, 0); if (!_pt3351.ok) { _fbe3049 = _pt3351; goto _fbfail3318; }
+    WVal _r3352 = _pt3351.val; (void)_r3352;
+    WRes _pt3353 = w_tuple_get(_eqr3350, 1); if (!_pt3353.ok) { _fbe3049 = _pt3353; goto _fbfail3318; }
+    WVal _c43354 = _pt3353.val; (void)_c43354;
+    WRes _add3355 = w_add(_dv3345, w_str_new("); ", 3)); if (!_add3355.ok) { _fbe3049 = _add3355; goto _fbfail3318; }
+    WRes _add3356 = w_add(w_str_new(", ", 2), _add3355.val); if (!_add3356.ok) { _fbe3049 = _add3356; goto _fbfail3318; }
+    WRes _add3357 = w_add(_kv3337, _add3356.val); if (!_add3357.ok) { _fbe3049 = _add3357; goto _fbfail3318; }
+    WRes _add3358 = w_add(w_str_new(", ", 2), _add3357.val); if (!_add3358.ok) { _fbe3049 = _add3358; goto _fbfail3318; }
+    WRes _add3359 = w_add(_ov3329, _add3358.val); if (!_add3359.ok) { _fbe3049 = _add3359; goto _fbfail3318; }
+    WRes _add3360 = w_add(w_str_new(" = w_map_get_or(", 16), _add3359.val); if (!_add3360.ok) { _fbe3049 = _add3360; goto _fbfail3318; }
+    WRes _add3361 = w_add(_r3352, _add3360.val); if (!_add3361.ok) { _fbe3049 = _add3361; goto _fbfail3318; }
+    WRes _add3362 = w_add(w_str_new("WRes ", 5), _add3361.val); if (!_add3362.ok) { _fbe3049 = _add3362; goto _fbfail3318; }
+    WVal _ta3363[3] = {_c43354, _add3362.val, _r3352};
+    WRes _call3364 = w_call(env[3], w_tuple_new(3, _ta3363)); if (!_call3364.ok) { _fbe3049 = _call3364; goto _fbfail3318; }
+    WVal _c53365 = _call3364.val; (void)_c53365;
+    WRes _add3366 = w_add(_r3352, w_str_new(".val", 4)); if (!_add3366.ok) { _fbe3049 = _add3366; goto _fbfail3318; }
+    WVal _ta3367[2] = {_add3366.val, _c53365};
+    w_tx_commit(_fbtx3320);
+    _fbr3048 = w_tuple_new(2, _ta3367);
+    _fbo3050 = true;
+    goto _fbdone3319;
+    _fbfail3318: ;
+    w_tx_rollback(_fbtx3320);
+    _fbdone3319: ;
+    }
+    if (!_fbo3050) {
+    WRes _bot3371 = w_fail("@⊥"); { _fbe3049 = _bot3371; goto _fbfail3368; }
+    _fbr3048 = w_unit();
+    _fbo3050 = true;
+    goto _fbdone3369;
+    _fbfail3368: ;
+    _fbdone3369: ;
+    }
+    if (!_fbo3050) { _fbe3038 = _fbe3049; goto _fbfail3040; }
+    (void)_fbr3048;
+    w_tx_commit(_fbtx3042);
+    _fbr3037 = _fbr3048;
+    _fbo3039 = true;
+    goto _fbdone3041;
+    _fbfail3040: ;
+    w_tx_rollback(_fbtx3042);
+    _fbdone3041: ;
+    }
+    if (!_fbo3039) {
+    WRes _bot3375 = w_fail("@⊥"); { _fbe3038 = _bot3375; goto _fbfail3372; }
+    _fbr3037 = w_unit();
+    _fbo3039 = true;
+    goto _fbdone3373;
+    _fbfail3372: ;
+    _fbdone3373: ;
+    }
+    if (!_fbo3039) { _fbe3009 = _fbe3038; goto _fbfail3011; }
+    (void)_fbr3037;
+    w_tx_commit(_fbtx3013);
+    _fbr3008 = _fbr3037;
+    _fbo3010 = true;
+    goto _fbdone3012;
+    _fbfail3011: ;
+    w_tx_rollback(_fbtx3013);
+    _fbdone3012: ;
+    }
+    if (!_fbo3010) {
+    WRes _bot3379 = w_fail("@⊥"); { _fbe3009 = _bot3379; goto _fbfail3376; }
+    _fbr3008 = w_unit();
+    _fbo3010 = true;
+    goto _fbdone3377;
+    _fbfail3376: ;
+    _fbdone3377: ;
+    }
+    if (!_fbo3010) { _fbe29 = _fbe3009; goto _fbfail3004; }
+    (void)_fbr3008;
+    w_tx_commit(_fbtx3006);
+    _fbr28 = _fbr3008;
     _fbo30 = true;
-    goto _fbdone3302;
-    _fbfail3301: ;
-    w_tx_rollback(_fbtx3303);
-    _fbdone3302: ;
+    goto _fbdone3005;
+    _fbfail3004: ;
+    w_tx_rollback(_fbtx3006);
+    _fbdone3005: ;
     }
     if (!_fbo30) {
-    size_t _fbtx3317 = w_tx_begin();
-    WRes _eq3318 = w_eq_or_fail(_isTail18, w_bool(true)); if (!_eq3318.ok) { _fbe29 = _eq3318; goto _fbfail3315; }
-    WRes _fld3319 = w_field_get(_ctx09, ".tcoName"); if (!_fld3319.ok) { _fbe29 = _fld3319; goto _fbfail3315; }
-    WRes _fld3320 = w_field_get(_fld3319.val, ".length"); if (!_fld3320.ok) { _fbe29 = _fld3320; goto _fbfail3315; }
-    WRes _cmp3321 = w_cmp_op(">", _fld3320.val, w_int(0LL), false); if (!_cmp3321.ok) { _fbe29 = _cmp3321; goto _fbfail3315; }
-    WVal _fba3322 = _fn21; (void)_fba3322;
-    WVal _fbr3323 = w_unit();
-    WRes _fbe3324 = w_fail("fallback exhausted");
-    bool _fbo3325 = false;
-    if (!_fbo3325) {
-    size_t _fbtx3328 = w_tx_begin();
-    WRes _vd3329 = w_deref(_fba3322); if (!_vd3329.ok) { _fbe3324 = _vd3329; goto _fbfail3326; }
-    if (_vd3329.val.tag != W_VARIANT || strcmp(_vd3329.val.as.var->tag, ".ident") != 0) { _fbe3324 = w_fail("variant mismatch"); goto _fbfail3326; }
-    WVal _fnm3330 = _vd3329.val.as.var->payload; (void)_fnm3330;
-    WRes _fld3331 = w_field_get(_ctx09, ".tcoName"); if (!_fld3331.ok) { _fbe3324 = _fld3331; goto _fbfail3326; }
-    WRes _eq3332 = w_eq_or_fail(_fnm3330, _fld3331.val); if (!_eq3332.ok) { _fbe3324 = _eq3332; goto _fbfail3326; }
-    w_tx_commit(_fbtx3328);
-    _fbr3323 = w_bool(true);
-    _fbo3325 = true;
-    goto _fbdone3327;
-    _fbfail3326: ;
-    w_tx_rollback(_fbtx3328);
-    _fbdone3327: ;
-    }
-    if (!_fbo3325) {
-    _fbr3323 = w_bool(false);
-    _fbo3325 = true;
-    }
-    if (!_fbo3325) { _fbe29 = _fbe3324; goto _fbfail3315; }
-    (void)_fbr3323;
-    WRes _eq3336 = w_eq_or_fail(_fbr3323, w_bool(true)); if (!_eq3336.ok) { _fbe29 = _eq3336; goto _fbfail3315; }
-    WVal _ta3337[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3338 = w_call(_callEE26, w_tuple_new(5, _ta3337)); if (!_call3338.ok) { _fbe29 = _call3338; goto _fbfail3315; }
-    WVal _eqr3339 = _call3338.val;
-    WRes _pt3340 = w_tuple_get(_eqr3339, 0); if (!_pt3340.ok) { _fbe29 = _pt3340; goto _fbfail3315; }
-    WVal _av3341 = _pt3340.val; (void)_av3341;
-    WRes _pt3342 = w_tuple_get(_eqr3339, 1); if (!_pt3342.ok) { _fbe29 = _pt3342; goto _fbfail3315; }
-    WVal _c13343 = _pt3342.val; (void)_c13343;
-    WRes _add3344 = w_add(_av3341, w_str_new("; goto _w_tco;", 14)); if (!_add3344.ok) { _fbe29 = _add3344; goto _fbfail3315; }
-    WRes _add3345 = w_add(w_str_new("arg = ", 6), _add3344.val); if (!_add3345.ok) { _fbe29 = _add3345; goto _fbfail3315; }
-    WVal _ta3346[2] = {_c13343, _add3345.val};
-    WRes _call3347 = w_call(env[4], w_tuple_new(2, _ta3346)); if (!_call3347.ok) { _fbe29 = _call3347; goto _fbfail3315; }
-    WVal _c23348 = _call3347.val; (void)_c23348;
-    WRes _fld3349 = w_field_get(_c23348, ".localsMap"); if (!_fld3349.ok) { _fbe29 = _fld3349; goto _fbfail3315; }
-    WRes _fld3350 = w_field_get(_c23348, ".lines"); if (!_fld3350.ok) { _fbe29 = _fld3350; goto _fbfail3315; }
-    WRes _fld3351 = w_field_get(_c23348, ".tmpCounter"); if (!_fld3351.ok) { _fbe29 = _fld3351; goto _fbfail3315; }
-    WRes _fld3352 = w_field_get(_c23348, ".ownerVar"); if (!_fld3352.ok) { _fbe29 = _fld3352; goto _fbfail3315; }
-    WRes _fld3353 = w_field_get(_c23348, ".failUsed"); if (!_fld3353.ok) { _fbe29 = _fld3353; goto _fbfail3315; }
-    WVal _ta3354[7] = {_c23348, _fld3349.val, _fld3350.val, _fld3351.val, _fld3352.val, _fld3353.val, w_bool(true)};
-    WRes _call3355 = w_call(env[10], w_tuple_new(7, _ta3354)); if (!_call3355.ok) { _fbe29 = _call3355; goto _fbfail3315; }
-    WVal _ta3356[2] = {w_str_new("w_unit()", 8), _call3355.val};
-    w_tx_commit(_fbtx3317);
-    _fbr28 = w_tuple_new(2, _ta3356);
+    size_t _fbtx3382 = w_tx_begin();
+    WRes _fld3383 = w_field_get(_ctx09, ".hasYieldAcc"); if (!_fld3383.ok) { _fbe29 = _fld3383; goto _fbfail3380; }
+    WRes _eq3384 = w_eq_or_fail(_fld3383.val, w_bool(false)); if (!_eq3384.ok) { _fbe29 = _eq3384; goto _fbfail3380; }
+    WRes _call3385 = w_call(env[8], _fn21); if (!_call3385.ok) { _fbe29 = _call3385; goto _fbfail3380; }
+    WVal _eqr3386 = _call3385.val;
+    WRes _pt3387 = w_tuple_get(_eqr3386, 0); if (!_pt3387.ok) { _fbe29 = _pt3387; goto _fbfail3380; }
+    WVal _okIn3388 = _pt3387.val; (void)_okIn3388;
+    WRes _pt3389 = w_tuple_get(_eqr3386, 1); if (!_pt3389.ok) { _fbe29 = _pt3389; goto _fbfail3380; }
+    WVal _inBrs3390 = _pt3389.val; (void)_inBrs3390;
+    WRes _eq3391 = w_eq_or_fail(_okIn3388, w_bool(true)); if (!_eq3391.ok) { _fbe29 = _eq3391; goto _fbfail3380; }
+    WVal _ta3392[5] = {_inBrs3390, _param24, _ctx09, _discard15, _isTail18};
+    WRes _call3393 = w_call(env[9], w_tuple_new(5, _ta3392)); if (!_call3393.ok) { _fbe29 = _call3393; goto _fbfail3380; }
+    w_tx_commit(_fbtx3382);
+    _fbr28 = _call3393.val;
     _fbo30 = true;
-    goto _fbdone3316;
-    _fbfail3315: ;
-    w_tx_rollback(_fbtx3317);
-    _fbdone3316: ;
+    goto _fbdone3381;
+    _fbfail3380: ;
+    w_tx_rollback(_fbtx3382);
+    _fbdone3381: ;
     }
     if (!_fbo30) {
-    WVal _ta3360[5] = {_fn21, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3361 = w_call(_callEE26, w_tuple_new(5, _ta3360)); if (!_call3361.ok) { _fbe29 = _call3361; goto _fbfail3357; }
-    WVal _eqr3362 = _call3361.val;
-    WRes _pt3363 = w_tuple_get(_eqr3362, 0); if (!_pt3363.ok) { _fbe29 = _pt3363; goto _fbfail3357; }
-    WVal _fv3364 = _pt3363.val; (void)_fv3364;
-    WRes _pt3365 = w_tuple_get(_eqr3362, 1); if (!_pt3365.ok) { _fbe29 = _pt3365; goto _fbfail3357; }
-    WVal _c13366 = _pt3365.val; (void)_c13366;
-    WVal _ta3367[5] = {_param24, _c13366, w_str_new("", 0), w_bool(false), w_bool(false)};
-    WRes _call3368 = w_call(_callEE26, w_tuple_new(5, _ta3367)); if (!_call3368.ok) { _fbe29 = _call3368; goto _fbfail3357; }
-    WVal _eqr3369 = _call3368.val;
-    WRes _pt3370 = w_tuple_get(_eqr3369, 0); if (!_pt3370.ok) { _fbe29 = _pt3370; goto _fbfail3357; }
-    WVal _av3371 = _pt3370.val; (void)_av3371;
-    WRes _pt3372 = w_tuple_get(_eqr3369, 1); if (!_pt3372.ok) { _fbe29 = _pt3372; goto _fbfail3357; }
-    WVal _c23373 = _pt3372.val; (void)_c23373;
-    WVal _ta3374[2] = {_c23373, w_str_new("call", 4)};
-    WRes _call3375 = w_call(env[2], w_tuple_new(2, _ta3374)); if (!_call3375.ok) { _fbe29 = _call3375; goto _fbfail3357; }
-    WVal _eqr3376 = _call3375.val;
-    WRes _pt3377 = w_tuple_get(_eqr3376, 0); if (!_pt3377.ok) { _fbe29 = _pt3377; goto _fbfail3357; }
-    WVal _r3378 = _pt3377.val; (void)_r3378;
-    WRes _pt3379 = w_tuple_get(_eqr3376, 1); if (!_pt3379.ok) { _fbe29 = _pt3379; goto _fbfail3357; }
-    WVal _c33380 = _pt3379.val; (void)_c33380;
-    WRes _add3381 = w_add(_av3371, w_str_new("); ", 3)); if (!_add3381.ok) { _fbe29 = _add3381; goto _fbfail3357; }
-    WRes _add3382 = w_add(w_str_new(", ", 2), _add3381.val); if (!_add3382.ok) { _fbe29 = _add3382; goto _fbfail3357; }
-    WRes _add3383 = w_add(_fv3364, _add3382.val); if (!_add3383.ok) { _fbe29 = _add3383; goto _fbfail3357; }
-    WRes _add3384 = w_add(w_str_new(" = w_call(", 10), _add3383.val); if (!_add3384.ok) { _fbe29 = _add3384; goto _fbfail3357; }
-    WRes _add3385 = w_add(_r3378, _add3384.val); if (!_add3385.ok) { _fbe29 = _add3385; goto _fbfail3357; }
-    WRes _add3386 = w_add(w_str_new("WRes ", 5), _add3385.val); if (!_add3386.ok) { _fbe29 = _add3386; goto _fbfail3357; }
-    WVal _ta3387[3] = {_c33380, _add3386.val, _r3378};
-    WRes _call3388 = w_call(env[3], w_tuple_new(3, _ta3387)); if (!_call3388.ok) { _fbe29 = _call3388; goto _fbfail3357; }
-    WVal _c43389 = _call3388.val; (void)_c43389;
-    WRes _add3390 = w_add(_r3378, w_str_new(".val", 4)); if (!_add3390.ok) { _fbe29 = _add3390; goto _fbfail3357; }
-    WVal _ta3391[2] = {_add3390.val, _c43389};
-    _fbr28 = w_tuple_new(2, _ta3391);
+    size_t _fbtx3396 = w_tx_begin();
+    WRes _eq3397 = w_eq_or_fail(_isTail18, w_bool(true)); if (!_eq3397.ok) { _fbe29 = _eq3397; goto _fbfail3394; }
+    WRes _fld3398 = w_field_get(_ctx09, ".tcoName"); if (!_fld3398.ok) { _fbe29 = _fld3398; goto _fbfail3394; }
+    WRes _fld3399 = w_field_get(_fld3398.val, ".length"); if (!_fld3399.ok) { _fbe29 = _fld3399; goto _fbfail3394; }
+    WRes _cmp3400 = w_cmp_op(">", _fld3399.val, w_int(0LL), false); if (!_cmp3400.ok) { _fbe29 = _cmp3400; goto _fbfail3394; }
+    WVal _fba3401 = _fn21; (void)_fba3401;
+    WVal _fbr3402 = w_unit();
+    WRes _fbe3403 = w_fail("fallback exhausted");
+    bool _fbo3404 = false;
+    if (!_fbo3404) {
+    size_t _fbtx3407 = w_tx_begin();
+    WRes _vd3408 = w_deref(_fba3401); if (!_vd3408.ok) { _fbe3403 = _vd3408; goto _fbfail3405; }
+    if (_vd3408.val.tag != W_VARIANT || strcmp(_vd3408.val.as.var->tag, ".ident") != 0) { _fbe3403 = w_fail("variant mismatch"); goto _fbfail3405; }
+    WVal _fnm3409 = _vd3408.val.as.var->payload; (void)_fnm3409;
+    WRes _fld3410 = w_field_get(_ctx09, ".tcoName"); if (!_fld3410.ok) { _fbe3403 = _fld3410; goto _fbfail3405; }
+    WRes _eq3411 = w_eq_or_fail(_fnm3409, _fld3410.val); if (!_eq3411.ok) { _fbe3403 = _eq3411; goto _fbfail3405; }
+    w_tx_commit(_fbtx3407);
+    _fbr3402 = w_bool(true);
+    _fbo3404 = true;
+    goto _fbdone3406;
+    _fbfail3405: ;
+    w_tx_rollback(_fbtx3407);
+    _fbdone3406: ;
+    }
+    if (!_fbo3404) {
+    _fbr3402 = w_bool(false);
+    _fbo3404 = true;
+    }
+    if (!_fbo3404) { _fbe29 = _fbe3403; goto _fbfail3394; }
+    (void)_fbr3402;
+    WRes _eq3415 = w_eq_or_fail(_fbr3402, w_bool(true)); if (!_eq3415.ok) { _fbe29 = _eq3415; goto _fbfail3394; }
+    WVal _ta3416[5] = {_param24, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3417 = w_call(_callEE26, w_tuple_new(5, _ta3416)); if (!_call3417.ok) { _fbe29 = _call3417; goto _fbfail3394; }
+    WVal _eqr3418 = _call3417.val;
+    WRes _pt3419 = w_tuple_get(_eqr3418, 0); if (!_pt3419.ok) { _fbe29 = _pt3419; goto _fbfail3394; }
+    WVal _av3420 = _pt3419.val; (void)_av3420;
+    WRes _pt3421 = w_tuple_get(_eqr3418, 1); if (!_pt3421.ok) { _fbe29 = _pt3421; goto _fbfail3394; }
+    WVal _c13422 = _pt3421.val; (void)_c13422;
+    WRes _add3423 = w_add(_av3420, w_str_new("; goto _w_tco;", 14)); if (!_add3423.ok) { _fbe29 = _add3423; goto _fbfail3394; }
+    WRes _add3424 = w_add(w_str_new("arg = ", 6), _add3423.val); if (!_add3424.ok) { _fbe29 = _add3424; goto _fbfail3394; }
+    WVal _ta3425[2] = {_c13422, _add3424.val};
+    WRes _call3426 = w_call(env[4], w_tuple_new(2, _ta3425)); if (!_call3426.ok) { _fbe29 = _call3426; goto _fbfail3394; }
+    WVal _c23427 = _call3426.val; (void)_c23427;
+    WRes _fld3428 = w_field_get(_c23427, ".localsMap"); if (!_fld3428.ok) { _fbe29 = _fld3428; goto _fbfail3394; }
+    WRes _fld3429 = w_field_get(_c23427, ".lines"); if (!_fld3429.ok) { _fbe29 = _fld3429; goto _fbfail3394; }
+    WRes _fld3430 = w_field_get(_c23427, ".tmpCounter"); if (!_fld3430.ok) { _fbe29 = _fld3430; goto _fbfail3394; }
+    WRes _fld3431 = w_field_get(_c23427, ".ownerVar"); if (!_fld3431.ok) { _fbe29 = _fld3431; goto _fbfail3394; }
+    WRes _fld3432 = w_field_get(_c23427, ".failUsed"); if (!_fld3432.ok) { _fbe29 = _fld3432; goto _fbfail3394; }
+    WVal _ta3433[7] = {_c23427, _fld3428.val, _fld3429.val, _fld3430.val, _fld3431.val, _fld3432.val, w_bool(true)};
+    WRes _call3434 = w_call(env[10], w_tuple_new(7, _ta3433)); if (!_call3434.ok) { _fbe29 = _call3434; goto _fbfail3394; }
+    WVal _ta3435[2] = {w_str_new("w_unit()", 8), _call3434.val};
+    w_tx_commit(_fbtx3396);
+    _fbr28 = w_tuple_new(2, _ta3435);
     _fbo30 = true;
-    goto _fbdone3358;
-    _fbfail3357: ;
-    _fbdone3358: ;
+    goto _fbdone3395;
+    _fbfail3394: ;
+    w_tx_rollback(_fbtx3396);
+    _fbdone3395: ;
+    }
+    if (!_fbo30) {
+    WVal _ta3439[5] = {_fn21, _ctx09, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3440 = w_call(_callEE26, w_tuple_new(5, _ta3439)); if (!_call3440.ok) { _fbe29 = _call3440; goto _fbfail3436; }
+    WVal _eqr3441 = _call3440.val;
+    WRes _pt3442 = w_tuple_get(_eqr3441, 0); if (!_pt3442.ok) { _fbe29 = _pt3442; goto _fbfail3436; }
+    WVal _fv3443 = _pt3442.val; (void)_fv3443;
+    WRes _pt3444 = w_tuple_get(_eqr3441, 1); if (!_pt3444.ok) { _fbe29 = _pt3444; goto _fbfail3436; }
+    WVal _c13445 = _pt3444.val; (void)_c13445;
+    WVal _ta3446[5] = {_param24, _c13445, w_str_new("", 0), w_bool(false), w_bool(false)};
+    WRes _call3447 = w_call(_callEE26, w_tuple_new(5, _ta3446)); if (!_call3447.ok) { _fbe29 = _call3447; goto _fbfail3436; }
+    WVal _eqr3448 = _call3447.val;
+    WRes _pt3449 = w_tuple_get(_eqr3448, 0); if (!_pt3449.ok) { _fbe29 = _pt3449; goto _fbfail3436; }
+    WVal _av3450 = _pt3449.val; (void)_av3450;
+    WRes _pt3451 = w_tuple_get(_eqr3448, 1); if (!_pt3451.ok) { _fbe29 = _pt3451; goto _fbfail3436; }
+    WVal _c23452 = _pt3451.val; (void)_c23452;
+    WVal _ta3453[2] = {_c23452, w_str_new("call", 4)};
+    WRes _call3454 = w_call(env[2], w_tuple_new(2, _ta3453)); if (!_call3454.ok) { _fbe29 = _call3454; goto _fbfail3436; }
+    WVal _eqr3455 = _call3454.val;
+    WRes _pt3456 = w_tuple_get(_eqr3455, 0); if (!_pt3456.ok) { _fbe29 = _pt3456; goto _fbfail3436; }
+    WVal _r3457 = _pt3456.val; (void)_r3457;
+    WRes _pt3458 = w_tuple_get(_eqr3455, 1); if (!_pt3458.ok) { _fbe29 = _pt3458; goto _fbfail3436; }
+    WVal _c33459 = _pt3458.val; (void)_c33459;
+    WRes _add3460 = w_add(_av3450, w_str_new("); ", 3)); if (!_add3460.ok) { _fbe29 = _add3460; goto _fbfail3436; }
+    WRes _add3461 = w_add(w_str_new(", ", 2), _add3460.val); if (!_add3461.ok) { _fbe29 = _add3461; goto _fbfail3436; }
+    WRes _add3462 = w_add(_fv3443, _add3461.val); if (!_add3462.ok) { _fbe29 = _add3462; goto _fbfail3436; }
+    WRes _add3463 = w_add(w_str_new(" = w_call(", 10), _add3462.val); if (!_add3463.ok) { _fbe29 = _add3463; goto _fbfail3436; }
+    WRes _add3464 = w_add(_r3457, _add3463.val); if (!_add3464.ok) { _fbe29 = _add3464; goto _fbfail3436; }
+    WRes _add3465 = w_add(w_str_new("WRes ", 5), _add3464.val); if (!_add3465.ok) { _fbe29 = _add3465; goto _fbfail3436; }
+    WVal _ta3466[3] = {_c33459, _add3465.val, _r3457};
+    WRes _call3467 = w_call(env[3], w_tuple_new(3, _ta3466)); if (!_call3467.ok) { _fbe29 = _call3467; goto _fbfail3436; }
+    WVal _c43468 = _call3467.val; (void)_c43468;
+    WRes _add3469 = w_add(_r3457, w_str_new(".val", 4)); if (!_add3469.ok) { _fbe29 = _add3469; goto _fbfail3436; }
+    WVal _ta3470[2] = {_add3469.val, _c43468};
+    _fbr28 = w_tuple_new(2, _ta3470);
+    _fbo30 = true;
+    goto _fbdone3437;
+    _fbfail3436: ;
+    _fbdone3437: ;
     }
     if (!_fbo30) return _fbe29;
     (void)_fbr28;
-    WRes _retd3392 = w_deref(_fbr28); if (!_retd3392.ok) { return _retd3392; }
-    return w_ok(_retd3392.val);
+    WRes _retd3471 = w_deref(_fbr28); if (!_retd3471.ok) { return _retd3471; }
+    return w_ok(_retd3471.val);
 }
 static WRes w_for_body_280(WVal *env, WVal arg) {
     (void)env; (void)arg;
@@ -108756,310 +108875,65 @@ static WRes w_evalVal_753(WVal *env, WVal arg) {
     }
     if (!_fbo172) {
     size_t _fbtx308 = w_tx_begin();
-    WVal _fba309 = w_unit(); (void)_fba309;
-    WVal _fbr310 = w_unit();
-    WRes _fbe311 = w_fail("fallback exhausted");
-    bool _fbo312 = false;
-    if (!_fbo312) {
-    size_t _fbtx315 = w_tx_begin();
-    WRes _eq316 = w_eq_or_fail(_op12, g_T_OP_ADD); if (!_eq316.ok) { _fbe311 = _eq316; goto _fbfail313; }
-    w_tx_commit(_fbtx315);
-    _fbr310 = w_bool(true);
-    _fbo312 = true;
-    goto _fbdone314;
-    _fbfail313: ;
-    w_tx_rollback(_fbtx315);
-    _fbdone314: ;
+    WRes _eq309 = w_eq_or_fail(_op12, g_T_OP_NEG); if (!_eq309.ok) { _fbe171 = _eq309; goto _fbfail306; }
+    WRes _fld310 = w_field_get(_cp168, ".right"); if (!_fld310.ok) { _fbe171 = _fld310; goto _fbfail306; }
+    WVal _ta311[2] = {_fld310.val, _env6};
+    WRes _call312 = w_call(_ev8, w_tuple_new(2, _ta311)); if (!_call312.ok) { _fbe171 = _call312; goto _fbfail306; }
+    WVal _ra313 = _call312.val; (void)_ra313;
+    WVal _fba314 = w_unit(); (void)_fba314;
+    WVal _fbr315 = w_unit();
+    WRes _fbe316 = w_fail("fallback exhausted");
+    bool _fbo317 = false;
+    if (!_fbo317) {
+    size_t _fbtx320 = w_tx_begin();
+    WRes _fld321 = w_field_get(_ra313, ".ok"); if (!_fld321.ok) { _fbe316 = _fld321; goto _fbfail318; }
+    WRes _eq322 = w_eq_or_fail(_fld321.val, w_bool(false)); if (!_eq322.ok) { _fbe316 = _eq322; goto _fbfail318; }
+    w_tx_commit(_fbtx320);
+    _fbr315 = _bad15;
+    _fbo317 = true;
+    goto _fbdone319;
+    _fbfail318: ;
+    w_tx_rollback(_fbtx320);
+    _fbdone319: ;
     }
-    if (!_fbo312) {
-    size_t _fbtx319 = w_tx_begin();
-    WRes _eq320 = w_eq_or_fail(_op12, g_T_OP_SUB); if (!_eq320.ok) { _fbe311 = _eq320; goto _fbfail317; }
-    w_tx_commit(_fbtx319);
-    _fbr310 = w_bool(true);
-    _fbo312 = true;
-    goto _fbdone318;
-    _fbfail317: ;
-    w_tx_rollback(_fbtx319);
-    _fbdone318: ;
+    if (!_fbo317) {
+    WRes _fld326 = w_field_get(_ra313, ".val"); if (!_fld326.ok) { _fbe316 = _fld326; goto _fbfail323; }
+    WVal _fba327 = _fld326.val; (void)_fba327;
+    WVal _fbr328 = w_unit();
+    WRes _fbe329 = w_fail("fallback exhausted");
+    bool _fbo330 = false;
+    if (!_fbo330) {
+    size_t _fbtx333 = w_tx_begin();
+    WRes _vd334 = w_deref(_fba327); if (!_vd334.ok) { _fbe329 = _vd334; goto _fbfail331; }
+    if (_vd334.val.tag != W_VARIANT || strcmp(_vd334.val.as.var->tag, ".vInt") != 0) { _fbe329 = w_fail("variant mismatch"); goto _fbfail331; }
+    WVal _vi335 = _vd334.val.as.var->payload; (void)_vi335;
+    WRes _ar336 = w_sub(w_int(0LL), _vi335); if (!_ar336.ok) { _fbe329 = _ar336; goto _fbfail331; }
+    const char *_sn337[2] = {"ok", "val"};
+    WVal _sv338[2] = {w_bool(true), w_variant_new("TlaVal", ".vInt", _ar336.val)};
+    w_tx_commit(_fbtx333);
+    _fbr328 = w_struct_new("TlaValRes", 2, _sn337, _sv338);
+    _fbo330 = true;
+    goto _fbdone332;
+    _fbfail331: ;
+    w_tx_rollback(_fbtx333);
+    _fbdone332: ;
     }
-    if (!_fbo312) {
-    size_t _fbtx323 = w_tx_begin();
-    WRes _eq324 = w_eq_or_fail(_op12, g_T_OP_MUL); if (!_eq324.ok) { _fbe311 = _eq324; goto _fbfail321; }
-    w_tx_commit(_fbtx323);
-    _fbr310 = w_bool(true);
-    _fbo312 = true;
-    goto _fbdone322;
-    _fbfail321: ;
-    w_tx_rollback(_fbtx323);
-    _fbdone322: ;
+    if (!_fbo330) {
+    _fbr328 = _bad15;
+    _fbo330 = true;
     }
-    if (!_fbo312) {
-    size_t _fbtx327 = w_tx_begin();
-    WRes _eq328 = w_eq_or_fail(_op12, g_T_OP_DIV); if (!_eq328.ok) { _fbe311 = _eq328; goto _fbfail325; }
-    w_tx_commit(_fbtx327);
-    _fbr310 = w_bool(true);
-    _fbo312 = true;
-    goto _fbdone326;
-    _fbfail325: ;
-    w_tx_rollback(_fbtx327);
-    _fbdone326: ;
+    if (!_fbo330) { _fbe316 = _fbe329; goto _fbfail323; }
+    (void)_fbr328;
+    _fbr315 = _fbr328;
+    _fbo317 = true;
+    goto _fbdone324;
+    _fbfail323: ;
+    _fbdone324: ;
     }
-    if (!_fbo312) {
-    size_t _fbtx331 = w_tx_begin();
-    WRes _eq332 = w_eq_or_fail(_op12, g_T_OP_POW); if (!_eq332.ok) { _fbe311 = _eq332; goto _fbfail329; }
-    w_tx_commit(_fbtx331);
-    _fbr310 = w_bool(true);
-    _fbo312 = true;
-    goto _fbdone330;
-    _fbfail329: ;
-    w_tx_rollback(_fbtx331);
-    _fbdone330: ;
-    }
-    if (!_fbo312) {
-    _fbr310 = w_bool(false);
-    _fbo312 = true;
-    }
-    if (!_fbo312) { _fbe171 = _fbe311; goto _fbfail306; }
-    (void)_fbr310;
-    WRes _eq336 = w_eq_or_fail(_fbr310, w_bool(true)); if (!_eq336.ok) { _fbe171 = _eq336; goto _fbfail306; }
-    WRes _fld337 = w_field_get(_cp168, ".right"); if (!_fld337.ok) { _fbe171 = _fld337; goto _fbfail306; }
-    WRes _call338 = w_call(g_tFlattenTuple, _fld337.val); if (!_call338.ok) { _fbe171 = _call338; goto _fbfail306; }
-    WVal _ms339 = _call338.val; (void)_ms339;
-    WRes _mat340 = w_list_at(_ms339, w_int(0LL)); if (!_mat340.ok) { _fbe171 = _mat340; goto _fbfail306; }
-    WVal _ta341[2] = {_mat340.val, _env6};
-    WRes _call342 = w_call(_ev8, w_tuple_new(2, _ta341)); if (!_call342.ok) { _fbe171 = _call342; goto _fbfail306; }
-    WVal _rl343 = _call342.val; (void)_rl343;
-    WVal _fba344 = w_unit(); (void)_fba344;
-    WVal _fbr345 = w_unit();
-    WRes _fbe346 = w_fail("fallback exhausted");
-    bool _fbo347 = false;
-    if (!_fbo347) {
-    size_t _fbtx350 = w_tx_begin();
-    WRes _fld351 = w_field_get(_rl343, ".ok"); if (!_fld351.ok) { _fbe346 = _fld351; goto _fbfail348; }
-    WRes _eq352 = w_eq_or_fail(_fld351.val, w_bool(false)); if (!_eq352.ok) { _fbe346 = _eq352; goto _fbfail348; }
-    w_tx_commit(_fbtx350);
-    _fbr345 = _bad15;
-    _fbo347 = true;
-    goto _fbdone349;
-    _fbfail348: ;
-    w_tx_rollback(_fbtx350);
-    _fbdone349: ;
-    }
-    if (!_fbo347) {
-    WRes _mat356 = w_list_at(_ms339, w_int(1LL)); if (!_mat356.ok) { _fbe346 = _mat356; goto _fbfail353; }
-    WVal _ta357[2] = {_mat356.val, _env6};
-    WRes _call358 = w_call(_ev8, w_tuple_new(2, _ta357)); if (!_call358.ok) { _fbe346 = _call358; goto _fbfail353; }
-    WVal _rr359 = _call358.val; (void)_rr359;
-    WVal _fba360 = w_unit(); (void)_fba360;
-    WVal _fbr361 = w_unit();
-    WRes _fbe362 = w_fail("fallback exhausted");
-    bool _fbo363 = false;
-    if (!_fbo363) {
-    size_t _fbtx366 = w_tx_begin();
-    WRes _fld367 = w_field_get(_rr359, ".ok"); if (!_fld367.ok) { _fbe362 = _fld367; goto _fbfail364; }
-    WRes _eq368 = w_eq_or_fail(_fld367.val, w_bool(false)); if (!_eq368.ok) { _fbe362 = _eq368; goto _fbfail364; }
-    w_tx_commit(_fbtx366);
-    _fbr361 = _bad15;
-    _fbo363 = true;
-    goto _fbdone365;
-    _fbfail364: ;
-    w_tx_rollback(_fbtx366);
-    _fbdone365: ;
-    }
-    if (!_fbo363) {
-    WRes _fld372 = w_field_get(_rl343, ".val"); if (!_fld372.ok) { _fbe362 = _fld372; goto _fbfail369; }
-    WVal _fba373 = _fld372.val; (void)_fba373;
-    WVal _fbr374 = w_unit();
-    WRes _fbe375 = w_fail("fallback exhausted");
-    bool _fbo376 = false;
-    if (!_fbo376) {
-    size_t _fbtx379 = w_tx_begin();
-    WRes _vd380 = w_deref(_fba373); if (!_vd380.ok) { _fbe375 = _vd380; goto _fbfail377; }
-    if (_vd380.val.tag != W_VARIANT || strcmp(_vd380.val.as.var->tag, ".vInt") != 0) { _fbe375 = w_fail("variant mismatch"); goto _fbfail377; }
-    WVal _li381 = _vd380.val.as.var->payload; (void)_li381;
-    WRes _fld382 = w_field_get(_rr359, ".val"); if (!_fld382.ok) { _fbe375 = _fld382; goto _fbfail377; }
-    WVal _fba383 = _fld382.val; (void)_fba383;
-    WVal _fbr384 = w_unit();
-    WRes _fbe385 = w_fail("fallback exhausted");
-    bool _fbo386 = false;
-    if (!_fbo386) {
-    size_t _fbtx389 = w_tx_begin();
-    WRes _vd390 = w_deref(_fba383); if (!_vd390.ok) { _fbe385 = _vd390; goto _fbfail387; }
-    if (_vd390.val.tag != W_VARIANT || strcmp(_vd390.val.as.var->tag, ".vInt") != 0) { _fbe385 = w_fail("variant mismatch"); goto _fbfail387; }
-    WVal _ri391 = _vd390.val.as.var->payload; (void)_ri391;
-    WVal _fba392 = w_unit(); (void)_fba392;
-    WVal _fbr393 = w_unit();
-    WRes _fbe394 = w_fail("fallback exhausted");
-    bool _fbo395 = false;
-    if (!_fbo395) {
-    size_t _fbtx398 = w_tx_begin();
-    WRes _eq399 = w_eq_or_fail(_op12, g_T_OP_ADD); if (!_eq399.ok) { _fbe394 = _eq399; goto _fbfail396; }
-    WRes _add400 = w_add(_li381, _ri391); if (!_add400.ok) { _fbe394 = _add400; goto _fbfail396; }
-    w_tx_commit(_fbtx398);
-    _fbr393 = _add400.val;
-    _fbo395 = true;
-    goto _fbdone397;
-    _fbfail396: ;
-    w_tx_rollback(_fbtx398);
-    _fbdone397: ;
-    }
-    if (!_fbo395) {
-    size_t _fbtx403 = w_tx_begin();
-    WRes _eq404 = w_eq_or_fail(_op12, g_T_OP_SUB); if (!_eq404.ok) { _fbe394 = _eq404; goto _fbfail401; }
-    WRes _ar405 = w_sub(_li381, _ri391); if (!_ar405.ok) { _fbe394 = _ar405; goto _fbfail401; }
-    w_tx_commit(_fbtx403);
-    _fbr393 = _ar405.val;
-    _fbo395 = true;
-    goto _fbdone402;
-    _fbfail401: ;
-    w_tx_rollback(_fbtx403);
-    _fbdone402: ;
-    }
-    if (!_fbo395) {
-    size_t _fbtx408 = w_tx_begin();
-    WRes _eq409 = w_eq_or_fail(_op12, g_T_OP_MUL); if (!_eq409.ok) { _fbe394 = _eq409; goto _fbfail406; }
-    WRes _ar410 = w_mul(_li381, _ri391); if (!_ar410.ok) { _fbe394 = _ar410; goto _fbfail406; }
-    w_tx_commit(_fbtx408);
-    _fbr393 = _ar410.val;
-    _fbo395 = true;
-    goto _fbdone407;
-    _fbfail406: ;
-    w_tx_rollback(_fbtx408);
-    _fbdone407: ;
-    }
-    if (!_fbo395) {
-    size_t _fbtx413 = w_tx_begin();
-    WRes _eq414 = w_eq_or_fail(_op12, g_T_OP_POW); if (!_eq414.ok) { _fbe394 = _eq414; goto _fbfail411; }
-    WVal _ta415[2] = {_li381, _ri391};
-    WRes _call416 = w_call(g_tIntPow, w_tuple_new(2, _ta415)); if (!_call416.ok) { _fbe394 = _call416; goto _fbfail411; }
-    w_tx_commit(_fbtx413);
-    _fbr393 = _call416.val;
-    _fbo395 = true;
-    goto _fbdone412;
-    _fbfail411: ;
-    w_tx_rollback(_fbtx413);
-    _fbdone412: ;
-    }
-    if (!_fbo395) {
-    WRes _ar420 = w_div(_li381, _ri391); if (!_ar420.ok) { _fbe394 = _ar420; goto _fbfail417; }
-    _fbr393 = _ar420.val;
-    _fbo395 = true;
-    goto _fbdone418;
-    _fbfail417: ;
-    _fbdone418: ;
-    }
-    if (!_fbo395) { _fbe385 = _fbe394; goto _fbfail387; }
-    (void)_fbr393;
-    WVal _resI421 = _fbr393; (void)_resI421;
-    const char *_sn422[2] = {"ok", "val"};
-    WVal _sv423[2] = {w_bool(true), w_variant_new("TlaVal", ".vInt", _resI421)};
-    w_tx_commit(_fbtx389);
-    _fbr384 = w_struct_new("TlaValRes", 2, _sn422, _sv423);
-    _fbo386 = true;
-    goto _fbdone388;
-    _fbfail387: ;
-    w_tx_rollback(_fbtx389);
-    _fbdone388: ;
-    }
-    if (!_fbo386) {
-    _fbr384 = _bad15;
-    _fbo386 = true;
-    }
-    if (!_fbo386) { _fbe375 = _fbe385; goto _fbfail377; }
-    (void)_fbr384;
-    w_tx_commit(_fbtx379);
-    _fbr374 = _fbr384;
-    _fbo376 = true;
-    goto _fbdone378;
-    _fbfail377: ;
-    w_tx_rollback(_fbtx379);
-    _fbdone378: ;
-    }
-    if (!_fbo376) {
-    size_t _fbtx429 = w_tx_begin();
-    WRes _vd430 = w_deref(_fba373); if (!_vd430.ok) { _fbe375 = _vd430; goto _fbfail427; }
-    if (_vd430.val.tag != W_VARIANT || strcmp(_vd430.val.as.var->tag, ".vStr") != 0) { _fbe375 = w_fail("variant mismatch"); goto _fbfail427; }
-    WVal _ls431 = _vd430.val.as.var->payload; (void)_ls431;
-    WRes _fld432 = w_field_get(_rr359, ".val"); if (!_fld432.ok) { _fbe375 = _fld432; goto _fbfail427; }
-    WVal _fba433 = _fld432.val; (void)_fba433;
-    WVal _fbr434 = w_unit();
-    WRes _fbe435 = w_fail("fallback exhausted");
-    bool _fbo436 = false;
-    if (!_fbo436) {
-    size_t _fbtx439 = w_tx_begin();
-    WRes _vd440 = w_deref(_fba433); if (!_vd440.ok) { _fbe435 = _vd440; goto _fbfail437; }
-    if (_vd440.val.tag != W_VARIANT || strcmp(_vd440.val.as.var->tag, ".vStr") != 0) { _fbe435 = w_fail("variant mismatch"); goto _fbfail437; }
-    WVal _rs441 = _vd440.val.as.var->payload; (void)_rs441;
-    WVal _fba442 = w_unit(); (void)_fba442;
-    WVal _fbr443 = w_unit();
-    WRes _fbe444 = w_fail("fallback exhausted");
-    bool _fbo445 = false;
-    if (!_fbo445) {
-    size_t _fbtx448 = w_tx_begin();
-    WRes _eq449 = w_eq_or_fail(_op12, g_T_OP_ADD); if (!_eq449.ok) { _fbe444 = _eq449; goto _fbfail446; }
-    WRes _add450 = w_add(_ls431, _rs441); if (!_add450.ok) { _fbe444 = _add450; goto _fbfail446; }
-    const char *_sn451[2] = {"ok", "val"};
-    WVal _sv452[2] = {w_bool(true), w_variant_new("TlaVal", ".vStr", _add450.val)};
-    w_tx_commit(_fbtx448);
-    _fbr443 = w_struct_new("TlaValRes", 2, _sn451, _sv452);
-    _fbo445 = true;
-    goto _fbdone447;
-    _fbfail446: ;
-    w_tx_rollback(_fbtx448);
-    _fbdone447: ;
-    }
-    if (!_fbo445) {
-    _fbr443 = _bad15;
-    _fbo445 = true;
-    }
-    if (!_fbo445) { _fbe435 = _fbe444; goto _fbfail437; }
-    (void)_fbr443;
-    w_tx_commit(_fbtx439);
-    _fbr434 = _fbr443;
-    _fbo436 = true;
-    goto _fbdone438;
-    _fbfail437: ;
-    w_tx_rollback(_fbtx439);
-    _fbdone438: ;
-    }
-    if (!_fbo436) {
-    _fbr434 = _bad15;
-    _fbo436 = true;
-    }
-    if (!_fbo436) { _fbe375 = _fbe435; goto _fbfail427; }
-    (void)_fbr434;
-    w_tx_commit(_fbtx429);
-    _fbr374 = _fbr434;
-    _fbo376 = true;
-    goto _fbdone428;
-    _fbfail427: ;
-    w_tx_rollback(_fbtx429);
-    _fbdone428: ;
-    }
-    if (!_fbo376) {
-    _fbr374 = _bad15;
-    _fbo376 = true;
-    }
-    if (!_fbo376) { _fbe362 = _fbe375; goto _fbfail369; }
-    (void)_fbr374;
-    _fbr361 = _fbr374;
-    _fbo363 = true;
-    goto _fbdone370;
-    _fbfail369: ;
-    _fbdone370: ;
-    }
-    if (!_fbo363) { _fbe346 = _fbe362; goto _fbfail353; }
-    (void)_fbr361;
-    _fbr345 = _fbr361;
-    _fbo347 = true;
-    goto _fbdone354;
-    _fbfail353: ;
-    _fbdone354: ;
-    }
-    if (!_fbo347) { _fbe171 = _fbe346; goto _fbfail306; }
-    (void)_fbr345;
+    if (!_fbo317) { _fbe171 = _fbe316; goto _fbfail306; }
+    (void)_fbr315;
     w_tx_commit(_fbtx308);
-    _fbr170 = _fbr345;
+    _fbr170 = _fbr315;
     _fbo172 = true;
     goto _fbdone307;
     _fbfail306: ;
@@ -109067,237 +108941,474 @@ static WRes w_evalVal_753(WVal *env, WVal arg) {
     _fbdone307: ;
     }
     if (!_fbo172) {
-    WRes _fld465 = w_field_get(_cp168, ".right"); if (!_fld465.ok) { _fbe171 = _fld465; goto _fbfail462; }
-    WRes _call466 = w_call(g_unwrapLevel, _fld465.val); if (!_call466.ok) { _fbe171 = _call466; goto _fbfail462; }
-    WVal _fba467 = _call466.val; (void)_fba467;
-    WVal _fbr468 = w_unit();
-    WRes _fbe469 = w_fail("fallback exhausted");
-    bool _fbo470 = false;
-    if (!_fbo470) {
-    size_t _fbtx473 = w_tx_begin();
-    WRes _vd474 = w_deref(_fba467); if (!_vd474.ok) { _fbe469 = _vd474; goto _fbfail471; }
-    if (_vd474.val.tag != W_VARIANT || strcmp(_vd474.val.as.var->tag, ".literal") != 0) { _fbe469 = w_fail("variant mismatch"); goto _fbfail471; }
-    WVal _lc475 = _vd474.val.as.var->payload; (void)_lc475;
-    w_tx_commit(_fbtx473);
-    _fbr468 = _lc475;
-    _fbo470 = true;
-    goto _fbdone472;
-    _fbfail471: ;
-    w_tx_rollback(_fbtx473);
-    _fbdone472: ;
+    size_t _fbtx344 = w_tx_begin();
+    WVal _fba345 = w_unit(); (void)_fba345;
+    WVal _fbr346 = w_unit();
+    WRes _fbe347 = w_fail("fallback exhausted");
+    bool _fbo348 = false;
+    if (!_fbo348) {
+    size_t _fbtx351 = w_tx_begin();
+    WRes _eq352 = w_eq_or_fail(_op12, g_T_OP_ADD); if (!_eq352.ok) { _fbe347 = _eq352; goto _fbfail349; }
+    w_tx_commit(_fbtx351);
+    _fbr346 = w_bool(true);
+    _fbo348 = true;
+    goto _fbdone350;
+    _fbfail349: ;
+    w_tx_rollback(_fbtx351);
+    _fbdone350: ;
     }
-    if (!_fbo470) {
-    _fbr468 = w_str_new("", 0);
-    _fbo470 = true;
+    if (!_fbo348) {
+    size_t _fbtx355 = w_tx_begin();
+    WRes _eq356 = w_eq_or_fail(_op12, g_T_OP_SUB); if (!_eq356.ok) { _fbe347 = _eq356; goto _fbfail353; }
+    w_tx_commit(_fbtx355);
+    _fbr346 = w_bool(true);
+    _fbo348 = true;
+    goto _fbdone354;
+    _fbfail353: ;
+    w_tx_rollback(_fbtx355);
+    _fbdone354: ;
     }
-    if (!_fbo470) { _fbe171 = _fbe469; goto _fbfail462; }
-    (void)_fbr468;
-    WVal _dotLit479 = _fbr468; (void)_dotLit479;
-    WVal _fba480 = w_unit(); (void)_fba480;
-    WVal _fbr481 = w_unit();
-    WRes _fbe482 = w_fail("fallback exhausted");
-    bool _fbo483 = false;
-    if (!_fbo483) {
-    size_t _fbtx486 = w_tx_begin();
-    WRes _bi487 = w_str_starts_with(_dotLit479, w_str_new(".", 1)); if (!_bi487.ok) { _fbe482 = _bi487; goto _fbfail484; }
-    WRes _eq488 = w_eq_or_fail(_bi487.val, w_bool(true)); if (!_eq488.ok) { _fbe482 = _eq488; goto _fbfail484; }
-    WRes _fld489 = w_field_get(_dotLit479, ".length"); if (!_fld489.ok) { _fbe482 = _fld489; goto _fbfail484; }
-    WRes _bi490 = w_str_slice(_dotLit479, w_int(1LL), _fld489.val); if (!_bi490.ok) { _fbe482 = _bi490; goto _fbfail484; }
-    WVal _attr491 = _bi490.val; (void)_attr491;
-    WRes _fld492 = w_field_get(_cp168, ".left"); if (!_fld492.ok) { _fbe482 = _fld492; goto _fbfail484; }
-    WRes _call493 = w_call(g_unwrapLevel, _fld492.val); if (!_call493.ok) { _fbe482 = _call493; goto _fbfail484; }
-    WVal _fba494 = _call493.val; (void)_fba494;
-    WVal _fbr495 = w_unit();
-    WRes _fbe496 = w_fail("fallback exhausted");
-    bool _fbo497 = false;
-    if (!_fbo497) {
-    size_t _fbtx500 = w_tx_begin();
-    WRes _vd501 = w_deref(_fba494); if (!_vd501.ok) { _fbe496 = _vd501; goto _fbfail498; }
-    if (_vd501.val.tag != W_VARIANT || strcmp(_vd501.val.as.var->tag, ".ident") != 0) { _fbe496 = w_fail("variant mismatch"); goto _fbfail498; }
-    WVal _nm502 = _vd501.val.as.var->payload; (void)_nm502;
-    w_tx_commit(_fbtx500);
-    _fbr495 = _nm502;
-    _fbo497 = true;
-    goto _fbdone499;
-    _fbfail498: ;
-    w_tx_rollback(_fbtx500);
-    _fbdone499: ;
+    if (!_fbo348) {
+    size_t _fbtx359 = w_tx_begin();
+    WRes _eq360 = w_eq_or_fail(_op12, g_T_OP_MUL); if (!_eq360.ok) { _fbe347 = _eq360; goto _fbfail357; }
+    w_tx_commit(_fbtx359);
+    _fbr346 = w_bool(true);
+    _fbo348 = true;
+    goto _fbdone358;
+    _fbfail357: ;
+    w_tx_rollback(_fbtx359);
+    _fbdone358: ;
     }
-    if (!_fbo497) {
-    _fbr495 = w_str_new("", 0);
-    _fbo497 = true;
+    if (!_fbo348) {
+    size_t _fbtx363 = w_tx_begin();
+    WRes _eq364 = w_eq_or_fail(_op12, g_T_OP_DIV); if (!_eq364.ok) { _fbe347 = _eq364; goto _fbfail361; }
+    w_tx_commit(_fbtx363);
+    _fbr346 = w_bool(true);
+    _fbo348 = true;
+    goto _fbdone362;
+    _fbfail361: ;
+    w_tx_rollback(_fbtx363);
+    _fbdone362: ;
     }
-    if (!_fbo497) { _fbe482 = _fbe496; goto _fbfail484; }
-    (void)_fbr495;
-    WVal _fnNm506 = _fbr495; (void)_fnNm506;
-    WVal _fba507 = w_unit(); (void)_fba507;
-    WVal _fbr508 = w_unit();
-    WRes _fbe509 = w_fail("fallback exhausted");
-    bool _fbo510 = false;
-    if (!_fbo510) {
-    size_t _fbtx513 = w_tx_begin();
-    WRes _eq514 = w_eq_or_fail(_fnNm506, w_str_new("Bool", 4)); if (!_eq514.ok) { _fbe509 = _eq514; goto _fbfail511; }
-    WRes _eq515 = w_eq_or_fail(_attr491, w_str_new("true", 4)); if (!_eq515.ok) { _fbe509 = _eq515; goto _fbfail511; }
-    const char *_sn516[2] = {"ok", "val"};
-    WVal _sv517[2] = {w_bool(true), w_variant_new("TlaVal", ".vBool", w_bool(true))};
-    w_tx_commit(_fbtx513);
-    _fbr508 = w_struct_new("TlaValRes", 2, _sn516, _sv517);
-    _fbo510 = true;
-    goto _fbdone512;
-    _fbfail511: ;
-    w_tx_rollback(_fbtx513);
-    _fbdone512: ;
+    if (!_fbo348) {
+    size_t _fbtx367 = w_tx_begin();
+    WRes _eq368 = w_eq_or_fail(_op12, g_T_OP_POW); if (!_eq368.ok) { _fbe347 = _eq368; goto _fbfail365; }
+    w_tx_commit(_fbtx367);
+    _fbr346 = w_bool(true);
+    _fbo348 = true;
+    goto _fbdone366;
+    _fbfail365: ;
+    w_tx_rollback(_fbtx367);
+    _fbdone366: ;
     }
-    if (!_fbo510) {
-    size_t _fbtx520 = w_tx_begin();
-    WRes _eq521 = w_eq_or_fail(_fnNm506, w_str_new("Bool", 4)); if (!_eq521.ok) { _fbe509 = _eq521; goto _fbfail518; }
-    WRes _eq522 = w_eq_or_fail(_attr491, w_str_new("false", 5)); if (!_eq522.ok) { _fbe509 = _eq522; goto _fbfail518; }
-    const char *_sn523[2] = {"ok", "val"};
-    WVal _sv524[2] = {w_bool(true), w_variant_new("TlaVal", ".vBool", w_bool(false))};
-    w_tx_commit(_fbtx520);
-    _fbr508 = w_struct_new("TlaValRes", 2, _sn523, _sv524);
-    _fbo510 = true;
-    goto _fbdone519;
-    _fbfail518: ;
-    w_tx_rollback(_fbtx520);
-    _fbdone519: ;
+    if (!_fbo348) {
+    _fbr346 = w_bool(false);
+    _fbo348 = true;
     }
-    if (!_fbo510) {
-    size_t _fbtx527 = w_tx_begin();
-    WRes _eq528 = w_eq_or_fail(_fnNm506, w_str_new("Nat", 3)); if (!_eq528.ok) { _fbe509 = _eq528; goto _fbfail525; }
-    WRes _eq529 = w_eq_or_fail(_attr491, w_str_new("zero", 4)); if (!_eq529.ok) { _fbe509 = _eq529; goto _fbfail525; }
-    const char *_sn530[2] = {"ok", "val"};
-    WVal _sv531[2] = {w_bool(true), w_variant_new("TlaVal", ".vInt", w_int(0LL))};
-    w_tx_commit(_fbtx527);
-    _fbr508 = w_struct_new("TlaValRes", 2, _sn530, _sv531);
-    _fbo510 = true;
-    goto _fbdone526;
-    _fbfail525: ;
-    w_tx_rollback(_fbtx527);
-    _fbdone526: ;
+    if (!_fbo348) { _fbe171 = _fbe347; goto _fbfail342; }
+    (void)_fbr346;
+    WRes _eq372 = w_eq_or_fail(_fbr346, w_bool(true)); if (!_eq372.ok) { _fbe171 = _eq372; goto _fbfail342; }
+    WRes _fld373 = w_field_get(_cp168, ".right"); if (!_fld373.ok) { _fbe171 = _fld373; goto _fbfail342; }
+    WRes _call374 = w_call(g_tFlattenTuple, _fld373.val); if (!_call374.ok) { _fbe171 = _call374; goto _fbfail342; }
+    WVal _ms375 = _call374.val; (void)_ms375;
+    WRes _mat376 = w_list_at(_ms375, w_int(0LL)); if (!_mat376.ok) { _fbe171 = _mat376; goto _fbfail342; }
+    WVal _ta377[2] = {_mat376.val, _env6};
+    WRes _call378 = w_call(_ev8, w_tuple_new(2, _ta377)); if (!_call378.ok) { _fbe171 = _call378; goto _fbfail342; }
+    WVal _rl379 = _call378.val; (void)_rl379;
+    WVal _fba380 = w_unit(); (void)_fba380;
+    WVal _fbr381 = w_unit();
+    WRes _fbe382 = w_fail("fallback exhausted");
+    bool _fbo383 = false;
+    if (!_fbo383) {
+    size_t _fbtx386 = w_tx_begin();
+    WRes _fld387 = w_field_get(_rl379, ".ok"); if (!_fld387.ok) { _fbe382 = _fld387; goto _fbfail384; }
+    WRes _eq388 = w_eq_or_fail(_fld387.val, w_bool(false)); if (!_eq388.ok) { _fbe382 = _eq388; goto _fbfail384; }
+    w_tx_commit(_fbtx386);
+    _fbr381 = _bad15;
+    _fbo383 = true;
+    goto _fbdone385;
+    _fbfail384: ;
+    w_tx_rollback(_fbtx386);
+    _fbdone385: ;
     }
-    if (!_fbo510) {
-    WRes _fld535 = w_field_get(_cp168, ".left"); if (!_fld535.ok) { _fbe509 = _fld535; goto _fbfail532; }
-    WVal _ta536[2] = {_fld535.val, _env6};
-    WRes _call537 = w_call(_ev8, w_tuple_new(2, _ta536)); if (!_call537.ok) { _fbe509 = _call537; goto _fbfail532; }
-    WVal _ro538 = _call537.val; (void)_ro538;
-    WVal _fba539 = w_unit(); (void)_fba539;
-    WVal _fbr540 = w_unit();
-    WRes _fbe541 = w_fail("fallback exhausted");
-    bool _fbo542 = false;
-    if (!_fbo542) {
-    size_t _fbtx545 = w_tx_begin();
-    WRes _fld546 = w_field_get(_ro538, ".ok"); if (!_fld546.ok) { _fbe541 = _fld546; goto _fbfail543; }
-    WRes _eq547 = w_eq_or_fail(_fld546.val, w_bool(false)); if (!_eq547.ok) { _fbe541 = _eq547; goto _fbfail543; }
-    w_tx_commit(_fbtx545);
-    _fbr540 = _bad15;
-    _fbo542 = true;
-    goto _fbdone544;
-    _fbfail543: ;
-    w_tx_rollback(_fbtx545);
-    _fbdone544: ;
+    if (!_fbo383) {
+    WRes _mat392 = w_list_at(_ms375, w_int(1LL)); if (!_mat392.ok) { _fbe382 = _mat392; goto _fbfail389; }
+    WVal _ta393[2] = {_mat392.val, _env6};
+    WRes _call394 = w_call(_ev8, w_tuple_new(2, _ta393)); if (!_call394.ok) { _fbe382 = _call394; goto _fbfail389; }
+    WVal _rr395 = _call394.val; (void)_rr395;
+    WVal _fba396 = w_unit(); (void)_fba396;
+    WVal _fbr397 = w_unit();
+    WRes _fbe398 = w_fail("fallback exhausted");
+    bool _fbo399 = false;
+    if (!_fbo399) {
+    size_t _fbtx402 = w_tx_begin();
+    WRes _fld403 = w_field_get(_rr395, ".ok"); if (!_fld403.ok) { _fbe398 = _fld403; goto _fbfail400; }
+    WRes _eq404 = w_eq_or_fail(_fld403.val, w_bool(false)); if (!_eq404.ok) { _fbe398 = _eq404; goto _fbfail400; }
+    w_tx_commit(_fbtx402);
+    _fbr397 = _bad15;
+    _fbo399 = true;
+    goto _fbdone401;
+    _fbfail400: ;
+    w_tx_rollback(_fbtx402);
+    _fbdone401: ;
     }
-    if (!_fbo542) {
-    WRes _fld551 = w_field_get(_ro538, ".val"); if (!_fld551.ok) { _fbe541 = _fld551; goto _fbfail548; }
-    WVal _fba552 = _fld551.val; (void)_fba552;
-    WVal _fbr553 = w_unit();
-    WRes _fbe554 = w_fail("fallback exhausted");
-    bool _fbo555 = false;
-    if (!_fbo555) {
-    size_t _fbtx558 = w_tx_begin();
-    WRes _vd559 = w_deref(_fba552); if (!_vd559.ok) { _fbe554 = _vd559; goto _fbfail556; }
-    if (_vd559.val.tag != W_VARIANT || strcmp(_vd559.val.as.var->tag, ".vState") != 0) { _fbe554 = w_fail("variant mismatch"); goto _fbfail556; }
-    WVal _st560 = _vd559.val.as.var->payload; (void)_st560;
-    WVal _fba561 = w_unit(); (void)_fba561;
-    WVal _fbr562 = w_unit();
-    WRes _fbe563 = w_fail("fallback exhausted");
-    bool _fbo564 = false;
-    if (!_fbo564) {
-    size_t _fbtx567 = w_tx_begin();
-    WRes _fld568 = w_field_get(_st560, ".fields"); if (!_fld568.ok) { _fbe563 = _fld568; goto _fbfail565; }
-    WRes _mhs569 = w_method_has(_fld568.val, _attr491); if (!_mhs569.ok) { _fbe563 = _mhs569; goto _fbfail565; }
-    WRes _eq570 = w_eq_or_fail(_mhs569.val, w_bool(true)); if (!_eq570.ok) { _fbe563 = _eq570; goto _fbfail565; }
-    WRes _fld571 = w_field_get(_st560, ".fields"); if (!_fld571.ok) { _fbe563 = _fld571; goto _fbfail565; }
-    WRes _mgt572 = w_map_get(_fld571.val, _attr491); if (!_mgt572.ok) { _fbe563 = _mgt572; goto _fbfail565; }
-    const char *_sn573[2] = {"ok", "val"};
-    WVal _sv574[2] = {w_bool(true), _mgt572.val};
-    w_tx_commit(_fbtx567);
-    _fbr562 = w_struct_new("TlaValRes", 2, _sn573, _sv574);
-    _fbo564 = true;
-    goto _fbdone566;
-    _fbfail565: ;
-    w_tx_rollback(_fbtx567);
-    _fbdone566: ;
+    if (!_fbo399) {
+    WRes _fld408 = w_field_get(_rl379, ".val"); if (!_fld408.ok) { _fbe398 = _fld408; goto _fbfail405; }
+    WVal _fba409 = _fld408.val; (void)_fba409;
+    WVal _fbr410 = w_unit();
+    WRes _fbe411 = w_fail("fallback exhausted");
+    bool _fbo412 = false;
+    if (!_fbo412) {
+    size_t _fbtx415 = w_tx_begin();
+    WRes _vd416 = w_deref(_fba409); if (!_vd416.ok) { _fbe411 = _vd416; goto _fbfail413; }
+    if (_vd416.val.tag != W_VARIANT || strcmp(_vd416.val.as.var->tag, ".vInt") != 0) { _fbe411 = w_fail("variant mismatch"); goto _fbfail413; }
+    WVal _li417 = _vd416.val.as.var->payload; (void)_li417;
+    WRes _fld418 = w_field_get(_rr395, ".val"); if (!_fld418.ok) { _fbe411 = _fld418; goto _fbfail413; }
+    WVal _fba419 = _fld418.val; (void)_fba419;
+    WVal _fbr420 = w_unit();
+    WRes _fbe421 = w_fail("fallback exhausted");
+    bool _fbo422 = false;
+    if (!_fbo422) {
+    size_t _fbtx425 = w_tx_begin();
+    WRes _vd426 = w_deref(_fba419); if (!_vd426.ok) { _fbe421 = _vd426; goto _fbfail423; }
+    if (_vd426.val.tag != W_VARIANT || strcmp(_vd426.val.as.var->tag, ".vInt") != 0) { _fbe421 = w_fail("variant mismatch"); goto _fbfail423; }
+    WVal _ri427 = _vd426.val.as.var->payload; (void)_ri427;
+    WVal _fba428 = w_unit(); (void)_fba428;
+    WVal _fbr429 = w_unit();
+    WRes _fbe430 = w_fail("fallback exhausted");
+    bool _fbo431 = false;
+    if (!_fbo431) {
+    size_t _fbtx434 = w_tx_begin();
+    WRes _eq435 = w_eq_or_fail(_op12, g_T_OP_ADD); if (!_eq435.ok) { _fbe430 = _eq435; goto _fbfail432; }
+    WRes _add436 = w_add(_li417, _ri427); if (!_add436.ok) { _fbe430 = _add436; goto _fbfail432; }
+    w_tx_commit(_fbtx434);
+    _fbr429 = _add436.val;
+    _fbo431 = true;
+    goto _fbdone433;
+    _fbfail432: ;
+    w_tx_rollback(_fbtx434);
+    _fbdone433: ;
     }
-    if (!_fbo564) {
-    _fbr562 = _bad15;
-    _fbo564 = true;
+    if (!_fbo431) {
+    size_t _fbtx439 = w_tx_begin();
+    WRes _eq440 = w_eq_or_fail(_op12, g_T_OP_SUB); if (!_eq440.ok) { _fbe430 = _eq440; goto _fbfail437; }
+    WRes _ar441 = w_sub(_li417, _ri427); if (!_ar441.ok) { _fbe430 = _ar441; goto _fbfail437; }
+    w_tx_commit(_fbtx439);
+    _fbr429 = _ar441.val;
+    _fbo431 = true;
+    goto _fbdone438;
+    _fbfail437: ;
+    w_tx_rollback(_fbtx439);
+    _fbdone438: ;
     }
-    if (!_fbo564) { _fbe554 = _fbe563; goto _fbfail556; }
-    (void)_fbr562;
-    w_tx_commit(_fbtx558);
-    _fbr553 = _fbr562;
-    _fbo555 = true;
-    goto _fbdone557;
-    _fbfail556: ;
-    w_tx_rollback(_fbtx558);
-    _fbdone557: ;
+    if (!_fbo431) {
+    size_t _fbtx444 = w_tx_begin();
+    WRes _eq445 = w_eq_or_fail(_op12, g_T_OP_MUL); if (!_eq445.ok) { _fbe430 = _eq445; goto _fbfail442; }
+    WRes _ar446 = w_mul(_li417, _ri427); if (!_ar446.ok) { _fbe430 = _ar446; goto _fbfail442; }
+    w_tx_commit(_fbtx444);
+    _fbr429 = _ar446.val;
+    _fbo431 = true;
+    goto _fbdone443;
+    _fbfail442: ;
+    w_tx_rollback(_fbtx444);
+    _fbdone443: ;
     }
-    if (!_fbo555) {
-    _fbr553 = _bad15;
-    _fbo555 = true;
+    if (!_fbo431) {
+    size_t _fbtx449 = w_tx_begin();
+    WRes _eq450 = w_eq_or_fail(_op12, g_T_OP_POW); if (!_eq450.ok) { _fbe430 = _eq450; goto _fbfail447; }
+    WVal _ta451[2] = {_li417, _ri427};
+    WRes _call452 = w_call(g_tIntPow, w_tuple_new(2, _ta451)); if (!_call452.ok) { _fbe430 = _call452; goto _fbfail447; }
+    w_tx_commit(_fbtx449);
+    _fbr429 = _call452.val;
+    _fbo431 = true;
+    goto _fbdone448;
+    _fbfail447: ;
+    w_tx_rollback(_fbtx449);
+    _fbdone448: ;
     }
-    if (!_fbo555) { _fbe541 = _fbe554; goto _fbfail548; }
-    (void)_fbr553;
-    _fbr540 = _fbr553;
-    _fbo542 = true;
-    goto _fbdone549;
-    _fbfail548: ;
-    _fbdone549: ;
+    if (!_fbo431) {
+    WRes _ar456 = w_div(_li417, _ri427); if (!_ar456.ok) { _fbe430 = _ar456; goto _fbfail453; }
+    _fbr429 = _ar456.val;
+    _fbo431 = true;
+    goto _fbdone454;
+    _fbfail453: ;
+    _fbdone454: ;
     }
-    if (!_fbo542) { _fbe509 = _fbe541; goto _fbfail532; }
-    (void)_fbr540;
-    _fbr508 = _fbr540;
-    _fbo510 = true;
-    goto _fbdone533;
-    _fbfail532: ;
-    _fbdone533: ;
+    if (!_fbo431) { _fbe421 = _fbe430; goto _fbfail423; }
+    (void)_fbr429;
+    WVal _resI457 = _fbr429; (void)_resI457;
+    const char *_sn458[2] = {"ok", "val"};
+    WVal _sv459[2] = {w_bool(true), w_variant_new("TlaVal", ".vInt", _resI457)};
+    w_tx_commit(_fbtx425);
+    _fbr420 = w_struct_new("TlaValRes", 2, _sn458, _sv459);
+    _fbo422 = true;
+    goto _fbdone424;
+    _fbfail423: ;
+    w_tx_rollback(_fbtx425);
+    _fbdone424: ;
     }
-    if (!_fbo510) { _fbe482 = _fbe509; goto _fbfail484; }
-    (void)_fbr508;
-    w_tx_commit(_fbtx486);
-    _fbr481 = _fbr508;
-    _fbo483 = true;
-    goto _fbdone485;
-    _fbfail484: ;
-    w_tx_rollback(_fbtx486);
-    _fbdone485: ;
+    if (!_fbo422) {
+    _fbr420 = _bad15;
+    _fbo422 = true;
     }
-    if (!_fbo483) {
-    WRes _fld584 = w_field_get(_cp168, ".left"); if (!_fld584.ok) { _fbe482 = _fld584; goto _fbfail581; }
-    WRes _call585 = w_call(g_unwrapLevel, _fld584.val); if (!_call585.ok) { _fbe482 = _call585; goto _fbfail581; }
-    WVal _fba586 = _call585.val; (void)_fba586;
-    WVal _fbr587 = w_unit();
-    WRes _fbe588 = w_fail("fallback exhausted");
-    bool _fbo589 = false;
-    if (!_fbo589) {
-    size_t _fbtx592 = w_tx_begin();
-    WRes _vd593 = w_deref(_fba586); if (!_vd593.ok) { _fbe588 = _vd593; goto _fbfail590; }
-    if (_vd593.val.tag != W_VARIANT || strcmp(_vd593.val.as.var->tag, ".call") != 0) { _fbe588 = w_fail("variant mismatch"); goto _fbfail590; }
-    WVal _icp594 = _vd593.val.as.var->payload; (void)_icp594;
-    WRes _fld595 = w_field_get(_icp594, ".left"); if (!_fld595.ok) { _fbe588 = _fld595; goto _fbfail590; }
-    WRes _call596 = w_call(g_unwrapLevel, _fld595.val); if (!_call596.ok) { _fbe588 = _call596; goto _fbfail590; }
-    WVal _fba597 = _call596.val; (void)_fba597;
+    if (!_fbo422) { _fbe411 = _fbe421; goto _fbfail413; }
+    (void)_fbr420;
+    w_tx_commit(_fbtx415);
+    _fbr410 = _fbr420;
+    _fbo412 = true;
+    goto _fbdone414;
+    _fbfail413: ;
+    w_tx_rollback(_fbtx415);
+    _fbdone414: ;
+    }
+    if (!_fbo412) {
+    size_t _fbtx465 = w_tx_begin();
+    WRes _vd466 = w_deref(_fba409); if (!_vd466.ok) { _fbe411 = _vd466; goto _fbfail463; }
+    if (_vd466.val.tag != W_VARIANT || strcmp(_vd466.val.as.var->tag, ".vStr") != 0) { _fbe411 = w_fail("variant mismatch"); goto _fbfail463; }
+    WVal _ls467 = _vd466.val.as.var->payload; (void)_ls467;
+    WRes _fld468 = w_field_get(_rr395, ".val"); if (!_fld468.ok) { _fbe411 = _fld468; goto _fbfail463; }
+    WVal _fba469 = _fld468.val; (void)_fba469;
+    WVal _fbr470 = w_unit();
+    WRes _fbe471 = w_fail("fallback exhausted");
+    bool _fbo472 = false;
+    if (!_fbo472) {
+    size_t _fbtx475 = w_tx_begin();
+    WRes _vd476 = w_deref(_fba469); if (!_vd476.ok) { _fbe471 = _vd476; goto _fbfail473; }
+    if (_vd476.val.tag != W_VARIANT || strcmp(_vd476.val.as.var->tag, ".vStr") != 0) { _fbe471 = w_fail("variant mismatch"); goto _fbfail473; }
+    WVal _rs477 = _vd476.val.as.var->payload; (void)_rs477;
+    WVal _fba478 = w_unit(); (void)_fba478;
+    WVal _fbr479 = w_unit();
+    WRes _fbe480 = w_fail("fallback exhausted");
+    bool _fbo481 = false;
+    if (!_fbo481) {
+    size_t _fbtx484 = w_tx_begin();
+    WRes _eq485 = w_eq_or_fail(_op12, g_T_OP_ADD); if (!_eq485.ok) { _fbe480 = _eq485; goto _fbfail482; }
+    WRes _add486 = w_add(_ls467, _rs477); if (!_add486.ok) { _fbe480 = _add486; goto _fbfail482; }
+    const char *_sn487[2] = {"ok", "val"};
+    WVal _sv488[2] = {w_bool(true), w_variant_new("TlaVal", ".vStr", _add486.val)};
+    w_tx_commit(_fbtx484);
+    _fbr479 = w_struct_new("TlaValRes", 2, _sn487, _sv488);
+    _fbo481 = true;
+    goto _fbdone483;
+    _fbfail482: ;
+    w_tx_rollback(_fbtx484);
+    _fbdone483: ;
+    }
+    if (!_fbo481) {
+    _fbr479 = _bad15;
+    _fbo481 = true;
+    }
+    if (!_fbo481) { _fbe471 = _fbe480; goto _fbfail473; }
+    (void)_fbr479;
+    w_tx_commit(_fbtx475);
+    _fbr470 = _fbr479;
+    _fbo472 = true;
+    goto _fbdone474;
+    _fbfail473: ;
+    w_tx_rollback(_fbtx475);
+    _fbdone474: ;
+    }
+    if (!_fbo472) {
+    _fbr470 = _bad15;
+    _fbo472 = true;
+    }
+    if (!_fbo472) { _fbe411 = _fbe471; goto _fbfail463; }
+    (void)_fbr470;
+    w_tx_commit(_fbtx465);
+    _fbr410 = _fbr470;
+    _fbo412 = true;
+    goto _fbdone464;
+    _fbfail463: ;
+    w_tx_rollback(_fbtx465);
+    _fbdone464: ;
+    }
+    if (!_fbo412) {
+    _fbr410 = _bad15;
+    _fbo412 = true;
+    }
+    if (!_fbo412) { _fbe398 = _fbe411; goto _fbfail405; }
+    (void)_fbr410;
+    _fbr397 = _fbr410;
+    _fbo399 = true;
+    goto _fbdone406;
+    _fbfail405: ;
+    _fbdone406: ;
+    }
+    if (!_fbo399) { _fbe382 = _fbe398; goto _fbfail389; }
+    (void)_fbr397;
+    _fbr381 = _fbr397;
+    _fbo383 = true;
+    goto _fbdone390;
+    _fbfail389: ;
+    _fbdone390: ;
+    }
+    if (!_fbo383) { _fbe171 = _fbe382; goto _fbfail342; }
+    (void)_fbr381;
+    w_tx_commit(_fbtx344);
+    _fbr170 = _fbr381;
+    _fbo172 = true;
+    goto _fbdone343;
+    _fbfail342: ;
+    w_tx_rollback(_fbtx344);
+    _fbdone343: ;
+    }
+    if (!_fbo172) {
+    WRes _fld501 = w_field_get(_cp168, ".right"); if (!_fld501.ok) { _fbe171 = _fld501; goto _fbfail498; }
+    WRes _call502 = w_call(g_unwrapLevel, _fld501.val); if (!_call502.ok) { _fbe171 = _call502; goto _fbfail498; }
+    WVal _fba503 = _call502.val; (void)_fba503;
+    WVal _fbr504 = w_unit();
+    WRes _fbe505 = w_fail("fallback exhausted");
+    bool _fbo506 = false;
+    if (!_fbo506) {
+    size_t _fbtx509 = w_tx_begin();
+    WRes _vd510 = w_deref(_fba503); if (!_vd510.ok) { _fbe505 = _vd510; goto _fbfail507; }
+    if (_vd510.val.tag != W_VARIANT || strcmp(_vd510.val.as.var->tag, ".literal") != 0) { _fbe505 = w_fail("variant mismatch"); goto _fbfail507; }
+    WVal _lc511 = _vd510.val.as.var->payload; (void)_lc511;
+    w_tx_commit(_fbtx509);
+    _fbr504 = _lc511;
+    _fbo506 = true;
+    goto _fbdone508;
+    _fbfail507: ;
+    w_tx_rollback(_fbtx509);
+    _fbdone508: ;
+    }
+    if (!_fbo506) {
+    _fbr504 = w_str_new("", 0);
+    _fbo506 = true;
+    }
+    if (!_fbo506) { _fbe171 = _fbe505; goto _fbfail498; }
+    (void)_fbr504;
+    WVal _dotLit515 = _fbr504; (void)_dotLit515;
+    WVal _fba516 = w_unit(); (void)_fba516;
+    WVal _fbr517 = w_unit();
+    WRes _fbe518 = w_fail("fallback exhausted");
+    bool _fbo519 = false;
+    if (!_fbo519) {
+    size_t _fbtx522 = w_tx_begin();
+    WRes _bi523 = w_str_starts_with(_dotLit515, w_str_new(".", 1)); if (!_bi523.ok) { _fbe518 = _bi523; goto _fbfail520; }
+    WRes _eq524 = w_eq_or_fail(_bi523.val, w_bool(true)); if (!_eq524.ok) { _fbe518 = _eq524; goto _fbfail520; }
+    WRes _fld525 = w_field_get(_dotLit515, ".length"); if (!_fld525.ok) { _fbe518 = _fld525; goto _fbfail520; }
+    WRes _bi526 = w_str_slice(_dotLit515, w_int(1LL), _fld525.val); if (!_bi526.ok) { _fbe518 = _bi526; goto _fbfail520; }
+    WVal _attr527 = _bi526.val; (void)_attr527;
+    WRes _fld528 = w_field_get(_cp168, ".left"); if (!_fld528.ok) { _fbe518 = _fld528; goto _fbfail520; }
+    WRes _call529 = w_call(g_unwrapLevel, _fld528.val); if (!_call529.ok) { _fbe518 = _call529; goto _fbfail520; }
+    WVal _fba530 = _call529.val; (void)_fba530;
+    WVal _fbr531 = w_unit();
+    WRes _fbe532 = w_fail("fallback exhausted");
+    bool _fbo533 = false;
+    if (!_fbo533) {
+    size_t _fbtx536 = w_tx_begin();
+    WRes _vd537 = w_deref(_fba530); if (!_vd537.ok) { _fbe532 = _vd537; goto _fbfail534; }
+    if (_vd537.val.tag != W_VARIANT || strcmp(_vd537.val.as.var->tag, ".ident") != 0) { _fbe532 = w_fail("variant mismatch"); goto _fbfail534; }
+    WVal _nm538 = _vd537.val.as.var->payload; (void)_nm538;
+    w_tx_commit(_fbtx536);
+    _fbr531 = _nm538;
+    _fbo533 = true;
+    goto _fbdone535;
+    _fbfail534: ;
+    w_tx_rollback(_fbtx536);
+    _fbdone535: ;
+    }
+    if (!_fbo533) {
+    _fbr531 = w_str_new("", 0);
+    _fbo533 = true;
+    }
+    if (!_fbo533) { _fbe518 = _fbe532; goto _fbfail520; }
+    (void)_fbr531;
+    WVal _fnNm542 = _fbr531; (void)_fnNm542;
+    WVal _fba543 = w_unit(); (void)_fba543;
+    WVal _fbr544 = w_unit();
+    WRes _fbe545 = w_fail("fallback exhausted");
+    bool _fbo546 = false;
+    if (!_fbo546) {
+    size_t _fbtx549 = w_tx_begin();
+    WRes _eq550 = w_eq_or_fail(_fnNm542, w_str_new("Bool", 4)); if (!_eq550.ok) { _fbe545 = _eq550; goto _fbfail547; }
+    WRes _eq551 = w_eq_or_fail(_attr527, w_str_new("true", 4)); if (!_eq551.ok) { _fbe545 = _eq551; goto _fbfail547; }
+    const char *_sn552[2] = {"ok", "val"};
+    WVal _sv553[2] = {w_bool(true), w_variant_new("TlaVal", ".vBool", w_bool(true))};
+    w_tx_commit(_fbtx549);
+    _fbr544 = w_struct_new("TlaValRes", 2, _sn552, _sv553);
+    _fbo546 = true;
+    goto _fbdone548;
+    _fbfail547: ;
+    w_tx_rollback(_fbtx549);
+    _fbdone548: ;
+    }
+    if (!_fbo546) {
+    size_t _fbtx556 = w_tx_begin();
+    WRes _eq557 = w_eq_or_fail(_fnNm542, w_str_new("Bool", 4)); if (!_eq557.ok) { _fbe545 = _eq557; goto _fbfail554; }
+    WRes _eq558 = w_eq_or_fail(_attr527, w_str_new("false", 5)); if (!_eq558.ok) { _fbe545 = _eq558; goto _fbfail554; }
+    const char *_sn559[2] = {"ok", "val"};
+    WVal _sv560[2] = {w_bool(true), w_variant_new("TlaVal", ".vBool", w_bool(false))};
+    w_tx_commit(_fbtx556);
+    _fbr544 = w_struct_new("TlaValRes", 2, _sn559, _sv560);
+    _fbo546 = true;
+    goto _fbdone555;
+    _fbfail554: ;
+    w_tx_rollback(_fbtx556);
+    _fbdone555: ;
+    }
+    if (!_fbo546) {
+    size_t _fbtx563 = w_tx_begin();
+    WRes _eq564 = w_eq_or_fail(_fnNm542, w_str_new("Nat", 3)); if (!_eq564.ok) { _fbe545 = _eq564; goto _fbfail561; }
+    WRes _eq565 = w_eq_or_fail(_attr527, w_str_new("zero", 4)); if (!_eq565.ok) { _fbe545 = _eq565; goto _fbfail561; }
+    const char *_sn566[2] = {"ok", "val"};
+    WVal _sv567[2] = {w_bool(true), w_variant_new("TlaVal", ".vInt", w_int(0LL))};
+    w_tx_commit(_fbtx563);
+    _fbr544 = w_struct_new("TlaValRes", 2, _sn566, _sv567);
+    _fbo546 = true;
+    goto _fbdone562;
+    _fbfail561: ;
+    w_tx_rollback(_fbtx563);
+    _fbdone562: ;
+    }
+    if (!_fbo546) {
+    WRes _fld571 = w_field_get(_cp168, ".left"); if (!_fld571.ok) { _fbe545 = _fld571; goto _fbfail568; }
+    WVal _ta572[2] = {_fld571.val, _env6};
+    WRes _call573 = w_call(_ev8, w_tuple_new(2, _ta572)); if (!_call573.ok) { _fbe545 = _call573; goto _fbfail568; }
+    WVal _ro574 = _call573.val; (void)_ro574;
+    WVal _fba575 = w_unit(); (void)_fba575;
+    WVal _fbr576 = w_unit();
+    WRes _fbe577 = w_fail("fallback exhausted");
+    bool _fbo578 = false;
+    if (!_fbo578) {
+    size_t _fbtx581 = w_tx_begin();
+    WRes _fld582 = w_field_get(_ro574, ".ok"); if (!_fld582.ok) { _fbe577 = _fld582; goto _fbfail579; }
+    WRes _eq583 = w_eq_or_fail(_fld582.val, w_bool(false)); if (!_eq583.ok) { _fbe577 = _eq583; goto _fbfail579; }
+    w_tx_commit(_fbtx581);
+    _fbr576 = _bad15;
+    _fbo578 = true;
+    goto _fbdone580;
+    _fbfail579: ;
+    w_tx_rollback(_fbtx581);
+    _fbdone580: ;
+    }
+    if (!_fbo578) {
+    WRes _fld587 = w_field_get(_ro574, ".val"); if (!_fld587.ok) { _fbe577 = _fld587; goto _fbfail584; }
+    WVal _fba588 = _fld587.val; (void)_fba588;
+    WVal _fbr589 = w_unit();
+    WRes _fbe590 = w_fail("fallback exhausted");
+    bool _fbo591 = false;
+    if (!_fbo591) {
+    size_t _fbtx594 = w_tx_begin();
+    WRes _vd595 = w_deref(_fba588); if (!_vd595.ok) { _fbe590 = _vd595; goto _fbfail592; }
+    if (_vd595.val.tag != W_VARIANT || strcmp(_vd595.val.as.var->tag, ".vState") != 0) { _fbe590 = w_fail("variant mismatch"); goto _fbfail592; }
+    WVal _st596 = _vd595.val.as.var->payload; (void)_st596;
+    WVal _fba597 = w_unit(); (void)_fba597;
     WVal _fbr598 = w_unit();
     WRes _fbe599 = w_fail("fallback exhausted");
     bool _fbo600 = false;
     if (!_fbo600) {
     size_t _fbtx603 = w_tx_begin();
-    WRes _vd604 = w_deref(_fba597); if (!_vd604.ok) { _fbe599 = _vd604; goto _fbfail601; }
-    if (_vd604.val.tag != W_VARIANT || strcmp(_vd604.val.as.var->tag, ".ident") != 0) { _fbe599 = w_fail("variant mismatch"); goto _fbfail601; }
-    WVal _nm605 = _vd604.val.as.var->payload; (void)_nm605;
+    WRes _fld604 = w_field_get(_st596, ".fields"); if (!_fld604.ok) { _fbe599 = _fld604; goto _fbfail601; }
+    WRes _mhs605 = w_method_has(_fld604.val, _attr527); if (!_mhs605.ok) { _fbe599 = _mhs605; goto _fbfail601; }
+    WRes _eq606 = w_eq_or_fail(_mhs605.val, w_bool(true)); if (!_eq606.ok) { _fbe599 = _eq606; goto _fbfail601; }
+    WRes _fld607 = w_field_get(_st596, ".fields"); if (!_fld607.ok) { _fbe599 = _fld607; goto _fbfail601; }
+    WRes _mgt608 = w_map_get(_fld607.val, _attr527); if (!_mgt608.ok) { _fbe599 = _mgt608; goto _fbfail601; }
+    const char *_sn609[2] = {"ok", "val"};
+    WVal _sv610[2] = {w_bool(true), _mgt608.val};
     w_tx_commit(_fbtx603);
-    _fbr598 = _nm605;
+    _fbr598 = w_struct_new("TlaValRes", 2, _sn609, _sv610);
     _fbo600 = true;
     goto _fbdone602;
     _fbfail601: ;
@@ -109305,323 +109416,398 @@ static WRes w_evalVal_753(WVal *env, WVal arg) {
     _fbdone602: ;
     }
     if (!_fbo600) {
-    _fbr598 = w_str_new("", 0);
+    _fbr598 = _bad15;
     _fbo600 = true;
     }
-    if (!_fbo600) { _fbe588 = _fbe599; goto _fbfail590; }
+    if (!_fbo600) { _fbe590 = _fbe599; goto _fbfail592; }
     (void)_fbr598;
-    WVal _ln609 = _fbr598; (void)_ln609;
-    WRes _fld610 = w_field_get(_icp594, ".right"); if (!_fld610.ok) { _fbe588 = _fld610; goto _fbfail590; }
-    WRes _call611 = w_call(g_unwrapLevel, _fld610.val); if (!_call611.ok) { _fbe588 = _call611; goto _fbfail590; }
-    WVal _fba612 = _call611.val; (void)_fba612;
-    WVal _fbr613 = w_unit();
-    WRes _fbe614 = w_fail("fallback exhausted");
-    bool _fbo615 = false;
-    if (!_fbo615) {
-    size_t _fbtx618 = w_tx_begin();
-    WRes _vd619 = w_deref(_fba612); if (!_vd619.ok) { _fbe614 = _vd619; goto _fbfail616; }
-    if (_vd619.val.tag != W_VARIANT || strcmp(_vd619.val.as.var->tag, ".literal") != 0) { _fbe614 = w_fail("variant mismatch"); goto _fbfail616; }
-    WVal _lc620 = _vd619.val.as.var->payload; (void)_lc620;
-    w_tx_commit(_fbtx618);
-    _fbr613 = _lc620;
-    _fbo615 = true;
-    goto _fbdone617;
-    _fbfail616: ;
-    w_tx_rollback(_fbtx618);
-    _fbdone617: ;
+    w_tx_commit(_fbtx594);
+    _fbr589 = _fbr598;
+    _fbo591 = true;
+    goto _fbdone593;
+    _fbfail592: ;
+    w_tx_rollback(_fbtx594);
+    _fbdone593: ;
     }
-    if (!_fbo615) {
-    _fbr613 = w_str_new("", 0);
-    _fbo615 = true;
+    if (!_fbo591) {
+    _fbr589 = _bad15;
+    _fbo591 = true;
     }
-    if (!_fbo615) { _fbe588 = _fbe614; goto _fbfail590; }
-    (void)_fbr613;
-    WVal _rn624 = _fbr613; (void)_rn624;
-    WVal _fba625 = w_unit(); (void)_fba625;
-    WVal _fbr626 = w_unit();
-    WRes _fbe627 = w_fail("fallback exhausted");
-    bool _fbo628 = false;
-    if (!_fbo628) {
-    size_t _fbtx631 = w_tx_begin();
-    WRes _eq632 = w_eq_or_fail(_ln609, w_str_new("Nat", 3)); if (!_eq632.ok) { _fbe627 = _eq632; goto _fbfail629; }
-    WRes _eq633 = w_eq_or_fail(_rn624, w_str_new(".succ", 5)); if (!_eq633.ok) { _fbe627 = _eq633; goto _fbfail629; }
-    w_tx_commit(_fbtx631);
-    _fbr626 = w_bool(true);
-    _fbo628 = true;
-    goto _fbdone630;
-    _fbfail629: ;
-    w_tx_rollback(_fbtx631);
-    _fbdone630: ;
+    if (!_fbo591) { _fbe577 = _fbe590; goto _fbfail584; }
+    (void)_fbr589;
+    _fbr576 = _fbr589;
+    _fbo578 = true;
+    goto _fbdone585;
+    _fbfail584: ;
+    _fbdone585: ;
     }
-    if (!_fbo628) {
-    _fbr626 = w_bool(false);
-    _fbo628 = true;
+    if (!_fbo578) { _fbe545 = _fbe577; goto _fbfail568; }
+    (void)_fbr576;
+    _fbr544 = _fbr576;
+    _fbo546 = true;
+    goto _fbdone569;
+    _fbfail568: ;
+    _fbdone569: ;
     }
-    if (!_fbo628) { _fbe588 = _fbe627; goto _fbfail590; }
-    (void)_fbr626;
-    w_tx_commit(_fbtx592);
-    _fbr587 = _fbr626;
-    _fbo589 = true;
-    goto _fbdone591;
-    _fbfail590: ;
-    w_tx_rollback(_fbtx592);
-    _fbdone591: ;
+    if (!_fbo546) { _fbe518 = _fbe545; goto _fbfail520; }
+    (void)_fbr544;
+    w_tx_commit(_fbtx522);
+    _fbr517 = _fbr544;
+    _fbo519 = true;
+    goto _fbdone521;
+    _fbfail520: ;
+    w_tx_rollback(_fbtx522);
+    _fbdone521: ;
     }
-    if (!_fbo589) {
-    _fbr587 = w_bool(false);
-    _fbo589 = true;
+    if (!_fbo519) {
+    WRes _fld620 = w_field_get(_cp168, ".left"); if (!_fld620.ok) { _fbe518 = _fld620; goto _fbfail617; }
+    WRes _call621 = w_call(g_unwrapLevel, _fld620.val); if (!_call621.ok) { _fbe518 = _call621; goto _fbfail617; }
+    WVal _fba622 = _call621.val; (void)_fba622;
+    WVal _fbr623 = w_unit();
+    WRes _fbe624 = w_fail("fallback exhausted");
+    bool _fbo625 = false;
+    if (!_fbo625) {
+    size_t _fbtx628 = w_tx_begin();
+    WRes _vd629 = w_deref(_fba622); if (!_vd629.ok) { _fbe624 = _vd629; goto _fbfail626; }
+    if (_vd629.val.tag != W_VARIANT || strcmp(_vd629.val.as.var->tag, ".call") != 0) { _fbe624 = w_fail("variant mismatch"); goto _fbfail626; }
+    WVal _icp630 = _vd629.val.as.var->payload; (void)_icp630;
+    WRes _fld631 = w_field_get(_icp630, ".left"); if (!_fld631.ok) { _fbe624 = _fld631; goto _fbfail626; }
+    WRes _call632 = w_call(g_unwrapLevel, _fld631.val); if (!_call632.ok) { _fbe624 = _call632; goto _fbfail626; }
+    WVal _fba633 = _call632.val; (void)_fba633;
+    WVal _fbr634 = w_unit();
+    WRes _fbe635 = w_fail("fallback exhausted");
+    bool _fbo636 = false;
+    if (!_fbo636) {
+    size_t _fbtx639 = w_tx_begin();
+    WRes _vd640 = w_deref(_fba633); if (!_vd640.ok) { _fbe635 = _vd640; goto _fbfail637; }
+    if (_vd640.val.tag != W_VARIANT || strcmp(_vd640.val.as.var->tag, ".ident") != 0) { _fbe635 = w_fail("variant mismatch"); goto _fbfail637; }
+    WVal _nm641 = _vd640.val.as.var->payload; (void)_nm641;
+    w_tx_commit(_fbtx639);
+    _fbr634 = _nm641;
+    _fbo636 = true;
+    goto _fbdone638;
+    _fbfail637: ;
+    w_tx_rollback(_fbtx639);
+    _fbdone638: ;
     }
-    if (!_fbo589) { _fbe482 = _fbe588; goto _fbfail581; }
-    (void)_fbr587;
-    WVal _isNatSucc640 = _fbr587; (void)_isNatSucc640;
-    WVal _fba641 = w_unit(); (void)_fba641;
-    WVal _fbr642 = w_unit();
-    WRes _fbe643 = w_fail("fallback exhausted");
-    bool _fbo644 = false;
-    if (!_fbo644) {
-    size_t _fbtx647 = w_tx_begin();
-    WRes _eq648 = w_eq_or_fail(_isNatSucc640, w_bool(true)); if (!_eq648.ok) { _fbe643 = _eq648; goto _fbfail645; }
-    WRes _fld649 = w_field_get(_cp168, ".right"); if (!_fld649.ok) { _fbe643 = _fld649; goto _fbfail645; }
-    WVal _ta650[2] = {_fld649.val, _env6};
-    WRes _call651 = w_call(_ev8, w_tuple_new(2, _ta650)); if (!_call651.ok) { _fbe643 = _call651; goto _fbfail645; }
-    WVal _ra652 = _call651.val; (void)_ra652;
-    WVal _fba653 = w_unit(); (void)_fba653;
-    WVal _fbr654 = w_unit();
-    WRes _fbe655 = w_fail("fallback exhausted");
-    bool _fbo656 = false;
-    if (!_fbo656) {
-    size_t _fbtx659 = w_tx_begin();
-    WRes _fld660 = w_field_get(_ra652, ".ok"); if (!_fld660.ok) { _fbe655 = _fld660; goto _fbfail657; }
-    WRes _eq661 = w_eq_or_fail(_fld660.val, w_bool(false)); if (!_eq661.ok) { _fbe655 = _eq661; goto _fbfail657; }
-    w_tx_commit(_fbtx659);
-    _fbr654 = _bad15;
-    _fbo656 = true;
-    goto _fbdone658;
-    _fbfail657: ;
-    w_tx_rollback(_fbtx659);
-    _fbdone658: ;
+    if (!_fbo636) {
+    _fbr634 = w_str_new("", 0);
+    _fbo636 = true;
     }
-    if (!_fbo656) {
-    WRes _fld665 = w_field_get(_ra652, ".val"); if (!_fld665.ok) { _fbe655 = _fld665; goto _fbfail662; }
-    WVal _fba666 = _fld665.val; (void)_fba666;
-    WVal _fbr667 = w_unit();
-    WRes _fbe668 = w_fail("fallback exhausted");
-    bool _fbo669 = false;
-    if (!_fbo669) {
-    size_t _fbtx672 = w_tx_begin();
-    WRes _vd673 = w_deref(_fba666); if (!_vd673.ok) { _fbe668 = _vd673; goto _fbfail670; }
-    if (_vd673.val.tag != W_VARIANT || strcmp(_vd673.val.as.var->tag, ".vInt") != 0) { _fbe668 = w_fail("variant mismatch"); goto _fbfail670; }
-    WVal _iv674 = _vd673.val.as.var->payload; (void)_iv674;
-    WRes _add675 = w_add(_iv674, w_int(1LL)); if (!_add675.ok) { _fbe668 = _add675; goto _fbfail670; }
-    const char *_sn676[2] = {"ok", "val"};
-    WVal _sv677[2] = {w_bool(true), w_variant_new("TlaVal", ".vInt", _add675.val)};
-    w_tx_commit(_fbtx672);
-    _fbr667 = w_struct_new("TlaValRes", 2, _sn676, _sv677);
-    _fbo669 = true;
-    goto _fbdone671;
-    _fbfail670: ;
-    w_tx_rollback(_fbtx672);
-    _fbdone671: ;
+    if (!_fbo636) { _fbe624 = _fbe635; goto _fbfail626; }
+    (void)_fbr634;
+    WVal _ln645 = _fbr634; (void)_ln645;
+    WRes _fld646 = w_field_get(_icp630, ".right"); if (!_fld646.ok) { _fbe624 = _fld646; goto _fbfail626; }
+    WRes _call647 = w_call(g_unwrapLevel, _fld646.val); if (!_call647.ok) { _fbe624 = _call647; goto _fbfail626; }
+    WVal _fba648 = _call647.val; (void)_fba648;
+    WVal _fbr649 = w_unit();
+    WRes _fbe650 = w_fail("fallback exhausted");
+    bool _fbo651 = false;
+    if (!_fbo651) {
+    size_t _fbtx654 = w_tx_begin();
+    WRes _vd655 = w_deref(_fba648); if (!_vd655.ok) { _fbe650 = _vd655; goto _fbfail652; }
+    if (_vd655.val.tag != W_VARIANT || strcmp(_vd655.val.as.var->tag, ".literal") != 0) { _fbe650 = w_fail("variant mismatch"); goto _fbfail652; }
+    WVal _lc656 = _vd655.val.as.var->payload; (void)_lc656;
+    w_tx_commit(_fbtx654);
+    _fbr649 = _lc656;
+    _fbo651 = true;
+    goto _fbdone653;
+    _fbfail652: ;
+    w_tx_rollback(_fbtx654);
+    _fbdone653: ;
     }
-    if (!_fbo669) {
-    _fbr667 = _bad15;
-    _fbo669 = true;
+    if (!_fbo651) {
+    _fbr649 = w_str_new("", 0);
+    _fbo651 = true;
     }
-    if (!_fbo669) { _fbe655 = _fbe668; goto _fbfail662; }
-    (void)_fbr667;
-    _fbr654 = _fbr667;
-    _fbo656 = true;
-    goto _fbdone663;
-    _fbfail662: ;
-    _fbdone663: ;
+    if (!_fbo651) { _fbe624 = _fbe650; goto _fbfail626; }
+    (void)_fbr649;
+    WVal _rn660 = _fbr649; (void)_rn660;
+    WVal _fba661 = w_unit(); (void)_fba661;
+    WVal _fbr662 = w_unit();
+    WRes _fbe663 = w_fail("fallback exhausted");
+    bool _fbo664 = false;
+    if (!_fbo664) {
+    size_t _fbtx667 = w_tx_begin();
+    WRes _eq668 = w_eq_or_fail(_ln645, w_str_new("Nat", 3)); if (!_eq668.ok) { _fbe663 = _eq668; goto _fbfail665; }
+    WRes _eq669 = w_eq_or_fail(_rn660, w_str_new(".succ", 5)); if (!_eq669.ok) { _fbe663 = _eq669; goto _fbfail665; }
+    w_tx_commit(_fbtx667);
+    _fbr662 = w_bool(true);
+    _fbo664 = true;
+    goto _fbdone666;
+    _fbfail665: ;
+    w_tx_rollback(_fbtx667);
+    _fbdone666: ;
     }
-    if (!_fbo656) { _fbe643 = _fbe655; goto _fbfail645; }
-    (void)_fbr654;
-    w_tx_commit(_fbtx647);
-    _fbr642 = _fbr654;
-    _fbo644 = true;
-    goto _fbdone646;
-    _fbfail645: ;
-    w_tx_rollback(_fbtx647);
-    _fbdone646: ;
+    if (!_fbo664) {
+    _fbr662 = w_bool(false);
+    _fbo664 = true;
     }
-    if (!_fbo644) {
-    WRes _fld684 = w_field_get(_cp168, ".left"); if (!_fld684.ok) { _fbe643 = _fld684; goto _fbfail681; }
-    WRes _call685 = w_call(g_unwrapLevel, _fld684.val); if (!_call685.ok) { _fbe643 = _call685; goto _fbfail681; }
-    WVal _fba686 = _call685.val; (void)_fba686;
-    WVal _fbr687 = w_unit();
-    WRes _fbe688 = w_fail("fallback exhausted");
-    bool _fbo689 = false;
-    if (!_fbo689) {
-    size_t _fbtx692 = w_tx_begin();
-    WRes _vd693 = w_deref(_fba686); if (!_vd693.ok) { _fbe688 = _vd693; goto _fbfail690; }
-    if (_vd693.val.tag != W_VARIANT || strcmp(_vd693.val.as.var->tag, ".ident") != 0) { _fbe688 = w_fail("variant mismatch"); goto _fbfail690; }
-    WVal _fnm694 = _vd693.val.as.var->payload; (void)_fnm694;
-    WVal _fba695 = w_unit(); (void)_fba695;
-    WVal _fbr696 = w_unit();
-    WRes _fbe697 = w_fail("fallback exhausted");
-    bool _fbo698 = false;
-    if (!_fbo698) {
-    size_t _fbtx701 = w_tx_begin();
-    WRes _mhs702 = w_method_has(env[1], _fnm694); if (!_mhs702.ok) { _fbe697 = _mhs702; goto _fbfail699; }
-    WRes _eq703 = w_eq_or_fail(_mhs702.val, w_bool(true)); if (!_eq703.ok) { _fbe697 = _eq703; goto _fbfail699; }
-    WRes _mgt704 = w_map_get(env[1], _fnm694); if (!_mgt704.ok) { _fbe697 = _mgt704; goto _fbfail699; }
-    WRes _call705 = w_call(g_unwrapLevel, _mgt704.val); if (!_call705.ok) { _fbe697 = _call705; goto _fbfail699; }
-    WVal _fba706 = _call705.val; (void)_fba706;
-    WVal _fbr707 = w_unit();
-    WRes _fbe708 = w_fail("fallback exhausted");
-    bool _fbo709 = false;
-    if (!_fbo709) {
-    size_t _fbtx712 = w_tx_begin();
-    uint32_t _fbown713 = w_new_owner(0, false);
-    WRes _vd714 = w_deref(_fba706); if (!_vd714.ok) { _fbe708 = _vd714; goto _fbfail710; }
-    if (_vd714.val.tag != W_VARIANT || strcmp(_vd714.val.as.var->tag, ".closure") != 0) { _fbe708 = w_fail("variant mismatch"); goto _fbfail710; }
-    WVal _cd715 = _vd714.val.as.var->payload; (void)_cd715;
-    WRes _fld716 = w_field_get(_cd715, ".hasDomain"); if (!_fld716.ok) { _fbe708 = _fld716; goto _fbfail710; }
-    WRes _fld717 = w_field_get(_cd715, ".domain"); if (!_fld717.ok) { _fbe708 = _fld717; goto _fbfail710; }
-    WVal _ta718[2] = {_fld716.val, _fld717.val};
-    WRes _call719 = w_call(g_tExtractParamNames, w_tuple_new(2, _ta718)); if (!_call719.ok) { _fbe708 = _call719; goto _fbfail710; }
-    WVal _pnames720 = _call719.val; (void)_pnames720;
-    WVal _fba721 = w_unit(); (void)_fba721;
-    WVal _fbr722 = w_unit();
-    WRes _fbe723 = w_fail("fallback exhausted");
-    bool _fbo724 = false;
-    if (!_fbo724) {
-    size_t _fbtx727 = w_tx_begin();
-    WRes _fld728 = w_field_get(_pnames720, ".length"); if (!_fld728.ok) { _fbe723 = _fld728; goto _fbfail725; }
-    WRes _cmp729 = w_cmp_op(">", _fld728.val, w_int(1LL), false); if (!_cmp729.ok) { _fbe723 = _cmp729; goto _fbfail725; }
-    WRes _fld730 = w_field_get(_cp168, ".right"); if (!_fld730.ok) { _fbe723 = _fld730; goto _fbfail725; }
-    WRes _call731 = w_call(g_tFlattenTuple, _fld730.val); if (!_call731.ok) { _fbe723 = _call731; goto _fbfail725; }
-    w_tx_commit(_fbtx727);
-    _fbr722 = _call731.val;
-    _fbo724 = true;
-    goto _fbdone726;
-    _fbfail725: ;
-    w_tx_rollback(_fbtx727);
-    _fbdone726: ;
+    if (!_fbo664) { _fbe624 = _fbe663; goto _fbfail626; }
+    (void)_fbr662;
+    w_tx_commit(_fbtx628);
+    _fbr623 = _fbr662;
+    _fbo625 = true;
+    goto _fbdone627;
+    _fbfail626: ;
+    w_tx_rollback(_fbtx628);
+    _fbdone627: ;
     }
-    if (!_fbo724) {
-    WRes _fld735 = w_field_get(_cp168, ".right"); if (!_fld735.ok) { _fbe723 = _fld735; goto _fbfail732; }
-    WVal _la736[1] = {_fld735.val};
-    _fbr722 = w_list_new(1, _la736);
-    _fbo724 = true;
-    goto _fbdone733;
-    _fbfail732: ;
-    _fbdone733: ;
+    if (!_fbo625) {
+    _fbr623 = w_bool(false);
+    _fbo625 = true;
     }
-    if (!_fbo724) { _fbe708 = _fbe723; goto _fbfail710; }
-    (void)_fbr722;
-    WVal _rawArgs737 = _fbr722; (void)_rawArgs737;
-    WRes _al738 = w_alloc(W_LT_LOCAL, _fbown713, true, _env6, false); if (!_al738.ok) { _fbe708 = _al738; goto _fbfail710; }
-    WVal _subEnv739 = _al738.val; (void)_subEnv739;
-    WRes _al740 = w_alloc(W_LT_LOCAL, _fbown713, true, w_bool(true), false); if (!_al740.ok) { _fbe708 = _al740; goto _fbfail710; }
-    WVal _okA741 = _al740.val; (void)_okA741;
-    WRes _al742 = w_alloc(W_LT_LOCAL, _fbown713, true, w_int(0LL), false); if (!_al742.ok) { _fbe708 = _al742; goto _fbfail710; }
-    WVal _i743 = _al742.val; (void)_i743;
-    WVal _cl745 = w_closure_new_empty(w_aLoop_757, 8, "aLoop");
-    _cl745.as.cl->env[0] = _i743;
-    _cl745.as.cl->env[1] = _pnames720;
-    _cl745.as.cl->env[2] = _rawArgs737;
-    _cl745.as.cl->env[3] = _okA741;
-    _cl745.as.cl->env[4] = _ev8;
-    _cl745.as.cl->env[5] = _env6;
-    _cl745.as.cl->env[6] = _subEnv739;
-    _cl745.as.cl->env[7] = _cl745;
-    WVal _aLoop744 = _cl745;
-    WRes _call747 = w_call(_aLoop744, w_unit()); if (!_call747.ok) { _fbe708 = _call747; goto _fbfail710; }
-    WVal _fba748 = w_unit(); (void)_fba748;
-    WVal _fbr749 = w_unit();
-    WRes _fbe750 = w_fail("fallback exhausted");
-    bool _fbo751 = false;
-    if (!_fbo751) {
-    size_t _fbtx754 = w_tx_begin();
-    WRes _fld755 = w_field_get(_okA741, ".get"); if (!_fld755.ok) { _fbe750 = _fld755; goto _fbfail752; }
-    WRes _eq756 = w_eq_or_fail(_fld755.val, w_bool(true)); if (!_eq756.ok) { _fbe750 = _eq756; goto _fbfail752; }
-    WRes _fld757 = w_field_get(_cd715, ".body"); if (!_fld757.ok) { _fbe750 = _fld757; goto _fbfail752; }
-    WRes _fld758 = w_field_get(_subEnv739, ".get"); if (!_fld758.ok) { _fbe750 = _fld758; goto _fbfail752; }
-    WVal _ta759[2] = {_fld757.val, _fld758.val};
-    WRes _call760 = w_call(_ev8, w_tuple_new(2, _ta759)); if (!_call760.ok) { _fbe750 = _call760; goto _fbfail752; }
-    w_tx_commit(_fbtx754);
-    _fbr749 = _call760.val;
-    _fbo751 = true;
-    goto _fbdone753;
-    _fbfail752: ;
-    w_tx_rollback(_fbtx754);
-    _fbdone753: ;
+    if (!_fbo625) { _fbe518 = _fbe624; goto _fbfail617; }
+    (void)_fbr623;
+    WVal _isNatSucc676 = _fbr623; (void)_isNatSucc676;
+    WVal _fba677 = w_unit(); (void)_fba677;
+    WVal _fbr678 = w_unit();
+    WRes _fbe679 = w_fail("fallback exhausted");
+    bool _fbo680 = false;
+    if (!_fbo680) {
+    size_t _fbtx683 = w_tx_begin();
+    WRes _eq684 = w_eq_or_fail(_isNatSucc676, w_bool(true)); if (!_eq684.ok) { _fbe679 = _eq684; goto _fbfail681; }
+    WRes _fld685 = w_field_get(_cp168, ".right"); if (!_fld685.ok) { _fbe679 = _fld685; goto _fbfail681; }
+    WVal _ta686[2] = {_fld685.val, _env6};
+    WRes _call687 = w_call(_ev8, w_tuple_new(2, _ta686)); if (!_call687.ok) { _fbe679 = _call687; goto _fbfail681; }
+    WVal _ra688 = _call687.val; (void)_ra688;
+    WVal _fba689 = w_unit(); (void)_fba689;
+    WVal _fbr690 = w_unit();
+    WRes _fbe691 = w_fail("fallback exhausted");
+    bool _fbo692 = false;
+    if (!_fbo692) {
+    size_t _fbtx695 = w_tx_begin();
+    WRes _fld696 = w_field_get(_ra688, ".ok"); if (!_fld696.ok) { _fbe691 = _fld696; goto _fbfail693; }
+    WRes _eq697 = w_eq_or_fail(_fld696.val, w_bool(false)); if (!_eq697.ok) { _fbe691 = _eq697; goto _fbfail693; }
+    w_tx_commit(_fbtx695);
+    _fbr690 = _bad15;
+    _fbo692 = true;
+    goto _fbdone694;
+    _fbfail693: ;
+    w_tx_rollback(_fbtx695);
+    _fbdone694: ;
     }
-    if (!_fbo751) {
-    _fbr749 = _bad15;
-    _fbo751 = true;
+    if (!_fbo692) {
+    WRes _fld701 = w_field_get(_ra688, ".val"); if (!_fld701.ok) { _fbe691 = _fld701; goto _fbfail698; }
+    WVal _fba702 = _fld701.val; (void)_fba702;
+    WVal _fbr703 = w_unit();
+    WRes _fbe704 = w_fail("fallback exhausted");
+    bool _fbo705 = false;
+    if (!_fbo705) {
+    size_t _fbtx708 = w_tx_begin();
+    WRes _vd709 = w_deref(_fba702); if (!_vd709.ok) { _fbe704 = _vd709; goto _fbfail706; }
+    if (_vd709.val.tag != W_VARIANT || strcmp(_vd709.val.as.var->tag, ".vInt") != 0) { _fbe704 = w_fail("variant mismatch"); goto _fbfail706; }
+    WVal _iv710 = _vd709.val.as.var->payload; (void)_iv710;
+    WRes _add711 = w_add(_iv710, w_int(1LL)); if (!_add711.ok) { _fbe704 = _add711; goto _fbfail706; }
+    const char *_sn712[2] = {"ok", "val"};
+    WVal _sv713[2] = {w_bool(true), w_variant_new("TlaVal", ".vInt", _add711.val)};
+    w_tx_commit(_fbtx708);
+    _fbr703 = w_struct_new("TlaValRes", 2, _sn712, _sv713);
+    _fbo705 = true;
+    goto _fbdone707;
+    _fbfail706: ;
+    w_tx_rollback(_fbtx708);
+    _fbdone707: ;
     }
-    if (!_fbo751) { _fbe708 = _fbe750; goto _fbfail710; }
-    (void)_fbr749;
-    WRes _esc764 = w_check_no_escape_from_owner(_fbr749, _fbown713);
-    if (!_esc764.ok) { _fbe708 = _esc764; goto _fbfail710; }
-    w_close_owner(_fbown713);
-    w_tx_commit(_fbtx712);
-    _fbr707 = _fbr749;
-    _fbo709 = true;
-    goto _fbdone711;
-    _fbfail710: ;
-    w_close_owner(_fbown713);
-    w_tx_rollback(_fbtx712);
-    _fbdone711: ;
+    if (!_fbo705) {
+    _fbr703 = _bad15;
+    _fbo705 = true;
     }
-    if (!_fbo709) {
-    _fbr707 = _bad15;
-    _fbo709 = true;
+    if (!_fbo705) { _fbe691 = _fbe704; goto _fbfail698; }
+    (void)_fbr703;
+    _fbr690 = _fbr703;
+    _fbo692 = true;
+    goto _fbdone699;
+    _fbfail698: ;
+    _fbdone699: ;
     }
-    if (!_fbo709) { _fbe697 = _fbe708; goto _fbfail699; }
-    (void)_fbr707;
-    w_tx_commit(_fbtx701);
-    _fbr696 = _fbr707;
-    _fbo698 = true;
-    goto _fbdone700;
-    _fbfail699: ;
-    w_tx_rollback(_fbtx701);
-    _fbdone700: ;
-    }
-    if (!_fbo698) {
-    _fbr696 = _bad15;
-    _fbo698 = true;
-    }
-    if (!_fbo698) { _fbe688 = _fbe697; goto _fbfail690; }
-    (void)_fbr696;
-    w_tx_commit(_fbtx692);
-    _fbr687 = _fbr696;
-    _fbo689 = true;
-    goto _fbdone691;
-    _fbfail690: ;
-    w_tx_rollback(_fbtx692);
-    _fbdone691: ;
-    }
-    if (!_fbo689) {
-    _fbr687 = _bad15;
-    _fbo689 = true;
-    }
-    if (!_fbo689) { _fbe643 = _fbe688; goto _fbfail681; }
-    (void)_fbr687;
-    _fbr642 = _fbr687;
-    _fbo644 = true;
+    if (!_fbo692) { _fbe679 = _fbe691; goto _fbfail681; }
+    (void)_fbr690;
+    w_tx_commit(_fbtx683);
+    _fbr678 = _fbr690;
+    _fbo680 = true;
     goto _fbdone682;
     _fbfail681: ;
+    w_tx_rollback(_fbtx683);
     _fbdone682: ;
     }
-    if (!_fbo644) { _fbe482 = _fbe643; goto _fbfail581; }
-    (void)_fbr642;
-    _fbr481 = _fbr642;
-    _fbo483 = true;
-    goto _fbdone582;
-    _fbfail581: ;
-    _fbdone582: ;
+    if (!_fbo680) {
+    WRes _fld720 = w_field_get(_cp168, ".left"); if (!_fld720.ok) { _fbe679 = _fld720; goto _fbfail717; }
+    WRes _call721 = w_call(g_unwrapLevel, _fld720.val); if (!_call721.ok) { _fbe679 = _call721; goto _fbfail717; }
+    WVal _fba722 = _call721.val; (void)_fba722;
+    WVal _fbr723 = w_unit();
+    WRes _fbe724 = w_fail("fallback exhausted");
+    bool _fbo725 = false;
+    if (!_fbo725) {
+    size_t _fbtx728 = w_tx_begin();
+    WRes _vd729 = w_deref(_fba722); if (!_vd729.ok) { _fbe724 = _vd729; goto _fbfail726; }
+    if (_vd729.val.tag != W_VARIANT || strcmp(_vd729.val.as.var->tag, ".ident") != 0) { _fbe724 = w_fail("variant mismatch"); goto _fbfail726; }
+    WVal _fnm730 = _vd729.val.as.var->payload; (void)_fnm730;
+    WVal _fba731 = w_unit(); (void)_fba731;
+    WVal _fbr732 = w_unit();
+    WRes _fbe733 = w_fail("fallback exhausted");
+    bool _fbo734 = false;
+    if (!_fbo734) {
+    size_t _fbtx737 = w_tx_begin();
+    WRes _mhs738 = w_method_has(env[1], _fnm730); if (!_mhs738.ok) { _fbe733 = _mhs738; goto _fbfail735; }
+    WRes _eq739 = w_eq_or_fail(_mhs738.val, w_bool(true)); if (!_eq739.ok) { _fbe733 = _eq739; goto _fbfail735; }
+    WRes _mgt740 = w_map_get(env[1], _fnm730); if (!_mgt740.ok) { _fbe733 = _mgt740; goto _fbfail735; }
+    WRes _call741 = w_call(g_unwrapLevel, _mgt740.val); if (!_call741.ok) { _fbe733 = _call741; goto _fbfail735; }
+    WVal _fba742 = _call741.val; (void)_fba742;
+    WVal _fbr743 = w_unit();
+    WRes _fbe744 = w_fail("fallback exhausted");
+    bool _fbo745 = false;
+    if (!_fbo745) {
+    size_t _fbtx748 = w_tx_begin();
+    uint32_t _fbown749 = w_new_owner(0, false);
+    WRes _vd750 = w_deref(_fba742); if (!_vd750.ok) { _fbe744 = _vd750; goto _fbfail746; }
+    if (_vd750.val.tag != W_VARIANT || strcmp(_vd750.val.as.var->tag, ".closure") != 0) { _fbe744 = w_fail("variant mismatch"); goto _fbfail746; }
+    WVal _cd751 = _vd750.val.as.var->payload; (void)_cd751;
+    WRes _fld752 = w_field_get(_cd751, ".hasDomain"); if (!_fld752.ok) { _fbe744 = _fld752; goto _fbfail746; }
+    WRes _fld753 = w_field_get(_cd751, ".domain"); if (!_fld753.ok) { _fbe744 = _fld753; goto _fbfail746; }
+    WVal _ta754[2] = {_fld752.val, _fld753.val};
+    WRes _call755 = w_call(g_tExtractParamNames, w_tuple_new(2, _ta754)); if (!_call755.ok) { _fbe744 = _call755; goto _fbfail746; }
+    WVal _pnames756 = _call755.val; (void)_pnames756;
+    WVal _fba757 = w_unit(); (void)_fba757;
+    WVal _fbr758 = w_unit();
+    WRes _fbe759 = w_fail("fallback exhausted");
+    bool _fbo760 = false;
+    if (!_fbo760) {
+    size_t _fbtx763 = w_tx_begin();
+    WRes _fld764 = w_field_get(_pnames756, ".length"); if (!_fld764.ok) { _fbe759 = _fld764; goto _fbfail761; }
+    WRes _cmp765 = w_cmp_op(">", _fld764.val, w_int(1LL), false); if (!_cmp765.ok) { _fbe759 = _cmp765; goto _fbfail761; }
+    WRes _fld766 = w_field_get(_cp168, ".right"); if (!_fld766.ok) { _fbe759 = _fld766; goto _fbfail761; }
+    WRes _call767 = w_call(g_tFlattenTuple, _fld766.val); if (!_call767.ok) { _fbe759 = _call767; goto _fbfail761; }
+    w_tx_commit(_fbtx763);
+    _fbr758 = _call767.val;
+    _fbo760 = true;
+    goto _fbdone762;
+    _fbfail761: ;
+    w_tx_rollback(_fbtx763);
+    _fbdone762: ;
     }
-    if (!_fbo483) { _fbe171 = _fbe482; goto _fbfail462; }
-    (void)_fbr481;
-    _fbr170 = _fbr481;
+    if (!_fbo760) {
+    WRes _fld771 = w_field_get(_cp168, ".right"); if (!_fld771.ok) { _fbe759 = _fld771; goto _fbfail768; }
+    WVal _la772[1] = {_fld771.val};
+    _fbr758 = w_list_new(1, _la772);
+    _fbo760 = true;
+    goto _fbdone769;
+    _fbfail768: ;
+    _fbdone769: ;
+    }
+    if (!_fbo760) { _fbe744 = _fbe759; goto _fbfail746; }
+    (void)_fbr758;
+    WVal _rawArgs773 = _fbr758; (void)_rawArgs773;
+    WRes _al774 = w_alloc(W_LT_LOCAL, _fbown749, true, _env6, false); if (!_al774.ok) { _fbe744 = _al774; goto _fbfail746; }
+    WVal _subEnv775 = _al774.val; (void)_subEnv775;
+    WRes _al776 = w_alloc(W_LT_LOCAL, _fbown749, true, w_bool(true), false); if (!_al776.ok) { _fbe744 = _al776; goto _fbfail746; }
+    WVal _okA777 = _al776.val; (void)_okA777;
+    WRes _al778 = w_alloc(W_LT_LOCAL, _fbown749, true, w_int(0LL), false); if (!_al778.ok) { _fbe744 = _al778; goto _fbfail746; }
+    WVal _i779 = _al778.val; (void)_i779;
+    WVal _cl781 = w_closure_new_empty(w_aLoop_757, 8, "aLoop");
+    _cl781.as.cl->env[0] = _i779;
+    _cl781.as.cl->env[1] = _pnames756;
+    _cl781.as.cl->env[2] = _rawArgs773;
+    _cl781.as.cl->env[3] = _okA777;
+    _cl781.as.cl->env[4] = _ev8;
+    _cl781.as.cl->env[5] = _env6;
+    _cl781.as.cl->env[6] = _subEnv775;
+    _cl781.as.cl->env[7] = _cl781;
+    WVal _aLoop780 = _cl781;
+    WRes _call783 = w_call(_aLoop780, w_unit()); if (!_call783.ok) { _fbe744 = _call783; goto _fbfail746; }
+    WVal _fba784 = w_unit(); (void)_fba784;
+    WVal _fbr785 = w_unit();
+    WRes _fbe786 = w_fail("fallback exhausted");
+    bool _fbo787 = false;
+    if (!_fbo787) {
+    size_t _fbtx790 = w_tx_begin();
+    WRes _fld791 = w_field_get(_okA777, ".get"); if (!_fld791.ok) { _fbe786 = _fld791; goto _fbfail788; }
+    WRes _eq792 = w_eq_or_fail(_fld791.val, w_bool(true)); if (!_eq792.ok) { _fbe786 = _eq792; goto _fbfail788; }
+    WRes _fld793 = w_field_get(_cd751, ".body"); if (!_fld793.ok) { _fbe786 = _fld793; goto _fbfail788; }
+    WRes _fld794 = w_field_get(_subEnv775, ".get"); if (!_fld794.ok) { _fbe786 = _fld794; goto _fbfail788; }
+    WVal _ta795[2] = {_fld793.val, _fld794.val};
+    WRes _call796 = w_call(_ev8, w_tuple_new(2, _ta795)); if (!_call796.ok) { _fbe786 = _call796; goto _fbfail788; }
+    w_tx_commit(_fbtx790);
+    _fbr785 = _call796.val;
+    _fbo787 = true;
+    goto _fbdone789;
+    _fbfail788: ;
+    w_tx_rollback(_fbtx790);
+    _fbdone789: ;
+    }
+    if (!_fbo787) {
+    _fbr785 = _bad15;
+    _fbo787 = true;
+    }
+    if (!_fbo787) { _fbe744 = _fbe786; goto _fbfail746; }
+    (void)_fbr785;
+    WRes _esc800 = w_check_no_escape_from_owner(_fbr785, _fbown749);
+    if (!_esc800.ok) { _fbe744 = _esc800; goto _fbfail746; }
+    w_close_owner(_fbown749);
+    w_tx_commit(_fbtx748);
+    _fbr743 = _fbr785;
+    _fbo745 = true;
+    goto _fbdone747;
+    _fbfail746: ;
+    w_close_owner(_fbown749);
+    w_tx_rollback(_fbtx748);
+    _fbdone747: ;
+    }
+    if (!_fbo745) {
+    _fbr743 = _bad15;
+    _fbo745 = true;
+    }
+    if (!_fbo745) { _fbe733 = _fbe744; goto _fbfail735; }
+    (void)_fbr743;
+    w_tx_commit(_fbtx737);
+    _fbr732 = _fbr743;
+    _fbo734 = true;
+    goto _fbdone736;
+    _fbfail735: ;
+    w_tx_rollback(_fbtx737);
+    _fbdone736: ;
+    }
+    if (!_fbo734) {
+    _fbr732 = _bad15;
+    _fbo734 = true;
+    }
+    if (!_fbo734) { _fbe724 = _fbe733; goto _fbfail726; }
+    (void)_fbr732;
+    w_tx_commit(_fbtx728);
+    _fbr723 = _fbr732;
+    _fbo725 = true;
+    goto _fbdone727;
+    _fbfail726: ;
+    w_tx_rollback(_fbtx728);
+    _fbdone727: ;
+    }
+    if (!_fbo725) {
+    _fbr723 = _bad15;
+    _fbo725 = true;
+    }
+    if (!_fbo725) { _fbe679 = _fbe724; goto _fbfail717; }
+    (void)_fbr723;
+    _fbr678 = _fbr723;
+    _fbo680 = true;
+    goto _fbdone718;
+    _fbfail717: ;
+    _fbdone718: ;
+    }
+    if (!_fbo680) { _fbe518 = _fbe679; goto _fbfail617; }
+    (void)_fbr678;
+    _fbr517 = _fbr678;
+    _fbo519 = true;
+    goto _fbdone618;
+    _fbfail617: ;
+    _fbdone618: ;
+    }
+    if (!_fbo519) { _fbe171 = _fbe518; goto _fbfail498; }
+    (void)_fbr517;
+    _fbr170 = _fbr517;
     _fbo172 = true;
-    goto _fbdone463;
-    _fbfail462: ;
-    _fbdone463: ;
+    goto _fbdone499;
+    _fbfail498: ;
+    _fbdone499: ;
     }
     if (!_fbo172) { _fbe18 = _fbe171; goto _fbfail164; }
     (void)_fbr170;
@@ -109639,8 +109825,8 @@ static WRes w_evalVal_753(WVal *env, WVal arg) {
     }
     if (!_fbo19) return _fbe18;
     (void)_fbr17;
-    WRes _retd777 = w_deref(_fbr17); if (!_retd777.ok) { return _retd777; }
-    return w_ok(_retd777.val);
+    WRes _retd813 = w_deref(_fbr17); if (!_retd813.ok) { return _retd813; }
+    return w_ok(_retd813.val);
 }
 static WRes w_for_body_759(WVal *env, WVal arg) {
     (void)env; (void)arg;
@@ -133541,6 +133727,8 @@ static WRes w_main(void) {
     g_parseFile = _cl94; (void)g_parseFile;
     g_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15); (void)g_OP_ADD;
     g_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15); (void)g_OP_SUB;
+    g_OP_NEG = w_str_new("{[\"-\"](82)}", 11); (void)g_OP_NEG;
+    g_OP_NEG_OV1 = w_str_new("{[\"-\"](82)}#ov1", 15); (void)g_OP_NEG_OV1;
     g_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16); (void)g_OP_MUL;
     g_OP_DIV = w_str_new("{(80)[\"/\"](81)}", 15); (void)g_OP_DIV;
     g_OP_POW = w_str_new("{(85)[\"^\"](84)}", 15); (void)g_OP_POW;
@@ -133570,8 +133758,8 @@ static WRes w_main(void) {
     g_OP_IN_BOOL = w_str_new("{(60)[\"in?\"](60)}", 17); (void)g_OP_IN_BOOL;
     g_OP_APPROX_ADDSUB = w_str_new("{(75)[\"+'\"|\"-'\" repeating1 prepend](75)}", 40); (void)g_OP_APPROX_ADDSUB;
     g_OP_APPROX_MULDIV = w_str_new("{(80)[\"×'\"|\"/'\" repeating1 prepend](80)}", 41); (void)g_OP_APPROX_MULDIV;
-    WVal _la95[208] = {w_str_new("Class", 5), w_str_new("Type", 4), w_str_new("Any", 3), w_str_new("StructureType", 13), w_str_new("QuotientType", 12), w_str_new("Empty", 5), w_str_new("Prop", 4), w_str_new("Atom", 4), w_str_new("Bool", 4), w_str_new("String", 6), w_str_new("Nat", 3), w_str_new("Int", 3), w_str_new("Rational", 8), w_str_new("Real", 4), w_str_new("FiniteFloat64", 13), w_str_new("Float64", 7), w_str_new("Interval", 8), w_str_new("TimeOrder", 9), w_str_new("Region", 6), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("List", 4), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("MultiSet", 8), w_str_new("Set", 3), w_str_new("Tuple", 5), w_str_new("Vector", 6), w_str_new("Dist", 4), w_str_new("Map", 3), w_str_new("FinSet", 6), w_str_new("RV", 2), w_str_new("Isa%", 4), w_str_new("ConvertsTo%", 11), w_str_new("UnionType", 9), w_str_new("Union", 5), w_str_new("IntersectionType", 16), w_str_new("Intersection", 12), w_str_new("And%", 4), w_str_new("and%", 4), w_str_new("Or%", 3), w_str_new("toOr", 4), w_str_new("Not%", 4), w_str_new("contradict", 10), w_str_new("Implies%", 8), w_str_new("toImplies%", 10), w_str_new("Iff%", 4), w_str_new("toForAll%", 9), w_str_new("toExists%", 9), w_str_new("Behavior", 8), w_str_new("StateProp", 9), w_str_new("StepProp", 8), w_str_new("TempProp", 8), w_str_new("Always%", 7), w_str_new("Eventually%", 11), w_str_new("EventuallyAlways%", 17), w_str_new("AlwaysEventually%", 17), w_str_new("LeadsTo%", 8), w_str_new("StepStutter", 11), w_str_new("StepStrict", 10), w_str_new("Enabled%", 8), w_str_new("WF%", 3), w_str_new("SF%", 3), w_str_new("Unique%", 7), w_str_new("NamedValue", 10), w_str_new("DisjointUnion", 13), w_str_new("Total", 5), w_str_new("Totalise", 8), w_str_new("Relation", 8), w_str_new("Equivalence", 11), w_str_new("Equality", 8), w_str_new("Eq%", 3), w_str_new("Neq%", 4), w_str_new("Decidable", 9), w_str_new("Distinguishable", 15), w_str_new("StructureHom", 12), w_str_new("StructureIso", 12), w_str_new("NewTypeData", 11), w_str_new("Magma", 5), w_str_new("Semigroup", 9), w_str_new("Monoid", 6), w_str_new("CommutativeMonoid", 17), w_str_new("Group", 5), w_str_new("AbelianGroup", 12), w_str_new("TotalOrder", 10), w_str_new("Combinable", 10), w_str_new("yield", 5), w_str_new("yieldFrom", 9), w_str_new("take", 4), w_str_new("takeStream", 10), w_str_new("delete", 6), w_str_new("isAlive", 7), w_str_new("withRegion", 10), w_str_new("regionNew", 9), w_str_new("emptyMap", 8), w_str_new("mapFromList", 11), w_str_new("emptyFinSet", 11), w_str_new("finSetFromList", 14), w_str_new("strLen", 6), w_str_new("charAt", 6), w_str_new("strSlice", 8), w_str_new("startsWith", 10), w_str_new("endsWith", 8), w_str_new("strContains", 11), w_str_new("indexOf", 7), w_str_new("strSplit", 8), w_str_new("strJoin", 7), w_str_new("strReplace", 10), w_str_new("strTrim", 7), w_str_new("charCode", 8), w_str_new("fromCharCode", 12), w_str_new("toString", 8), w_str_new("parseNat", 8), w_str_new("parseInt", 8), w_str_new("parseRat", 8), w_str_new("regexMatchAt", 12), w_str_new("regexMatchFull", 14), w_str_new("listMap", 7), w_str_new("listFilter", 10), w_str_new("listSum", 7), w_str_new("listAllTrue", 11), w_str_new("listRange", 9), w_str_new("listConcat", 10), w_str_new("listAppend", 10), w_str_new("listReverse", 11), w_str_new("listSlice", 9), w_str_new("listZip", 7), w_str_new("listContains", 12), w_str_new("listSetAt", 9), w_str_new("sortIntPairs", 12), w_str_new("pathDirname", 11), w_str_new("pathJoin", 8), w_str_new("readFile", 8), w_str_new("writeFile", 9), w_str_new("fileExists", 10), w_str_new("pathAbs", 7), w_str_new("print", 5), w_str_new("eprint", 6), w_str_new("cliArgs", 7), w_str_new("runCmd", 6), w_str_new("readStdinLine", 13), w_str_new("readStdinBytes", 14), w_str_new("writeStdout", 11), w_str_new("makeDir", 7), w_str_new("removeFile", 10), w_str_new("getPid", 6), w_str_new("whichBin", 8), w_str_new("mathSqrt", 8), w_str_new("mathSin", 7), w_str_new("mathCos", 7), w_str_new("mathTan", 7), w_str_new("mathAsin", 8), w_str_new("mathAcos", 8), w_str_new("mathAtan", 8), w_str_new("mathSinh", 8), w_str_new("mathCosh", 8), w_str_new("mathTanh", 8), w_str_new("mathExp", 7), w_str_new("mathLog", 7), w_str_new("mathAbs", 7), w_str_new("mathAtan2", 9), w_str_new("mathPow", 7), w_str_new("mathFloor", 9), w_str_new("mathRound", 9), w_str_new("mathNextDown", 12), w_str_new("mathNextUp", 10), w_str_new("mathIsNan", 9), w_str_new("mathIsInf", 9), w_str_new("intToFloat", 10), w_str_new("floatToInt", 10), w_str_new("floatDiv", 8), w_str_new("floatFormat", 11), w_str_new("intMod", 6), w_str_new("f64New", 6), w_str_new("f64FromList", 11), w_str_new("f64ToList", 9), w_str_new("f64Len", 6), w_str_new("f64Get", 6), w_str_new("f64Set", 6), w_str_new("f64Slice", 8), w_str_new("f64Concat", 9), w_str_new("f64Sum", 6), w_str_new("f64Add", 6), w_str_new("f64Sub", 6), w_str_new("f64Scale", 8), w_str_new("f64Dot", 6), w_str_new("f64Norm", 7), w_str_new("f64Axpy", 7), w_str_new("f64Transpose", 12), w_str_new("f64Gemm", 7), w_str_new("f64Gemv", 7), w_str_new("f64LuSolve", 10), w_str_new("f64Det", 6), w_str_new("f64Inv", 6), w_str_new("f64Cholesky", 11), w_str_new("f64Qr", 5), w_str_new("f64SymEig", 9), w_str_new("f64Svd", 6), w_str_new("bitAnd", 6), w_str_new("bitOr", 5), w_str_new("bitXor", 6), w_str_new("bitShl", 6), w_str_new("bitShr", 6), w_str_new("bitPopcount", 11), w_str_new("valTag", 6), w_str_new("tupleToList", 11), w_str_new("structFields", 12), w_str_new("combineClosures", 15)};
-    WRes _bi96 = w_finset_from_list(w_list_new(208, _la95)); if (!_bi96.ok) return _bi96;
+    WVal _la95[234] = {w_str_new("Class", 5), w_str_new("Type", 4), w_str_new("Any", 3), w_str_new("StructureType", 13), w_str_new("QuotientType", 12), w_str_new("Empty", 5), w_str_new("Prop", 4), w_str_new("Atom", 4), w_str_new("Bool", 4), w_str_new("String", 6), w_str_new("Nat", 3), w_str_new("Int", 3), w_str_new("Rational", 8), w_str_new("Real", 4), w_str_new("FiniteFloat64", 13), w_str_new("Float64", 7), w_str_new("Interval", 8), w_str_new("TimeOrder", 9), w_str_new("Region", 6), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("List", 4), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("MultiSet", 8), w_str_new("Set", 3), w_str_new("Tuple", 5), w_str_new("Vector", 6), w_str_new("Dist", 4), w_str_new("Map", 3), w_str_new("FinSet", 6), w_str_new("RV", 2), w_str_new("Isa%", 4), w_str_new("ConvertsTo%", 11), w_str_new("UnionType", 9), w_str_new("Union", 5), w_str_new("IntersectionType", 16), w_str_new("Intersection", 12), w_str_new("And%", 4), w_str_new("and%", 4), w_str_new("Or%", 3), w_str_new("toOr", 4), w_str_new("Not%", 4), w_str_new("contradict", 10), w_str_new("Implies%", 8), w_str_new("toImplies%", 10), w_str_new("Iff%", 4), w_str_new("toForAll%", 9), w_str_new("toExists%", 9), w_str_new("Behavior", 8), w_str_new("StateProp", 9), w_str_new("StepProp", 8), w_str_new("TempProp", 8), w_str_new("Always%", 7), w_str_new("Eventually%", 11), w_str_new("EventuallyAlways%", 17), w_str_new("AlwaysEventually%", 17), w_str_new("LeadsTo%", 8), w_str_new("StepStutter", 11), w_str_new("StepStrict", 10), w_str_new("Enabled%", 8), w_str_new("WF%", 3), w_str_new("SF%", 3), w_str_new("Unique%", 7), w_str_new("NamedValue", 10), w_str_new("DisjointUnion", 13), w_str_new("Total", 5), w_str_new("Totalise", 8), w_str_new("Relation", 8), w_str_new("Equivalence", 11), w_str_new("Equality", 8), w_str_new("Eq%", 3), w_str_new("Neq%", 4), w_str_new("Decidable", 9), w_str_new("Distinguishable", 15), w_str_new("StructureHom", 12), w_str_new("StructureIso", 12), w_str_new("NewTypeData", 11), w_str_new("Magma", 5), w_str_new("Semigroup", 9), w_str_new("Monoid", 6), w_str_new("MonoidWithInv", 13), w_str_new("CommutativeMonoid", 17), w_str_new("Group", 5), w_str_new("AbelianGroup", 12), w_str_new("TotalOrder", 10), w_str_new("Combinable", 10), w_str_new("yield", 5), w_str_new("yieldFrom", 9), w_str_new("take", 4), w_str_new("takeStream", 10), w_str_new("delete", 6), w_str_new("isAlive", 7), w_str_new("withRegion", 10), w_str_new("regionNew", 9), w_str_new("emptyMap", 8), w_str_new("mapFromList", 11), w_str_new("emptyFinSet", 11), w_str_new("finSetFromList", 14), w_str_new("strLen", 6), w_str_new("charAt", 6), w_str_new("strSlice", 8), w_str_new("startsWith", 10), w_str_new("endsWith", 8), w_str_new("strContains", 11), w_str_new("indexOf", 7), w_str_new("strSplit", 8), w_str_new("strJoin", 7), w_str_new("strReplace", 10), w_str_new("strTrim", 7), w_str_new("charCode", 8), w_str_new("fromCharCode", 12), w_str_new("toString", 8), w_str_new("parseNat", 8), w_str_new("parseInt", 8), w_str_new("parseRat", 8), w_str_new("regexMatchAt", 12), w_str_new("regexMatchFull", 14), w_str_new("listMap", 7), w_str_new("listFilter", 10), w_str_new("listSum", 7), w_str_new("listAllTrue", 11), w_str_new("listRange", 9), w_str_new("listConcat", 10), w_str_new("listAppend", 10), w_str_new("listReverse", 11), w_str_new("listSlice", 9), w_str_new("listZip", 7), w_str_new("listContains", 12), w_str_new("listSetAt", 9), w_str_new("sortIntPairs", 12), w_str_new("pathDirname", 11), w_str_new("pathJoin", 8), w_str_new("readFile", 8), w_str_new("writeFile", 9), w_str_new("fileExists", 10), w_str_new("pathAbs", 7), w_str_new("print", 5), w_str_new("eprint", 6), w_str_new("cliArgs", 7), w_str_new("runCmd", 6), w_str_new("readStdinLine", 13), w_str_new("readStdinBytes", 14), w_str_new("writeStdout", 11), w_str_new("makeDir", 7), w_str_new("removeFile", 10), w_str_new("getPid", 6), w_str_new("whichBin", 8), w_str_new("mathSqrt", 8), w_str_new("mathSin", 7), w_str_new("mathCos", 7), w_str_new("mathTan", 7), w_str_new("mathAsin", 8), w_str_new("mathAcos", 8), w_str_new("mathAtan", 8), w_str_new("mathSinh", 8), w_str_new("mathCosh", 8), w_str_new("mathTanh", 8), w_str_new("mathExp", 7), w_str_new("mathLog", 7), w_str_new("mathAbs", 7), w_str_new("mathAtan2", 9), w_str_new("mathPow", 7), w_str_new("mathFloor", 9), w_str_new("mathRound", 9), w_str_new("mathNextDown", 12), w_str_new("mathNextUp", 10), w_str_new("mathIsNan", 9), w_str_new("mathIsInf", 9), w_str_new("intToFloat", 10), w_str_new("floatToInt", 10), w_str_new("floatDiv", 8), w_str_new("floatFormat", 11), w_str_new("intMod", 6), w_str_new("f64New", 6), w_str_new("f64FromList", 11), w_str_new("f64ToList", 9), w_str_new("f64Len", 6), w_str_new("f64Get", 6), w_str_new("f64Set", 6), w_str_new("f64Slice", 8), w_str_new("f64Concat", 9), w_str_new("f64Sum", 6), w_str_new("f64Add", 6), w_str_new("f64Sub", 6), w_str_new("f64Scale", 8), w_str_new("f64Dot", 6), w_str_new("f64Norm", 7), w_str_new("f64Axpy", 7), w_str_new("f64Transpose", 12), w_str_new("f64Gemm", 7), w_str_new("f64Gemv", 7), w_str_new("f64LuSolve", 10), w_str_new("f64Det", 6), w_str_new("f64Inv", 6), w_str_new("f64Cholesky", 11), w_str_new("f64Qr", 5), w_str_new("f64SymEig", 9), w_str_new("f64Svd", 6), w_str_new("c64Gemm", 7), w_str_new("c64HermEig", 10), w_str_new("c64Svd", 6), w_str_new("bfFromInt", 9), w_str_new("bfFromFloat", 11), w_str_new("bfFromStr", 9), w_str_new("bfToFloat", 9), w_str_new("bfToStr", 7), w_str_new("bfPrec", 6), w_str_new("bfAdd", 5), w_str_new("bfSub", 5), w_str_new("bfMul", 5), w_str_new("bfDiv", 5), w_str_new("bfNeg", 5), w_str_new("bfAbs", 5), w_str_new("bfCmp", 5), w_str_new("bfSqrt", 6), w_str_new("bfExp", 5), w_str_new("bfLog", 5), w_str_new("bfSin", 5), w_str_new("bfCos", 5), w_str_new("bfPow", 5), w_str_new("bfPi", 4), w_str_new("bfSymEig", 8), w_str_new("bfSolve", 7), w_str_new("bitAnd", 6), w_str_new("bitOr", 5), w_str_new("bitXor", 6), w_str_new("bitShl", 6), w_str_new("bitShr", 6), w_str_new("bitPopcount", 11), w_str_new("valTag", 6), w_str_new("tupleToList", 11), w_str_new("structFields", 12), w_str_new("combineClosures", 15)};
+    WRes _bi96 = w_finset_from_list(w_list_new(234, _la95)); if (!_bi96.ok) return _bi96;
     g_BUILTIN_SPEC_NAMES = _bi96.val; (void)g_BUILTIN_SPEC_NAMES;
     WVal _la97[24] = {w_str_new("Nat", 3), w_str_new("Int", 3), w_str_new("Rational", 8), w_str_new("Real", 4), w_str_new("Float64", 7), w_str_new("FiniteFloat64", 13), w_str_new("String", 6), w_str_new("Bool", 4), w_str_new("Unit", 4), w_str_new("Atom", 4), w_str_new("Prop", 4), w_str_new("Any", 3), w_str_new("Empty", 5), w_str_new("Type", 4), w_str_new("Class", 5), w_str_new("Region", 6), w_str_new("List", 4), w_str_new("Map", 3), w_str_new("FinSet", 6), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("Tuple", 5)};
     WRes _bi98 = w_finset_from_list(w_list_new(24, _la97)); if (!_bi98.ok) return _bi98;
@@ -133921,339 +134109,415 @@ static WRes w_main(void) {
     WVal _ta437[2] = {w_str_new("w_f64_svd", 9), w_int(3LL)};
     WRes _call438 = w_call(g_mkBi, w_tuple_new(2, _ta437)); if (!_call438.ok) return _call438;
     WVal _ta439[2] = {w_str_new("f64Svd", 6), _call438.val};
-    WVal _ta440[2] = {w_str_new("w_bit_and", 9), w_int(2LL)};
+    WVal _ta440[2] = {w_str_new("w_c64_gemm", 10), w_int(1LL)};
     WRes _call441 = w_call(g_mkBi, w_tuple_new(2, _ta440)); if (!_call441.ok) return _call441;
-    WVal _ta442[2] = {w_str_new("bitAnd", 6), _call441.val};
-    WVal _ta443[2] = {w_str_new("w_bit_or", 8), w_int(2LL)};
+    WVal _ta442[2] = {w_str_new("c64Gemm", 7), _call441.val};
+    WVal _ta443[2] = {w_str_new("w_c64_herm_eig", 14), w_int(1LL)};
     WRes _call444 = w_call(g_mkBi, w_tuple_new(2, _ta443)); if (!_call444.ok) return _call444;
-    WVal _ta445[2] = {w_str_new("bitOr", 5), _call444.val};
-    WVal _ta446[2] = {w_str_new("w_bit_xor", 9), w_int(2LL)};
+    WVal _ta445[2] = {w_str_new("c64HermEig", 10), _call444.val};
+    WVal _ta446[2] = {w_str_new("w_c64_svd", 9), w_int(1LL)};
     WRes _call447 = w_call(g_mkBi, w_tuple_new(2, _ta446)); if (!_call447.ok) return _call447;
-    WVal _ta448[2] = {w_str_new("bitXor", 6), _call447.val};
-    WVal _ta449[2] = {w_str_new("w_bit_shl", 9), w_int(2LL)};
+    WVal _ta448[2] = {w_str_new("c64Svd", 6), _call447.val};
+    WVal _ta449[2] = {w_str_new("w_bf_from_int", 13), w_int(2LL)};
     WRes _call450 = w_call(g_mkBi, w_tuple_new(2, _ta449)); if (!_call450.ok) return _call450;
-    WVal _ta451[2] = {w_str_new("bitShl", 6), _call450.val};
-    WVal _ta452[2] = {w_str_new("w_bit_shr", 9), w_int(2LL)};
+    WVal _ta451[2] = {w_str_new("bfFromInt", 9), _call450.val};
+    WVal _ta452[2] = {w_str_new("w_bf_from_float", 15), w_int(2LL)};
     WRes _call453 = w_call(g_mkBi, w_tuple_new(2, _ta452)); if (!_call453.ok) return _call453;
-    WVal _ta454[2] = {w_str_new("bitShr", 6), _call453.val};
-    WVal _ta455[2] = {w_str_new("w_bit_popcount", 14), w_int(1LL)};
+    WVal _ta454[2] = {w_str_new("bfFromFloat", 11), _call453.val};
+    WVal _ta455[2] = {w_str_new("w_bf_from_str", 13), w_int(2LL)};
     WRes _call456 = w_call(g_mkBi, w_tuple_new(2, _ta455)); if (!_call456.ok) return _call456;
-    WVal _ta457[2] = {w_str_new("bitPopcount", 11), _call456.val};
-    WVal _ta458[2] = {w_str_new("w_val_tag", 9), w_int(1LL)};
+    WVal _ta457[2] = {w_str_new("bfFromStr", 9), _call456.val};
+    WVal _ta458[2] = {w_str_new("w_bf_to_float", 13), w_int(1LL)};
     WRes _call459 = w_call(g_mkBi, w_tuple_new(2, _ta458)); if (!_call459.ok) return _call459;
-    WVal _ta460[2] = {w_str_new("valTag", 6), _call459.val};
-    WVal _ta461[2] = {w_str_new("w_tuple_to_list", 15), w_int(1LL)};
+    WVal _ta460[2] = {w_str_new("bfToFloat", 9), _call459.val};
+    WVal _ta461[2] = {w_str_new("w_bf_to_str", 11), w_int(2LL)};
     WRes _call462 = w_call(g_mkBi, w_tuple_new(2, _ta461)); if (!_call462.ok) return _call462;
-    WVal _ta463[2] = {w_str_new("tupleToList", 11), _call462.val};
-    WVal _ta464[2] = {w_str_new("w_struct_fields", 15), w_int(1LL)};
+    WVal _ta463[2] = {w_str_new("bfToStr", 7), _call462.val};
+    WVal _ta464[2] = {w_str_new("w_bf_prec", 9), w_int(1LL)};
     WRes _call465 = w_call(g_mkBi, w_tuple_new(2, _ta464)); if (!_call465.ok) return _call465;
-    WVal _ta466[2] = {w_str_new("structFields", 12), _call465.val};
-    WVal _ta467[2] = {w_str_new("w_combine_closures", 18), w_int(2LL)};
+    WVal _ta466[2] = {w_str_new("bfPrec", 6), _call465.val};
+    WVal _ta467[2] = {w_str_new("w_bf_add", 8), w_int(2LL)};
     WRes _call468 = w_call(g_mkBi, w_tuple_new(2, _ta467)); if (!_call468.ok) return _call468;
-    WVal _ta469[2] = {w_str_new("combineClosures", 15), _call468.val};
-    WVal _la470[121] = {w_tuple_new(2, _ta108), w_tuple_new(2, _ta111), w_tuple_new(2, _ta114), w_tuple_new(2, _ta117), w_tuple_new(2, _ta120), w_tuple_new(2, _ta123), w_tuple_new(2, _ta126), w_tuple_new(2, _ta129), w_tuple_new(2, _ta132), w_tuple_new(2, _ta135), w_tuple_new(2, _ta139), w_tuple_new(2, _ta142), w_tuple_new(2, _ta145), w_tuple_new(2, _ta148), w_tuple_new(2, _ta151), w_tuple_new(2, _ta154), w_tuple_new(2, _ta157), w_tuple_new(2, _ta160), w_tuple_new(2, _ta163), w_tuple_new(2, _ta166), w_tuple_new(2, _ta169), w_tuple_new(2, _ta172), w_tuple_new(2, _ta175), w_tuple_new(2, _ta178), w_tuple_new(2, _ta181), w_tuple_new(2, _ta184), w_tuple_new(2, _ta187), w_tuple_new(2, _ta190), w_tuple_new(2, _ta193), w_tuple_new(2, _ta196), w_tuple_new(2, _ta199), w_tuple_new(2, _ta202), w_tuple_new(2, _ta205), w_tuple_new(2, _ta208), w_tuple_new(2, _ta211), w_tuple_new(2, _ta214), w_tuple_new(2, _ta217), w_tuple_new(2, _ta220), w_tuple_new(2, _ta223), w_tuple_new(2, _ta226), w_tuple_new(2, _ta229), w_tuple_new(2, _ta232), w_tuple_new(2, _ta235), w_tuple_new(2, _ta238), w_tuple_new(2, _ta241), w_tuple_new(2, _ta244), w_tuple_new(2, _ta247), w_tuple_new(2, _ta250), w_tuple_new(2, _ta253), w_tuple_new(2, _ta256), w_tuple_new(2, _ta259), w_tuple_new(2, _ta262), w_tuple_new(2, _ta265), w_tuple_new(2, _ta268), w_tuple_new(2, _ta271), w_tuple_new(2, _ta274), w_tuple_new(2, _ta277), w_tuple_new(2, _ta280), w_tuple_new(2, _ta283), w_tuple_new(2, _ta286), w_tuple_new(2, _ta289), w_tuple_new(2, _ta292), w_tuple_new(2, _ta295), w_tuple_new(2, _ta298), w_tuple_new(2, _ta301), w_tuple_new(2, _ta304), w_tuple_new(2, _ta307), w_tuple_new(2, _ta310), w_tuple_new(2, _ta313), w_tuple_new(2, _ta316), w_tuple_new(2, _ta319), w_tuple_new(2, _ta322), w_tuple_new(2, _ta325), w_tuple_new(2, _ta328), w_tuple_new(2, _ta331), w_tuple_new(2, _ta334), w_tuple_new(2, _ta337), w_tuple_new(2, _ta340), w_tuple_new(2, _ta343), w_tuple_new(2, _ta346), w_tuple_new(2, _ta349), w_tuple_new(2, _ta352), w_tuple_new(2, _ta355), w_tuple_new(2, _ta358), w_tuple_new(2, _ta361), w_tuple_new(2, _ta364), w_tuple_new(2, _ta367), w_tuple_new(2, _ta370), w_tuple_new(2, _ta373), w_tuple_new(2, _ta376), w_tuple_new(2, _ta379), w_tuple_new(2, _ta382), w_tuple_new(2, _ta385), w_tuple_new(2, _ta388), w_tuple_new(2, _ta391), w_tuple_new(2, _ta394), w_tuple_new(2, _ta397), w_tuple_new(2, _ta400), w_tuple_new(2, _ta403), w_tuple_new(2, _ta406), w_tuple_new(2, _ta409), w_tuple_new(2, _ta412), w_tuple_new(2, _ta415), w_tuple_new(2, _ta418), w_tuple_new(2, _ta421), w_tuple_new(2, _ta424), w_tuple_new(2, _ta427), w_tuple_new(2, _ta430), w_tuple_new(2, _ta433), w_tuple_new(2, _ta436), w_tuple_new(2, _ta439), w_tuple_new(2, _ta442), w_tuple_new(2, _ta445), w_tuple_new(2, _ta448), w_tuple_new(2, _ta451), w_tuple_new(2, _ta454), w_tuple_new(2, _ta457), w_tuple_new(2, _ta460), w_tuple_new(2, _ta463), w_tuple_new(2, _ta466), w_tuple_new(2, _ta469)};
-    WRes _bi471 = w_map_from_list(w_list_new(121, _la470)); if (!_bi471.ok) return _bi471;
-    g_BUILTIN_C_MAP = _bi471.val; (void)g_BUILTIN_C_MAP;
-    WVal _ta472[2] = {w_str_new("{(75)[\"+\"|\"-\" repeating1 prepend](75)}", 38), w_str_new("sciwAddSub", 10)};
-    WVal _ta473[2] = {w_str_new("{(80)[\"*\"|\"/\" repeating1 prepend](80)}", 38), w_str_new("sciwMulDiv", 10)};
-    WVal _ta474[2] = {w_str_new("{(80)[\"\\\\\"](81)}", 16), w_str_new("tensorLinearSolve", 17)};
-    WVal _ta475[2] = {w_str_new("{(80)[\"⊗\" repeating1 prepend](80)}", 36), w_str_new("sciwTensorOuter", 15)};
-    WVal _ta476[2] = {w_str_new("{(78)[\"∧\" repeating1 prepend](78)}", 36), w_str_new("sciwWedge", 9)};
-    WVal _ta477[2] = {w_str_new("{(78)[\"∨\" repeating1 prepend](78)}", 36), w_str_new("sciwVee", 7)};
-    WVal _ta478[2] = {w_str_new("{(79)[\"·\"](79)}", 16), w_str_new("sciwDot", 7)};
-    WVal _ta479[2] = {w_str_new("{(79)[\"⌋\"](79)}", 17), w_str_new("sciwLContract", 13)};
-    WVal _ta480[2] = {w_str_new("{(79)[\"⌊\"](79)}", 17), w_str_new("sciwRContract", 13)};
-    WVal _ta481[2] = {w_str_new("{(82)[\">>>\"](81)}", 17), w_str_new("sciwSandwich", 12)};
-    WVal _ta482[2] = {w_str_new("{(85)[\"^\"](84)}", 15), w_str_new("sciwPow", 7)};
-    WVal _ta483[2] = {w_str_new("{(85)[\"^\"](84)}#ov1", 19), w_str_new("sciwPow", 7)};
-    WVal _ta484[2] = {w_str_new("{[\"-\"](82)}", 11), w_str_new("sciwNeg", 7)};
-    WVal _ta485[2] = {w_str_new("{(95)[\"ᵀ\"]}", 13), w_str_new("tensorTranspose", 15)};
-    WVal _ta486[2] = {w_str_new("{(95)[\"†\"]}", 13), w_str_new("sciwReverse", 11)};
-    WVal _ta487[2] = {w_str_new("{[\"⋆\"](90)}", 13), w_str_new("sciwHodge", 9)};
-    WVal _ta488[2] = {w_str_new("{(78)[\"⊕\" repeating1 prepend](78)}", 36), w_str_new("sciwDirectSum", 13)};
-    WVal _ta489[2] = {w_str_new("pi", 2), w_str_new("SC_PI", 5)};
-    WVal _ta490[2] = {w_str_new("e", 1), w_str_new("SC_E", 4)};
-    WVal _ta491[2] = {w_str_new("sqrt", 4), w_str_new("sciwSqrt", 8)};
-    WVal _ta492[2] = {w_str_new("sin", 3), w_str_new("sciwSin", 7)};
-    WVal _ta493[2] = {w_str_new("cos", 3), w_str_new("sciwCos", 7)};
-    WVal _ta494[2] = {w_str_new("tan", 3), w_str_new("mathTan", 7)};
-    WVal _ta495[2] = {w_str_new("exp", 3), w_str_new("sciwExp", 7)};
-    WVal _ta496[2] = {w_str_new("log", 3), w_str_new("sciwLog", 7)};
-    WVal _ta497[2] = {w_str_new("abs", 3), w_str_new("sciwAbs", 7)};
-    WVal _ta498[2] = {w_str_new("atan2", 5), w_str_new("mathAtan2", 9)};
-    WVal _ta499[2] = {w_str_new("transpose", 9), w_str_new("tensorTranspose", 15)};
-    WVal _ta500[2] = {w_str_new("trace", 5), w_str_new("tensorTrace", 11)};
-    WVal _ta501[2] = {w_str_new("det", 3), w_str_new("tensorDet", 9)};
-    WVal _ta502[2] = {w_str_new("inv", 3), w_str_new("sciwInv", 7)};
-    WVal _ta503[2] = {w_str_new("dot", 3), w_str_new("sciwDot", 7)};
-    WVal _ta504[2] = {w_str_new("norm", 4), w_str_new("sciwNorm", 8)};
-    WVal _ta505[2] = {w_str_new("contract", 8), w_str_new("tensorContract", 14)};
-    WVal _ta506[2] = {w_str_new("isSymmetric", 11), w_str_new("tensorIsSymmetric", 17)};
-    WVal _ta507[2] = {w_str_new("isAntisymmetric", 15), w_str_new("tensorIsAntisymmetric", 21)};
-    WVal _la508[36] = {w_tuple_new(2, _ta472), w_tuple_new(2, _ta473), w_tuple_new(2, _ta474), w_tuple_new(2, _ta475), w_tuple_new(2, _ta476), w_tuple_new(2, _ta477), w_tuple_new(2, _ta478), w_tuple_new(2, _ta479), w_tuple_new(2, _ta480), w_tuple_new(2, _ta481), w_tuple_new(2, _ta482), w_tuple_new(2, _ta483), w_tuple_new(2, _ta484), w_tuple_new(2, _ta485), w_tuple_new(2, _ta486), w_tuple_new(2, _ta487), w_tuple_new(2, _ta488), w_tuple_new(2, _ta489), w_tuple_new(2, _ta490), w_tuple_new(2, _ta491), w_tuple_new(2, _ta492), w_tuple_new(2, _ta493), w_tuple_new(2, _ta494), w_tuple_new(2, _ta495), w_tuple_new(2, _ta496), w_tuple_new(2, _ta497), w_tuple_new(2, _ta498), w_tuple_new(2, _ta499), w_tuple_new(2, _ta500), w_tuple_new(2, _ta501), w_tuple_new(2, _ta502), w_tuple_new(2, _ta503), w_tuple_new(2, _ta504), w_tuple_new(2, _ta505), w_tuple_new(2, _ta506), w_tuple_new(2, _ta507)};
-    g_SCIW_ALIASES_1 = w_list_new(36, _la508); (void)g_SCIW_ALIASES_1;
-    WVal _ta509[2] = {w_str_new("Cl", 2), w_str_new("scCl", 4)};
-    WVal _ta510[2] = {w_str_new("ClC", 3), w_str_new("scClC", 5)};
-    WVal _ta511[2] = {w_str_new("Cl11_1", 6), w_str_new("SC_CL11_1", 9)};
-    WVal _ta512[2] = {w_str_new("im", 2), w_str_new("CF_I", 4)};
-    WVal _ta513[2] = {w_str_new("VGA2", 4), w_str_new("SC_VGA2", 7)};
-    WVal _ta514[2] = {w_str_new("VGA3", 4), w_str_new("SC_VGA3", 7)};
-    WVal _ta515[2] = {w_str_new("STA", 3), w_str_new("SC_STA", 6)};
-    WVal _ta516[2] = {w_str_new("PGA2", 4), w_str_new("SC_PGA2", 7)};
-    WVal _ta517[2] = {w_str_new("PGA3", 4), w_str_new("SC_PGA3", 7)};
-    WVal _ta518[2] = {w_str_new("CGA3", 4), w_str_new("SC_CGA3", 7)};
-    WVal _ta519[2] = {w_str_new("comm", 4), w_str_new("sciwComm", 8)};
-    WVal _ta520[2] = {w_str_new("anticomm", 8), w_str_new("sciwAnticomm", 12)};
-    WVal _ta521[2] = {w_str_new("conj", 4), w_str_new("sciwConj", 8)};
-    WVal _ta522[2] = {w_str_new("isZero", 6), w_str_new("sciwIsZero", 10)};
-    WVal _ta523[2] = {w_str_new("wittPair", 8), w_str_new("egaWittPair", 11)};
-    WVal _ta524[2] = {w_str_new("eigenval", 8), w_str_new("egaEigenval", 11)};
-    WVal _ta525[2] = {w_str_new("spinorBasis", 11), w_str_new("egaSpinorBasis", 14)};
-    WVal _ta526[2] = {w_str_new("brauerWeylOuter", 15), w_str_new("egaBrauerWeylOuter", 18)};
-    WVal _ta527[2] = {w_str_new("allCommute", 10), w_str_new("sciwAllCommute", 14)};
-    WVal _ta528[2] = {w_str_new("map", 3), w_str_new("listMap", 7)};
-    WVal _ta529[2] = {w_str_new("filter", 6), w_str_new("listFilter", 10)};
-    WVal _ta530[2] = {w_str_new("sum", 3), w_str_new("sciwListSum", 11)};
-    WVal _ta531[2] = {w_str_new("allTrue", 7), w_str_new("listAllTrue", 11)};
-    WVal _ta532[2] = {w_str_new("range", 5), w_str_new("listRange", 9)};
-    WVal _ta533[2] = {w_str_new("concat", 6), w_str_new("listConcat", 10)};
-    WVal _ta534[2] = {w_str_new("BosonicString", 13), w_str_new("scBosonicString", 15)};
-    WVal _ta535[2] = {w_str_new("Virasoro", 8), w_str_new("scVirasoro", 10)};
-    WVal _ta536[2] = {w_str_new("applyVac", 8), w_str_new("oscApplyVac", 11)};
-    WVal _ta537[2] = {w_str_new("applyHW", 7), w_str_new("virApplyHW", 10)};
-    WVal _ta538[2] = {w_str_new("vev", 3), w_str_new("oscVev", 6)};
-    WVal _ta539[2] = {w_str_new("gradeBladesSub", 14), w_str_new("egaGradeBladesSub", 17)};
-    WVal _ta540[2] = {w_str_new("aCartan", 7), w_str_new("scACartan", 9)};
-    WVal _ta541[2] = {w_str_new("aRoots", 6), w_str_new("scARoots", 8)};
-    WVal _la542[33] = {w_tuple_new(2, _ta509), w_tuple_new(2, _ta510), w_tuple_new(2, _ta511), w_tuple_new(2, _ta512), w_tuple_new(2, _ta513), w_tuple_new(2, _ta514), w_tuple_new(2, _ta515), w_tuple_new(2, _ta516), w_tuple_new(2, _ta517), w_tuple_new(2, _ta518), w_tuple_new(2, _ta519), w_tuple_new(2, _ta520), w_tuple_new(2, _ta521), w_tuple_new(2, _ta522), w_tuple_new(2, _ta523), w_tuple_new(2, _ta524), w_tuple_new(2, _ta525), w_tuple_new(2, _ta526), w_tuple_new(2, _ta527), w_tuple_new(2, _ta528), w_tuple_new(2, _ta529), w_tuple_new(2, _ta530), w_tuple_new(2, _ta531), w_tuple_new(2, _ta532), w_tuple_new(2, _ta533), w_tuple_new(2, _ta534), w_tuple_new(2, _ta535), w_tuple_new(2, _ta536), w_tuple_new(2, _ta537), w_tuple_new(2, _ta538), w_tuple_new(2, _ta539), w_tuple_new(2, _ta540), w_tuple_new(2, _ta541)};
-    g_SCIW_ALIASES_2 = w_list_new(33, _la542); (void)g_SCIW_ALIASES_2;
-    WVal _ta543[2] = {w_str_new("STAC", 4), w_str_new("SC_STAC", 7)};
-    WVal _ta544[2] = {w_str_new("staOctBasis", 11), w_str_new("SC_STA_OCT_BASIS", 16)};
-    WVal _ta545[2] = {w_str_new("octMul", 6), w_str_new("scOctMul", 8)};
-    WVal _ta546[2] = {w_str_new("octConj", 7), w_str_new("scOctConj", 9)};
-    WVal _ta547[2] = {w_str_new("diracJ0", 7), w_str_new("scDiracJ0", 9)};
-    WVal _ta548[2] = {w_str_new("octAssoc", 8), w_str_new("scOctAssoc", 10)};
-    WVal _ta549[2] = {w_str_new("octFanoTriples", 14), w_str_new("SC_OCT_FANO_TRIPLES", 19)};
-    WVal _ta550[2] = {w_str_new("octG2Derivations", 16), w_str_new("SC_OCT_G2_DERIVATIONS", 21)};
-    WVal _ta551[2] = {w_str_new("octSU3Derivations", 17), w_str_new("SC_OCT_SU3_DERIVATIONS", 22)};
-    WVal _ta552[2] = {w_str_new("octG2Closed", 11), w_str_new("SC_OCT_G2_CLOSED", 16)};
-    WVal _ta553[2] = {w_str_new("octSU3Closed", 12), w_str_new("SC_OCT_SU3_CLOSED", 17)};
-    WVal _ta554[2] = {w_str_new("e7Roots", 7), w_str_new("scE7Roots", 9)};
-    WVal _ta555[2] = {w_str_new("e7Cartan", 8), w_str_new("scE7Cartan", 10)};
-    WVal _ta556[2] = {w_str_new("e7BranchSU8", 11), w_str_new("scE7BranchSU8", 13)};
-    WVal _ta557[2] = {w_str_new("e7Branch3Gen", 12), w_str_new("scE7Branch3Gen", 14)};
-    WVal _ta558[2] = {w_str_new("reverse", 7), w_str_new("sciwReverse", 11)};
-    WVal _ta559[2] = {w_str_new("involute", 8), w_str_new("sciwInvolute", 12)};
-    WVal _ta560[2] = {w_str_new("cliffordConj", 12), w_str_new("sciwCliffordConj", 16)};
-    WVal _ta561[2] = {w_str_new("dual", 4), w_str_new("gaDual1", 7)};
-    WVal _ta562[2] = {w_str_new("undual", 6), w_str_new("gaUndual1", 9)};
-    WVal _ta563[2] = {w_str_new("scalar", 6), w_str_new("sciwScalar", 10)};
-    WVal _ta564[2] = {w_str_new("grade", 5), w_str_new("sciwGrade", 9)};
-    WVal _ta565[2] = {w_str_new("isEven", 6), w_str_new("gaIsEven1", 9)};
-    WVal _ta566[2] = {w_str_new("isRotor", 7), w_str_new("gaIsRotor1", 10)};
-    WVal _ta567[2] = {w_str_new("toVec", 5), w_str_new("gaToVec", 7)};
-    WVal _ta568[2] = {w_str_new("fromVec", 7), w_str_new("gaFromVec", 9)};
-    WVal _ta569[2] = {w_str_new("outermorphism", 13), w_str_new("gaOutermorphism", 15)};
-    WVal _ta570[2] = {w_str_new("toMatrix", 8), w_str_new("gaToMatrix", 10)};
-    WVal _ta571[2] = {w_str_new("fromMatrix", 10), w_str_new("gaFromMatrix", 12)};
-    WVal _ta572[2] = {w_str_new("toLeftMatrix", 12), w_str_new("gaToLeftMatrix", 14)};
-    WVal _ta573[2] = {w_str_new("multivectorToTensor", 19), w_str_new("mvToTensor", 10)};
-    WVal _ta574[2] = {w_str_new("tensorToMultivector", 19), w_str_new("tensorToMv", 10)};
-    WVal _ta575[2] = {w_str_new("Point", 5), w_str_new("scPoint", 7)};
-    WVal _ta576[2] = {w_str_new("Disp", 4), w_str_new("scDisp", 6)};
-    WVal _ta577[2] = {w_str_new("affineComb", 10), w_str_new("scAffineComb", 12)};
-    WVal _ta578[2] = {w_str_new("lerp", 4), w_str_new("scLerp", 6)};
-    WVal _ta579[2] = {w_str_new("toPGA", 5), w_str_new("scToPGA", 7)};
-    WVal _ta580[2] = {w_str_new("fromPGA", 7), w_str_new("scFromPGA", 9)};
-    WVal _ta581[2] = {w_str_new("TempC", 5), w_str_new("scTempC", 7)};
-    WVal _ta582[2] = {w_str_new("toKelvin", 8), w_str_new("scToKelvin", 10)};
-    WVal _ta583[2] = {w_str_new("Epoch", 5), w_str_new("scEpoch", 7)};
-    WVal _ta584[2] = {w_str_new("valueIn", 7), w_str_new("scValueIn", 9)};
-    WVal _ta585[2] = {w_str_new("m", 1), w_str_new("UNIT_M", 6)};
-    WVal _ta586[2] = {w_str_new("kg", 2), w_str_new("UNIT_KG", 7)};
-    WVal _ta587[2] = {w_str_new("s", 1), w_str_new("UNIT_S", 6)};
-    WVal _ta588[2] = {w_str_new("amp", 3), w_str_new("UNIT_A", 6)};
-    WVal _ta589[2] = {w_str_new("kelvin", 6), w_str_new("UNIT_K", 6)};
-    WVal _ta590[2] = {w_str_new("mol", 3), w_str_new("UNIT_MOL", 8)};
-    WVal _ta591[2] = {w_str_new("cd", 2), w_str_new("UNIT_CD", 7)};
-    WVal _la592[49] = {w_tuple_new(2, _ta543), w_tuple_new(2, _ta544), w_tuple_new(2, _ta545), w_tuple_new(2, _ta546), w_tuple_new(2, _ta547), w_tuple_new(2, _ta548), w_tuple_new(2, _ta549), w_tuple_new(2, _ta550), w_tuple_new(2, _ta551), w_tuple_new(2, _ta552), w_tuple_new(2, _ta553), w_tuple_new(2, _ta554), w_tuple_new(2, _ta555), w_tuple_new(2, _ta556), w_tuple_new(2, _ta557), w_tuple_new(2, _ta558), w_tuple_new(2, _ta559), w_tuple_new(2, _ta560), w_tuple_new(2, _ta561), w_tuple_new(2, _ta562), w_tuple_new(2, _ta563), w_tuple_new(2, _ta564), w_tuple_new(2, _ta565), w_tuple_new(2, _ta566), w_tuple_new(2, _ta567), w_tuple_new(2, _ta568), w_tuple_new(2, _ta569), w_tuple_new(2, _ta570), w_tuple_new(2, _ta571), w_tuple_new(2, _ta572), w_tuple_new(2, _ta573), w_tuple_new(2, _ta574), w_tuple_new(2, _ta575), w_tuple_new(2, _ta576), w_tuple_new(2, _ta577), w_tuple_new(2, _ta578), w_tuple_new(2, _ta579), w_tuple_new(2, _ta580), w_tuple_new(2, _ta581), w_tuple_new(2, _ta582), w_tuple_new(2, _ta583), w_tuple_new(2, _ta584), w_tuple_new(2, _ta585), w_tuple_new(2, _ta586), w_tuple_new(2, _ta587), w_tuple_new(2, _ta588), w_tuple_new(2, _ta589), w_tuple_new(2, _ta590), w_tuple_new(2, _ta591)};
-    g_SCIW_ALIASES_3 = w_list_new(49, _la592); (void)g_SCIW_ALIASES_3;
-    WRes _bi593 = w_list_concat(g_SCIW_ALIASES_2, g_SCIW_ALIASES_3); if (!_bi593.ok) return _bi593;
-    WRes _bi594 = w_list_concat(g_SCIW_ALIASES_1, _bi593.val); if (!_bi594.ok) return _bi594;
-    WRes _bi595 = w_map_from_list(_bi594.val); if (!_bi595.ok) return _bi595;
-    g_SCIW_GLOBAL_ALIASES = _bi595.val; (void)g_SCIW_GLOBAL_ALIASES;
-    WVal _cl596 = w_closure_new(w_unescapeWombatStr_190, 0, NULL, "unescapeWombatStr");
-    g_unescapeWombatStr = _cl596; (void)g_unescapeWombatStr;
-    WVal _cl597 = w_closure_new(w_cEscapeStr_192, 0, NULL, "cEscapeStr");
-    g_cEscapeStr = _cl597; (void)g_cEscapeStr;
-    WVal _cl598 = w_closure_new(w_cIdent_194, 0, NULL, "cIdent");
-    g_cIdent = _cl598; (void)g_cIdent;
-    WVal _cl599 = w_closure_new(w_isAllDigits_196, 0, NULL, "isAllDigits");
-    g_isAllDigits = _cl599; (void)g_isAllDigits;
-    WVal _cl600 = w_closure_new(w_isFloatLit_198, 0, NULL, "isFloatLit");
-    g_isFloatLit = _cl600; (void)g_isFloatLit;
-    WVal _cl601 = w_closure_new(w_isOp_199, 0, NULL, "isOp");
-    g_isOp = _cl601; (void)g_isOp;
-    WVal _cl602 = w_closure_new(w_isFallbackOp_200, 0, NULL, "isFallbackOp");
-    g_isFallbackOp = _cl602; (void)g_isFallbackOp;
-    WVal _cl603 = w_closure_new(w_containsBuiltinRef_201, 0, NULL, "containsBuiltinRef");
-    g_containsBuiltinRef = _cl603; (void)g_containsBuiltinRef;
-    WVal _cl604 = w_closure_new(w_bindingNameOpt_203, 0, NULL, "bindingNameOpt");
-    g_bindingNameOpt = _cl604; (void)g_bindingNameOpt;
-    WVal _cl605 = w_closure_new(w_isTypeExprNode_204, 0, NULL, "isTypeExprNode");
-    g_isTypeExprNode = _cl605; (void)g_isTypeExprNode;
-    WVal _cl606 = w_closure_new(w_isNatTypeAst_205, 0, NULL, "isNatTypeAst");
-    g_isNatTypeAst = _cl606; (void)g_isNatTypeAst;
-    WVal _cl607 = w_closure_new(w_lhsHasNatAnnot_206, 0, NULL, "lhsHasNatAnnot");
-    g_lhsHasNatAnnot = _cl607; (void)g_lhsHasNatAnnot;
-    WVal _cl608 = w_closure_new(w_isPointerTypeAst_207, 0, NULL, "isPointerTypeAst");
-    g_isPointerTypeAst = _cl608; (void)g_isPointerTypeAst;
-    WVal _cl609 = w_closure_new(w_unpackComma_208, 0, NULL, "unpackComma");
-    g_unpackComma = _cl609; (void)g_unpackComma;
-    WVal _cl610 = w_closure_new(w_isEmptyTupleNode_209, 0, NULL, "isEmptyTupleNode");
-    g_isEmptyTupleNode = _cl610; (void)g_isEmptyTupleNode;
-    WVal _cl611 = w_closure_new(w_stripLitQuotes_210, 0, NULL, "stripLitQuotes");
-    g_stripLitQuotes = _cl611; (void)g_stripLitQuotes;
-    WVal _cl612 = w_closure_new(w_collectPatNames_211, 0, NULL, "collectPatNames");
-    g_collectPatNames = _cl612; (void)g_collectPatNames;
-    WVal _cl613 = w_closure_new(w_collectFreeVars_213, 0, NULL, "collectFreeVars");
-    g_collectFreeVars = _cl613; (void)g_collectFreeVars;
-    WVal _cl614 = w_closure_new(w_usesLocal_217, 0, NULL, "usesLocal");
-    g_usesLocal = _cl614; (void)g_usesLocal;
-    WVal _la615[11] = {w_str_new("listAppend", 10), w_str_new("listSetAt", 9), w_str_new("listConcat", 10), w_str_new("listReverse", 11), w_str_new("listMap", 7), w_str_new("listFilter", 10), w_str_new("listRange", 9), w_str_new("mapFromList", 11), w_str_new("finSetFromList", 14), w_str_new("parMap", 6), w_str_new("parRangeMap", 11)};
-    WRes _bi616 = w_finset_from_list(w_list_new(11, _la615)); if (!_bi616.ok) return _bi616;
-    g_FRESH_CONTAINER_FNS = _bi616.val; (void)g_FRESH_CONTAINER_FNS;
-    WVal _la617[2] = {w_str_new(".length", 7), w_str_new(".size", 5)};
-    WRes _bi618 = w_finset_from_list(w_list_new(2, _la617)); if (!_bi618.ok) return _bi618;
-    g_READONLY_CONTAINER_PROPS = _bi618.val; (void)g_READONLY_CONTAINER_PROPS;
-    WVal _la619[4] = {w_str_new(".has", 4), w_str_new(".at", 3), w_str_new(".get", 4), w_str_new(".getOr", 6)};
-    WRes _bi620 = w_finset_from_list(w_list_new(4, _la619)); if (!_bi620.ok) return _bi620;
-    g_READONLY_CONTAINER_METHODS = _bi620.val; (void)g_READONLY_CONTAINER_METHODS;
-    WVal _cl621 = w_closure_new(w_isFreshContainerExpr_220, 0, NULL, "isFreshContainerExpr");
-    g_isFreshContainerExpr = _cl621; (void)g_isFreshContainerExpr;
-    WVal _cl622 = w_closure_new(w_matchDotGetName_221, 0, NULL, "matchDotGetName");
-    g_matchDotGetName = _cl622; (void)g_matchDotGetName;
-    WVal _cl623 = w_closure_new(w_cgMentionsName_222, 0, NULL, "cgMentionsName");
-    g_cgMentionsName = _cl623; (void)g_cgMentionsName;
-    WVal _cl624 = w_closure_new(w_extractLocalInitExpr_226, 0, NULL, "extractLocalInitExpr");
-    g_extractLocalInitExpr = _cl624; (void)g_extractLocalInitExpr;
-    WVal _cl625 = w_closure_new(w_matchSelfContainerUpdate_227, 0, NULL, "matchSelfContainerUpdate");
-    g_matchSelfContainerUpdate = _cl625; (void)g_matchSelfContainerUpdate;
-    WVal _cl626 = w_closure_new(w_analyzeConfinedLocals_228, 0, NULL, "analyzeConfinedLocals");
-    g_analyzeConfinedLocals = _cl626; (void)g_analyzeConfinedLocals;
-    WVal _cl627 = w_closure_new(w_isBootstrapStmt_240, 0, NULL, "isBootstrapStmt");
-    g_isBootstrapStmt = _cl627; (void)g_isBootstrapStmt;
-    WVal _cl628 = w_closure_new(w_newFnCtx_242, 0, NULL, "newFnCtx");
-    g_newFnCtx = _cl628; (void)g_newFnCtx;
-    WVal _cl629 = w_closure_new(w_emitProgram_243, 0, NULL, "emitProgram");
-    g_emitProgram = _cl629; (void)g_emitProgram;
-    WVal _cl630 = w_closure_new(w_compileFileToC_301, 0, NULL, "compileFileToC");
-    g_compileFileToC = _cl630; (void)g_compileFileToC;
-    WRes _ar631 = w_sub(w_int(0LL), w_int(1LL)); if (!_ar631.ok) return _ar631;
-    const char *_sn632[2] = {"paramIdx", "strict"};
-    WVal _sv633[2] = {_ar631.val, w_bool(false)};
-    g_NO_REL = w_struct_new("SizeRel", 2, _sn632, _sv633); (void)g_NO_REL;
-    WVal _cl634 = w_closure_new(w_mkSizeRel_302, 0, NULL, "mkSizeRel");
-    g_mkSizeRel = _cl634; (void)g_mkSizeRel;
-    WVal _la635[17] = {w_str_new(".length", 7), w_str_new(".size", 5), w_str_new(".get", 4), w_str_new(".isEmpty", 8), w_str_new(".keys", 5), w_str_new(".values", 7), w_str_new(".entries", 8), w_str_new(".asPointer", 10), w_str_new(".asAssignable", 13), w_str_new(".hasDomain", 10), w_str_new(".hasCodomain", 12), w_str_new(".hasArrow", 9), w_str_new(".hasParent", 10), w_str_new(".hasElem", 8), w_str_new(".isAction", 9), w_str_new(".ok", 3), w_str_new(".complete", 9)};
-    WRes _bi636 = w_finset_from_list(w_list_new(17, _la635)); if (!_bi636.ok) return _bi636;
-    g_NON_SUBTERM_FIELDS = _bi636.val; (void)g_NON_SUBTERM_FIELDS;
-    WVal _la637[6] = {w_str_new("unwrapLevel", 11), w_str_new("unwrapSpan", 10), w_str_new("unpackComma", 11), w_str_new("unpackTupleOrSingle", 19), w_str_new("lintUnpackTuple", 15), w_str_new("pFlattenTuple", 13)};
-    WRes _bi638 = w_finset_from_list(w_list_new(6, _la637)); if (!_bi638.ok) return _bi638;
-    g_PASS_THROUGH_PROJS = _bi638.val; (void)g_PASS_THROUGH_PROJS;
-    WVal _la639[3] = {w_str_new("pred", 4), w_str_new("listTail", 8), w_str_new("listInit", 8)};
-    WRes _bi640 = w_finset_from_list(w_list_new(3, _la639)); if (!_bi640.ok) return _bi640;
-    g_STRICT_SHRINK_FNS = _bi640.val; (void)g_STRICT_SHRINK_FNS;
+    WVal _ta469[2] = {w_str_new("bfAdd", 5), _call468.val};
+    WVal _ta470[2] = {w_str_new("w_bf_sub", 8), w_int(2LL)};
+    WRes _call471 = w_call(g_mkBi, w_tuple_new(2, _ta470)); if (!_call471.ok) return _call471;
+    WVal _ta472[2] = {w_str_new("bfSub", 5), _call471.val};
+    WVal _ta473[2] = {w_str_new("w_bf_mul", 8), w_int(2LL)};
+    WRes _call474 = w_call(g_mkBi, w_tuple_new(2, _ta473)); if (!_call474.ok) return _call474;
+    WVal _ta475[2] = {w_str_new("bfMul", 5), _call474.val};
+    WVal _ta476[2] = {w_str_new("w_bf_div", 8), w_int(2LL)};
+    WRes _call477 = w_call(g_mkBi, w_tuple_new(2, _ta476)); if (!_call477.ok) return _call477;
+    WVal _ta478[2] = {w_str_new("bfDiv", 5), _call477.val};
+    WVal _ta479[2] = {w_str_new("w_bf_neg", 8), w_int(1LL)};
+    WRes _call480 = w_call(g_mkBi, w_tuple_new(2, _ta479)); if (!_call480.ok) return _call480;
+    WVal _ta481[2] = {w_str_new("bfNeg", 5), _call480.val};
+    WVal _ta482[2] = {w_str_new("w_bf_abs", 8), w_int(1LL)};
+    WRes _call483 = w_call(g_mkBi, w_tuple_new(2, _ta482)); if (!_call483.ok) return _call483;
+    WVal _ta484[2] = {w_str_new("bfAbs", 5), _call483.val};
+    WVal _ta485[2] = {w_str_new("w_bf_cmp", 8), w_int(2LL)};
+    WRes _call486 = w_call(g_mkBi, w_tuple_new(2, _ta485)); if (!_call486.ok) return _call486;
+    WVal _ta487[2] = {w_str_new("bfCmp", 5), _call486.val};
+    WVal _ta488[2] = {w_str_new("w_bf_sqrt", 9), w_int(1LL)};
+    WRes _call489 = w_call(g_mkBi, w_tuple_new(2, _ta488)); if (!_call489.ok) return _call489;
+    WVal _ta490[2] = {w_str_new("bfSqrt", 6), _call489.val};
+    WVal _ta491[2] = {w_str_new("w_bf_exp", 8), w_int(1LL)};
+    WRes _call492 = w_call(g_mkBi, w_tuple_new(2, _ta491)); if (!_call492.ok) return _call492;
+    WVal _ta493[2] = {w_str_new("bfExp", 5), _call492.val};
+    WVal _ta494[2] = {w_str_new("w_bf_log", 8), w_int(1LL)};
+    WRes _call495 = w_call(g_mkBi, w_tuple_new(2, _ta494)); if (!_call495.ok) return _call495;
+    WVal _ta496[2] = {w_str_new("bfLog", 5), _call495.val};
+    WVal _ta497[2] = {w_str_new("w_bf_sin", 8), w_int(1LL)};
+    WRes _call498 = w_call(g_mkBi, w_tuple_new(2, _ta497)); if (!_call498.ok) return _call498;
+    WVal _ta499[2] = {w_str_new("bfSin", 5), _call498.val};
+    WVal _ta500[2] = {w_str_new("w_bf_cos", 8), w_int(1LL)};
+    WRes _call501 = w_call(g_mkBi, w_tuple_new(2, _ta500)); if (!_call501.ok) return _call501;
+    WVal _ta502[2] = {w_str_new("bfCos", 5), _call501.val};
+    WVal _ta503[2] = {w_str_new("w_bf_pow", 8), w_int(2LL)};
+    WRes _call504 = w_call(g_mkBi, w_tuple_new(2, _ta503)); if (!_call504.ok) return _call504;
+    WVal _ta505[2] = {w_str_new("bfPow", 5), _call504.val};
+    WVal _ta506[2] = {w_str_new("w_bf_pi", 7), w_int(1LL)};
+    WRes _call507 = w_call(g_mkBi, w_tuple_new(2, _ta506)); if (!_call507.ok) return _call507;
+    WVal _ta508[2] = {w_str_new("bfPi", 4), _call507.val};
+    WVal _ta509[2] = {w_str_new("w_bf_sym_eig", 12), w_int(3LL)};
+    WRes _call510 = w_call(g_mkBi, w_tuple_new(2, _ta509)); if (!_call510.ok) return _call510;
+    WVal _ta511[2] = {w_str_new("bfSymEig", 8), _call510.val};
+    WVal _ta512[2] = {w_str_new("w_bf_solve", 10), w_int(1LL)};
+    WRes _call513 = w_call(g_mkBi, w_tuple_new(2, _ta512)); if (!_call513.ok) return _call513;
+    WVal _ta514[2] = {w_str_new("bfSolve", 7), _call513.val};
+    WVal _ta515[2] = {w_str_new("w_bit_and", 9), w_int(2LL)};
+    WRes _call516 = w_call(g_mkBi, w_tuple_new(2, _ta515)); if (!_call516.ok) return _call516;
+    WVal _ta517[2] = {w_str_new("bitAnd", 6), _call516.val};
+    WVal _ta518[2] = {w_str_new("w_bit_or", 8), w_int(2LL)};
+    WRes _call519 = w_call(g_mkBi, w_tuple_new(2, _ta518)); if (!_call519.ok) return _call519;
+    WVal _ta520[2] = {w_str_new("bitOr", 5), _call519.val};
+    WVal _ta521[2] = {w_str_new("w_bit_xor", 9), w_int(2LL)};
+    WRes _call522 = w_call(g_mkBi, w_tuple_new(2, _ta521)); if (!_call522.ok) return _call522;
+    WVal _ta523[2] = {w_str_new("bitXor", 6), _call522.val};
+    WVal _ta524[2] = {w_str_new("w_bit_shl", 9), w_int(2LL)};
+    WRes _call525 = w_call(g_mkBi, w_tuple_new(2, _ta524)); if (!_call525.ok) return _call525;
+    WVal _ta526[2] = {w_str_new("bitShl", 6), _call525.val};
+    WVal _ta527[2] = {w_str_new("w_bit_shr", 9), w_int(2LL)};
+    WRes _call528 = w_call(g_mkBi, w_tuple_new(2, _ta527)); if (!_call528.ok) return _call528;
+    WVal _ta529[2] = {w_str_new("bitShr", 6), _call528.val};
+    WVal _ta530[2] = {w_str_new("w_bit_popcount", 14), w_int(1LL)};
+    WRes _call531 = w_call(g_mkBi, w_tuple_new(2, _ta530)); if (!_call531.ok) return _call531;
+    WVal _ta532[2] = {w_str_new("bitPopcount", 11), _call531.val};
+    WVal _ta533[2] = {w_str_new("w_val_tag", 9), w_int(1LL)};
+    WRes _call534 = w_call(g_mkBi, w_tuple_new(2, _ta533)); if (!_call534.ok) return _call534;
+    WVal _ta535[2] = {w_str_new("valTag", 6), _call534.val};
+    WVal _ta536[2] = {w_str_new("w_tuple_to_list", 15), w_int(1LL)};
+    WRes _call537 = w_call(g_mkBi, w_tuple_new(2, _ta536)); if (!_call537.ok) return _call537;
+    WVal _ta538[2] = {w_str_new("tupleToList", 11), _call537.val};
+    WVal _ta539[2] = {w_str_new("w_struct_fields", 15), w_int(1LL)};
+    WRes _call540 = w_call(g_mkBi, w_tuple_new(2, _ta539)); if (!_call540.ok) return _call540;
+    WVal _ta541[2] = {w_str_new("structFields", 12), _call540.val};
+    WVal _ta542[2] = {w_str_new("w_combine_closures", 18), w_int(2LL)};
+    WRes _call543 = w_call(g_mkBi, w_tuple_new(2, _ta542)); if (!_call543.ok) return _call543;
+    WVal _ta544[2] = {w_str_new("combineClosures", 15), _call543.val};
+    WVal _la545[146] = {w_tuple_new(2, _ta108), w_tuple_new(2, _ta111), w_tuple_new(2, _ta114), w_tuple_new(2, _ta117), w_tuple_new(2, _ta120), w_tuple_new(2, _ta123), w_tuple_new(2, _ta126), w_tuple_new(2, _ta129), w_tuple_new(2, _ta132), w_tuple_new(2, _ta135), w_tuple_new(2, _ta139), w_tuple_new(2, _ta142), w_tuple_new(2, _ta145), w_tuple_new(2, _ta148), w_tuple_new(2, _ta151), w_tuple_new(2, _ta154), w_tuple_new(2, _ta157), w_tuple_new(2, _ta160), w_tuple_new(2, _ta163), w_tuple_new(2, _ta166), w_tuple_new(2, _ta169), w_tuple_new(2, _ta172), w_tuple_new(2, _ta175), w_tuple_new(2, _ta178), w_tuple_new(2, _ta181), w_tuple_new(2, _ta184), w_tuple_new(2, _ta187), w_tuple_new(2, _ta190), w_tuple_new(2, _ta193), w_tuple_new(2, _ta196), w_tuple_new(2, _ta199), w_tuple_new(2, _ta202), w_tuple_new(2, _ta205), w_tuple_new(2, _ta208), w_tuple_new(2, _ta211), w_tuple_new(2, _ta214), w_tuple_new(2, _ta217), w_tuple_new(2, _ta220), w_tuple_new(2, _ta223), w_tuple_new(2, _ta226), w_tuple_new(2, _ta229), w_tuple_new(2, _ta232), w_tuple_new(2, _ta235), w_tuple_new(2, _ta238), w_tuple_new(2, _ta241), w_tuple_new(2, _ta244), w_tuple_new(2, _ta247), w_tuple_new(2, _ta250), w_tuple_new(2, _ta253), w_tuple_new(2, _ta256), w_tuple_new(2, _ta259), w_tuple_new(2, _ta262), w_tuple_new(2, _ta265), w_tuple_new(2, _ta268), w_tuple_new(2, _ta271), w_tuple_new(2, _ta274), w_tuple_new(2, _ta277), w_tuple_new(2, _ta280), w_tuple_new(2, _ta283), w_tuple_new(2, _ta286), w_tuple_new(2, _ta289), w_tuple_new(2, _ta292), w_tuple_new(2, _ta295), w_tuple_new(2, _ta298), w_tuple_new(2, _ta301), w_tuple_new(2, _ta304), w_tuple_new(2, _ta307), w_tuple_new(2, _ta310), w_tuple_new(2, _ta313), w_tuple_new(2, _ta316), w_tuple_new(2, _ta319), w_tuple_new(2, _ta322), w_tuple_new(2, _ta325), w_tuple_new(2, _ta328), w_tuple_new(2, _ta331), w_tuple_new(2, _ta334), w_tuple_new(2, _ta337), w_tuple_new(2, _ta340), w_tuple_new(2, _ta343), w_tuple_new(2, _ta346), w_tuple_new(2, _ta349), w_tuple_new(2, _ta352), w_tuple_new(2, _ta355), w_tuple_new(2, _ta358), w_tuple_new(2, _ta361), w_tuple_new(2, _ta364), w_tuple_new(2, _ta367), w_tuple_new(2, _ta370), w_tuple_new(2, _ta373), w_tuple_new(2, _ta376), w_tuple_new(2, _ta379), w_tuple_new(2, _ta382), w_tuple_new(2, _ta385), w_tuple_new(2, _ta388), w_tuple_new(2, _ta391), w_tuple_new(2, _ta394), w_tuple_new(2, _ta397), w_tuple_new(2, _ta400), w_tuple_new(2, _ta403), w_tuple_new(2, _ta406), w_tuple_new(2, _ta409), w_tuple_new(2, _ta412), w_tuple_new(2, _ta415), w_tuple_new(2, _ta418), w_tuple_new(2, _ta421), w_tuple_new(2, _ta424), w_tuple_new(2, _ta427), w_tuple_new(2, _ta430), w_tuple_new(2, _ta433), w_tuple_new(2, _ta436), w_tuple_new(2, _ta439), w_tuple_new(2, _ta442), w_tuple_new(2, _ta445), w_tuple_new(2, _ta448), w_tuple_new(2, _ta451), w_tuple_new(2, _ta454), w_tuple_new(2, _ta457), w_tuple_new(2, _ta460), w_tuple_new(2, _ta463), w_tuple_new(2, _ta466), w_tuple_new(2, _ta469), w_tuple_new(2, _ta472), w_tuple_new(2, _ta475), w_tuple_new(2, _ta478), w_tuple_new(2, _ta481), w_tuple_new(2, _ta484), w_tuple_new(2, _ta487), w_tuple_new(2, _ta490), w_tuple_new(2, _ta493), w_tuple_new(2, _ta496), w_tuple_new(2, _ta499), w_tuple_new(2, _ta502), w_tuple_new(2, _ta505), w_tuple_new(2, _ta508), w_tuple_new(2, _ta511), w_tuple_new(2, _ta514), w_tuple_new(2, _ta517), w_tuple_new(2, _ta520), w_tuple_new(2, _ta523), w_tuple_new(2, _ta526), w_tuple_new(2, _ta529), w_tuple_new(2, _ta532), w_tuple_new(2, _ta535), w_tuple_new(2, _ta538), w_tuple_new(2, _ta541), w_tuple_new(2, _ta544)};
+    WRes _bi546 = w_map_from_list(w_list_new(146, _la545)); if (!_bi546.ok) return _bi546;
+    g_BUILTIN_C_MAP = _bi546.val; (void)g_BUILTIN_C_MAP;
+    WVal _ta547[2] = {w_str_new("{(75)[\"+\"|\"-\" repeating1 prepend](75)}", 38), w_str_new("sciwAddSub", 10)};
+    WVal _ta548[2] = {w_str_new("{(80)[\"*\"|\"/\" repeating1 prepend](80)}", 38), w_str_new("sciwMulDiv", 10)};
+    WVal _ta549[2] = {w_str_new("{(80)[\"\\\\\"](81)}", 16), w_str_new("tensorLinearSolve", 17)};
+    WVal _ta550[2] = {w_str_new("{(80)[\"⊗\" repeating1 prepend](80)}", 36), w_str_new("sciwTensorOuter", 15)};
+    WVal _ta551[2] = {w_str_new("{(78)[\"∧\" repeating1 prepend](78)}", 36), w_str_new("sciwWedge", 9)};
+    WVal _ta552[2] = {w_str_new("{(78)[\"∨\" repeating1 prepend](78)}", 36), w_str_new("sciwVee", 7)};
+    WVal _ta553[2] = {w_str_new("{(79)[\"·\"](79)}", 16), w_str_new("sciwDot", 7)};
+    WVal _ta554[2] = {w_str_new("{(79)[\"⌋\"](79)}", 17), w_str_new("sciwLContract", 13)};
+    WVal _ta555[2] = {w_str_new("{(79)[\"⌊\"](79)}", 17), w_str_new("sciwRContract", 13)};
+    WVal _ta556[2] = {w_str_new("{(82)[\">>>\"](81)}", 17), w_str_new("sciwSandwich", 12)};
+    WVal _ta557[2] = {w_str_new("{(85)[\"^\"](84)}", 15), w_str_new("sciwPow", 7)};
+    WVal _ta558[2] = {w_str_new("{(85)[\"^\"](84)}#ov1", 19), w_str_new("sciwPow", 7)};
+    WVal _ta559[2] = {w_str_new("{[\"-\"](82)}", 11), w_str_new("sciwNeg", 7)};
+    WVal _ta560[2] = {w_str_new("{[\"-\"](82)}#ov1", 15), w_str_new("sciwNeg", 7)};
+    WVal _ta561[2] = {w_str_new("{(95)[\"ᵀ\"]}", 13), w_str_new("tensorTranspose", 15)};
+    WVal _ta562[2] = {w_str_new("{(95)[\"†\"]}", 13), w_str_new("sciwReverse", 11)};
+    WVal _ta563[2] = {w_str_new("{[\"⋆\"](90)}", 13), w_str_new("sciwHodge", 9)};
+    WVal _ta564[2] = {w_str_new("{(78)[\"⊕\" repeating1 prepend](78)}", 36), w_str_new("sciwDirectSum", 13)};
+    WVal _ta565[2] = {w_str_new("pi", 2), w_str_new("SC_PI", 5)};
+    WVal _ta566[2] = {w_str_new("e", 1), w_str_new("SC_E", 4)};
+    WVal _ta567[2] = {w_str_new("sqrt", 4), w_str_new("sciwSqrt", 8)};
+    WVal _ta568[2] = {w_str_new("sin", 3), w_str_new("sciwSin", 7)};
+    WVal _ta569[2] = {w_str_new("cos", 3), w_str_new("sciwCos", 7)};
+    WVal _ta570[2] = {w_str_new("tan", 3), w_str_new("mathTan", 7)};
+    WVal _ta571[2] = {w_str_new("exp", 3), w_str_new("sciwExp", 7)};
+    WVal _ta572[2] = {w_str_new("log", 3), w_str_new("sciwLog", 7)};
+    WVal _ta573[2] = {w_str_new("abs", 3), w_str_new("sciwAbs", 7)};
+    WVal _ta574[2] = {w_str_new("atan2", 5), w_str_new("mathAtan2", 9)};
+    WVal _ta575[2] = {w_str_new("transpose", 9), w_str_new("tensorTranspose", 15)};
+    WVal _ta576[2] = {w_str_new("trace", 5), w_str_new("tensorTrace", 11)};
+    WVal _ta577[2] = {w_str_new("det", 3), w_str_new("tensorDet", 9)};
+    WVal _ta578[2] = {w_str_new("inv", 3), w_str_new("sciwInv", 7)};
+    WVal _ta579[2] = {w_str_new("dot", 3), w_str_new("sciwDot", 7)};
+    WVal _ta580[2] = {w_str_new("norm", 4), w_str_new("sciwNorm", 8)};
+    WVal _ta581[2] = {w_str_new("contract", 8), w_str_new("tensorContract", 14)};
+    WVal _ta582[2] = {w_str_new("isSymmetric", 11), w_str_new("tensorIsSymmetric", 17)};
+    WVal _ta583[2] = {w_str_new("isAntisymmetric", 15), w_str_new("tensorIsAntisymmetric", 21)};
+    WVal _la584[37] = {w_tuple_new(2, _ta547), w_tuple_new(2, _ta548), w_tuple_new(2, _ta549), w_tuple_new(2, _ta550), w_tuple_new(2, _ta551), w_tuple_new(2, _ta552), w_tuple_new(2, _ta553), w_tuple_new(2, _ta554), w_tuple_new(2, _ta555), w_tuple_new(2, _ta556), w_tuple_new(2, _ta557), w_tuple_new(2, _ta558), w_tuple_new(2, _ta559), w_tuple_new(2, _ta560), w_tuple_new(2, _ta561), w_tuple_new(2, _ta562), w_tuple_new(2, _ta563), w_tuple_new(2, _ta564), w_tuple_new(2, _ta565), w_tuple_new(2, _ta566), w_tuple_new(2, _ta567), w_tuple_new(2, _ta568), w_tuple_new(2, _ta569), w_tuple_new(2, _ta570), w_tuple_new(2, _ta571), w_tuple_new(2, _ta572), w_tuple_new(2, _ta573), w_tuple_new(2, _ta574), w_tuple_new(2, _ta575), w_tuple_new(2, _ta576), w_tuple_new(2, _ta577), w_tuple_new(2, _ta578), w_tuple_new(2, _ta579), w_tuple_new(2, _ta580), w_tuple_new(2, _ta581), w_tuple_new(2, _ta582), w_tuple_new(2, _ta583)};
+    g_SCIW_ALIASES_1 = w_list_new(37, _la584); (void)g_SCIW_ALIASES_1;
+    WVal _ta585[2] = {w_str_new("Cl", 2), w_str_new("scCl", 4)};
+    WVal _ta586[2] = {w_str_new("ClC", 3), w_str_new("scClC", 5)};
+    WVal _ta587[2] = {w_str_new("Cl11_1", 6), w_str_new("SC_CL11_1", 9)};
+    WVal _ta588[2] = {w_str_new("im", 2), w_str_new("CF_I", 4)};
+    WVal _ta589[2] = {w_str_new("VGA2", 4), w_str_new("SC_VGA2", 7)};
+    WVal _ta590[2] = {w_str_new("VGA3", 4), w_str_new("SC_VGA3", 7)};
+    WVal _ta591[2] = {w_str_new("STA", 3), w_str_new("SC_STA", 6)};
+    WVal _ta592[2] = {w_str_new("PGA2", 4), w_str_new("SC_PGA2", 7)};
+    WVal _ta593[2] = {w_str_new("PGA3", 4), w_str_new("SC_PGA3", 7)};
+    WVal _ta594[2] = {w_str_new("CGA3", 4), w_str_new("SC_CGA3", 7)};
+    WVal _ta595[2] = {w_str_new("comm", 4), w_str_new("sciwComm", 8)};
+    WVal _ta596[2] = {w_str_new("anticomm", 8), w_str_new("sciwAnticomm", 12)};
+    WVal _ta597[2] = {w_str_new("conj", 4), w_str_new("sciwConj", 8)};
+    WVal _ta598[2] = {w_str_new("isZero", 6), w_str_new("sciwIsZero", 10)};
+    WVal _ta599[2] = {w_str_new("wittPair", 8), w_str_new("egaWittPair", 11)};
+    WVal _ta600[2] = {w_str_new("eigenval", 8), w_str_new("egaEigenval", 11)};
+    WVal _ta601[2] = {w_str_new("spinorBasis", 11), w_str_new("egaSpinorBasis", 14)};
+    WVal _ta602[2] = {w_str_new("brauerWeylOuter", 15), w_str_new("egaBrauerWeylOuter", 18)};
+    WVal _ta603[2] = {w_str_new("allCommute", 10), w_str_new("sciwAllCommute", 14)};
+    WVal _ta604[2] = {w_str_new("map", 3), w_str_new("listMap", 7)};
+    WVal _ta605[2] = {w_str_new("filter", 6), w_str_new("listFilter", 10)};
+    WVal _ta606[2] = {w_str_new("sum", 3), w_str_new("sciwListSum", 11)};
+    WVal _ta607[2] = {w_str_new("allTrue", 7), w_str_new("listAllTrue", 11)};
+    WVal _ta608[2] = {w_str_new("range", 5), w_str_new("listRange", 9)};
+    WVal _ta609[2] = {w_str_new("concat", 6), w_str_new("listConcat", 10)};
+    WVal _ta610[2] = {w_str_new("BosonicString", 13), w_str_new("scBosonicString", 15)};
+    WVal _ta611[2] = {w_str_new("Virasoro", 8), w_str_new("scVirasoro", 10)};
+    WVal _ta612[2] = {w_str_new("applyVac", 8), w_str_new("oscApplyVac", 11)};
+    WVal _ta613[2] = {w_str_new("applyHW", 7), w_str_new("virApplyHW", 10)};
+    WVal _ta614[2] = {w_str_new("vev", 3), w_str_new("oscVev", 6)};
+    WVal _ta615[2] = {w_str_new("gradeBladesSub", 14), w_str_new("egaGradeBladesSub", 17)};
+    WVal _ta616[2] = {w_str_new("aCartan", 7), w_str_new("scACartan", 9)};
+    WVal _ta617[2] = {w_str_new("aRoots", 6), w_str_new("scARoots", 8)};
+    WVal _la618[33] = {w_tuple_new(2, _ta585), w_tuple_new(2, _ta586), w_tuple_new(2, _ta587), w_tuple_new(2, _ta588), w_tuple_new(2, _ta589), w_tuple_new(2, _ta590), w_tuple_new(2, _ta591), w_tuple_new(2, _ta592), w_tuple_new(2, _ta593), w_tuple_new(2, _ta594), w_tuple_new(2, _ta595), w_tuple_new(2, _ta596), w_tuple_new(2, _ta597), w_tuple_new(2, _ta598), w_tuple_new(2, _ta599), w_tuple_new(2, _ta600), w_tuple_new(2, _ta601), w_tuple_new(2, _ta602), w_tuple_new(2, _ta603), w_tuple_new(2, _ta604), w_tuple_new(2, _ta605), w_tuple_new(2, _ta606), w_tuple_new(2, _ta607), w_tuple_new(2, _ta608), w_tuple_new(2, _ta609), w_tuple_new(2, _ta610), w_tuple_new(2, _ta611), w_tuple_new(2, _ta612), w_tuple_new(2, _ta613), w_tuple_new(2, _ta614), w_tuple_new(2, _ta615), w_tuple_new(2, _ta616), w_tuple_new(2, _ta617)};
+    g_SCIW_ALIASES_2 = w_list_new(33, _la618); (void)g_SCIW_ALIASES_2;
+    WVal _ta619[2] = {w_str_new("STAC", 4), w_str_new("SC_STAC", 7)};
+    WVal _ta620[2] = {w_str_new("staOctBasis", 11), w_str_new("SC_STA_OCT_BASIS", 16)};
+    WVal _ta621[2] = {w_str_new("octMul", 6), w_str_new("scOctMul", 8)};
+    WVal _ta622[2] = {w_str_new("octConj", 7), w_str_new("scOctConj", 9)};
+    WVal _ta623[2] = {w_str_new("diracJ0", 7), w_str_new("scDiracJ0", 9)};
+    WVal _ta624[2] = {w_str_new("octAssoc", 8), w_str_new("scOctAssoc", 10)};
+    WVal _ta625[2] = {w_str_new("octFanoTriples", 14), w_str_new("SC_OCT_FANO_TRIPLES", 19)};
+    WVal _ta626[2] = {w_str_new("octG2Derivations", 16), w_str_new("SC_OCT_G2_DERIVATIONS", 21)};
+    WVal _ta627[2] = {w_str_new("octSU3Derivations", 17), w_str_new("SC_OCT_SU3_DERIVATIONS", 22)};
+    WVal _ta628[2] = {w_str_new("octG2Closed", 11), w_str_new("SC_OCT_G2_CLOSED", 16)};
+    WVal _ta629[2] = {w_str_new("octSU3Closed", 12), w_str_new("SC_OCT_SU3_CLOSED", 17)};
+    WVal _ta630[2] = {w_str_new("e7Roots", 7), w_str_new("scE7Roots", 9)};
+    WVal _ta631[2] = {w_str_new("e7Cartan", 8), w_str_new("scE7Cartan", 10)};
+    WVal _ta632[2] = {w_str_new("e7BranchSU8", 11), w_str_new("scE7BranchSU8", 13)};
+    WVal _ta633[2] = {w_str_new("e7Branch3Gen", 12), w_str_new("scE7Branch3Gen", 14)};
+    WVal _ta634[2] = {w_str_new("reverse", 7), w_str_new("sciwReverse", 11)};
+    WVal _ta635[2] = {w_str_new("involute", 8), w_str_new("sciwInvolute", 12)};
+    WVal _ta636[2] = {w_str_new("cliffordConj", 12), w_str_new("sciwCliffordConj", 16)};
+    WVal _ta637[2] = {w_str_new("dual", 4), w_str_new("gaDual1", 7)};
+    WVal _ta638[2] = {w_str_new("undual", 6), w_str_new("gaUndual1", 9)};
+    WVal _ta639[2] = {w_str_new("scalar", 6), w_str_new("sciwScalar", 10)};
+    WVal _ta640[2] = {w_str_new("grade", 5), w_str_new("sciwGrade", 9)};
+    WVal _ta641[2] = {w_str_new("isEven", 6), w_str_new("gaIsEven1", 9)};
+    WVal _ta642[2] = {w_str_new("isRotor", 7), w_str_new("gaIsRotor1", 10)};
+    WVal _ta643[2] = {w_str_new("toVec", 5), w_str_new("gaToVec", 7)};
+    WVal _ta644[2] = {w_str_new("fromVec", 7), w_str_new("gaFromVec", 9)};
+    WVal _ta645[2] = {w_str_new("outermorphism", 13), w_str_new("gaOutermorphism", 15)};
+    WVal _ta646[2] = {w_str_new("toMatrix", 8), w_str_new("gaToMatrix", 10)};
+    WVal _ta647[2] = {w_str_new("fromMatrix", 10), w_str_new("gaFromMatrix", 12)};
+    WVal _ta648[2] = {w_str_new("toLeftMatrix", 12), w_str_new("gaToLeftMatrix", 14)};
+    WVal _ta649[2] = {w_str_new("multivectorToTensor", 19), w_str_new("mvToTensor", 10)};
+    WVal _ta650[2] = {w_str_new("tensorToMultivector", 19), w_str_new("tensorToMv", 10)};
+    WVal _ta651[2] = {w_str_new("Point", 5), w_str_new("scPoint", 7)};
+    WVal _ta652[2] = {w_str_new("Disp", 4), w_str_new("scDisp", 6)};
+    WVal _ta653[2] = {w_str_new("affineComb", 10), w_str_new("scAffineComb", 12)};
+    WVal _ta654[2] = {w_str_new("lerp", 4), w_str_new("scLerp", 6)};
+    WVal _ta655[2] = {w_str_new("toPGA", 5), w_str_new("scToPGA", 7)};
+    WVal _ta656[2] = {w_str_new("fromPGA", 7), w_str_new("scFromPGA", 9)};
+    WVal _ta657[2] = {w_str_new("TempC", 5), w_str_new("scTempC", 7)};
+    WVal _ta658[2] = {w_str_new("toKelvin", 8), w_str_new("scToKelvin", 10)};
+    WVal _ta659[2] = {w_str_new("Epoch", 5), w_str_new("scEpoch", 7)};
+    WVal _ta660[2] = {w_str_new("valueIn", 7), w_str_new("scValueIn", 9)};
+    WVal _ta661[2] = {w_str_new("m", 1), w_str_new("UNIT_M", 6)};
+    WVal _ta662[2] = {w_str_new("kg", 2), w_str_new("UNIT_KG", 7)};
+    WVal _ta663[2] = {w_str_new("s", 1), w_str_new("UNIT_S", 6)};
+    WVal _ta664[2] = {w_str_new("amp", 3), w_str_new("UNIT_A", 6)};
+    WVal _ta665[2] = {w_str_new("kelvin", 6), w_str_new("UNIT_K", 6)};
+    WVal _ta666[2] = {w_str_new("mol", 3), w_str_new("UNIT_MOL", 8)};
+    WVal _ta667[2] = {w_str_new("cd", 2), w_str_new("UNIT_CD", 7)};
+    WVal _la668[49] = {w_tuple_new(2, _ta619), w_tuple_new(2, _ta620), w_tuple_new(2, _ta621), w_tuple_new(2, _ta622), w_tuple_new(2, _ta623), w_tuple_new(2, _ta624), w_tuple_new(2, _ta625), w_tuple_new(2, _ta626), w_tuple_new(2, _ta627), w_tuple_new(2, _ta628), w_tuple_new(2, _ta629), w_tuple_new(2, _ta630), w_tuple_new(2, _ta631), w_tuple_new(2, _ta632), w_tuple_new(2, _ta633), w_tuple_new(2, _ta634), w_tuple_new(2, _ta635), w_tuple_new(2, _ta636), w_tuple_new(2, _ta637), w_tuple_new(2, _ta638), w_tuple_new(2, _ta639), w_tuple_new(2, _ta640), w_tuple_new(2, _ta641), w_tuple_new(2, _ta642), w_tuple_new(2, _ta643), w_tuple_new(2, _ta644), w_tuple_new(2, _ta645), w_tuple_new(2, _ta646), w_tuple_new(2, _ta647), w_tuple_new(2, _ta648), w_tuple_new(2, _ta649), w_tuple_new(2, _ta650), w_tuple_new(2, _ta651), w_tuple_new(2, _ta652), w_tuple_new(2, _ta653), w_tuple_new(2, _ta654), w_tuple_new(2, _ta655), w_tuple_new(2, _ta656), w_tuple_new(2, _ta657), w_tuple_new(2, _ta658), w_tuple_new(2, _ta659), w_tuple_new(2, _ta660), w_tuple_new(2, _ta661), w_tuple_new(2, _ta662), w_tuple_new(2, _ta663), w_tuple_new(2, _ta664), w_tuple_new(2, _ta665), w_tuple_new(2, _ta666), w_tuple_new(2, _ta667)};
+    g_SCIW_ALIASES_3 = w_list_new(49, _la668); (void)g_SCIW_ALIASES_3;
+    WRes _bi669 = w_list_concat(g_SCIW_ALIASES_2, g_SCIW_ALIASES_3); if (!_bi669.ok) return _bi669;
+    WRes _bi670 = w_list_concat(g_SCIW_ALIASES_1, _bi669.val); if (!_bi670.ok) return _bi670;
+    WRes _bi671 = w_map_from_list(_bi670.val); if (!_bi671.ok) return _bi671;
+    g_SCIW_GLOBAL_ALIASES = _bi671.val; (void)g_SCIW_GLOBAL_ALIASES;
+    WVal _cl672 = w_closure_new(w_unescapeWombatStr_190, 0, NULL, "unescapeWombatStr");
+    g_unescapeWombatStr = _cl672; (void)g_unescapeWombatStr;
+    WVal _cl673 = w_closure_new(w_cEscapeStr_192, 0, NULL, "cEscapeStr");
+    g_cEscapeStr = _cl673; (void)g_cEscapeStr;
+    WVal _cl674 = w_closure_new(w_cIdent_194, 0, NULL, "cIdent");
+    g_cIdent = _cl674; (void)g_cIdent;
+    WVal _cl675 = w_closure_new(w_isAllDigits_196, 0, NULL, "isAllDigits");
+    g_isAllDigits = _cl675; (void)g_isAllDigits;
+    WVal _cl676 = w_closure_new(w_isFloatLit_198, 0, NULL, "isFloatLit");
+    g_isFloatLit = _cl676; (void)g_isFloatLit;
+    WVal _cl677 = w_closure_new(w_isOp_199, 0, NULL, "isOp");
+    g_isOp = _cl677; (void)g_isOp;
+    WVal _cl678 = w_closure_new(w_isFallbackOp_200, 0, NULL, "isFallbackOp");
+    g_isFallbackOp = _cl678; (void)g_isFallbackOp;
+    WVal _cl679 = w_closure_new(w_containsBuiltinRef_201, 0, NULL, "containsBuiltinRef");
+    g_containsBuiltinRef = _cl679; (void)g_containsBuiltinRef;
+    WVal _cl680 = w_closure_new(w_bindingNameOpt_203, 0, NULL, "bindingNameOpt");
+    g_bindingNameOpt = _cl680; (void)g_bindingNameOpt;
+    WVal _cl681 = w_closure_new(w_isTypeExprNode_204, 0, NULL, "isTypeExprNode");
+    g_isTypeExprNode = _cl681; (void)g_isTypeExprNode;
+    WVal _cl682 = w_closure_new(w_isNatTypeAst_205, 0, NULL, "isNatTypeAst");
+    g_isNatTypeAst = _cl682; (void)g_isNatTypeAst;
+    WVal _cl683 = w_closure_new(w_lhsHasNatAnnot_206, 0, NULL, "lhsHasNatAnnot");
+    g_lhsHasNatAnnot = _cl683; (void)g_lhsHasNatAnnot;
+    WVal _cl684 = w_closure_new(w_isPointerTypeAst_207, 0, NULL, "isPointerTypeAst");
+    g_isPointerTypeAst = _cl684; (void)g_isPointerTypeAst;
+    WVal _cl685 = w_closure_new(w_unpackComma_208, 0, NULL, "unpackComma");
+    g_unpackComma = _cl685; (void)g_unpackComma;
+    WVal _cl686 = w_closure_new(w_isEmptyTupleNode_209, 0, NULL, "isEmptyTupleNode");
+    g_isEmptyTupleNode = _cl686; (void)g_isEmptyTupleNode;
+    WVal _cl687 = w_closure_new(w_stripLitQuotes_210, 0, NULL, "stripLitQuotes");
+    g_stripLitQuotes = _cl687; (void)g_stripLitQuotes;
+    WVal _cl688 = w_closure_new(w_collectPatNames_211, 0, NULL, "collectPatNames");
+    g_collectPatNames = _cl688; (void)g_collectPatNames;
+    WVal _cl689 = w_closure_new(w_collectFreeVars_213, 0, NULL, "collectFreeVars");
+    g_collectFreeVars = _cl689; (void)g_collectFreeVars;
+    WVal _cl690 = w_closure_new(w_usesLocal_217, 0, NULL, "usesLocal");
+    g_usesLocal = _cl690; (void)g_usesLocal;
+    WVal _la691[11] = {w_str_new("listAppend", 10), w_str_new("listSetAt", 9), w_str_new("listConcat", 10), w_str_new("listReverse", 11), w_str_new("listMap", 7), w_str_new("listFilter", 10), w_str_new("listRange", 9), w_str_new("mapFromList", 11), w_str_new("finSetFromList", 14), w_str_new("parMap", 6), w_str_new("parRangeMap", 11)};
+    WRes _bi692 = w_finset_from_list(w_list_new(11, _la691)); if (!_bi692.ok) return _bi692;
+    g_FRESH_CONTAINER_FNS = _bi692.val; (void)g_FRESH_CONTAINER_FNS;
+    WVal _la693[2] = {w_str_new(".length", 7), w_str_new(".size", 5)};
+    WRes _bi694 = w_finset_from_list(w_list_new(2, _la693)); if (!_bi694.ok) return _bi694;
+    g_READONLY_CONTAINER_PROPS = _bi694.val; (void)g_READONLY_CONTAINER_PROPS;
+    WVal _la695[4] = {w_str_new(".has", 4), w_str_new(".at", 3), w_str_new(".get", 4), w_str_new(".getOr", 6)};
+    WRes _bi696 = w_finset_from_list(w_list_new(4, _la695)); if (!_bi696.ok) return _bi696;
+    g_READONLY_CONTAINER_METHODS = _bi696.val; (void)g_READONLY_CONTAINER_METHODS;
+    WVal _cl697 = w_closure_new(w_isFreshContainerExpr_220, 0, NULL, "isFreshContainerExpr");
+    g_isFreshContainerExpr = _cl697; (void)g_isFreshContainerExpr;
+    WVal _cl698 = w_closure_new(w_matchDotGetName_221, 0, NULL, "matchDotGetName");
+    g_matchDotGetName = _cl698; (void)g_matchDotGetName;
+    WVal _cl699 = w_closure_new(w_cgMentionsName_222, 0, NULL, "cgMentionsName");
+    g_cgMentionsName = _cl699; (void)g_cgMentionsName;
+    WVal _cl700 = w_closure_new(w_extractLocalInitExpr_226, 0, NULL, "extractLocalInitExpr");
+    g_extractLocalInitExpr = _cl700; (void)g_extractLocalInitExpr;
+    WVal _cl701 = w_closure_new(w_matchSelfContainerUpdate_227, 0, NULL, "matchSelfContainerUpdate");
+    g_matchSelfContainerUpdate = _cl701; (void)g_matchSelfContainerUpdate;
+    WVal _cl702 = w_closure_new(w_analyzeConfinedLocals_228, 0, NULL, "analyzeConfinedLocals");
+    g_analyzeConfinedLocals = _cl702; (void)g_analyzeConfinedLocals;
+    WVal _cl703 = w_closure_new(w_isBootstrapStmt_240, 0, NULL, "isBootstrapStmt");
+    g_isBootstrapStmt = _cl703; (void)g_isBootstrapStmt;
+    WVal _cl704 = w_closure_new(w_newFnCtx_242, 0, NULL, "newFnCtx");
+    g_newFnCtx = _cl704; (void)g_newFnCtx;
+    WVal _cl705 = w_closure_new(w_emitProgram_243, 0, NULL, "emitProgram");
+    g_emitProgram = _cl705; (void)g_emitProgram;
+    WVal _cl706 = w_closure_new(w_compileFileToC_301, 0, NULL, "compileFileToC");
+    g_compileFileToC = _cl706; (void)g_compileFileToC;
+    WRes _ar707 = w_sub(w_int(0LL), w_int(1LL)); if (!_ar707.ok) return _ar707;
+    const char *_sn708[2] = {"paramIdx", "strict"};
+    WVal _sv709[2] = {_ar707.val, w_bool(false)};
+    g_NO_REL = w_struct_new("SizeRel", 2, _sn708, _sv709); (void)g_NO_REL;
+    WVal _cl710 = w_closure_new(w_mkSizeRel_302, 0, NULL, "mkSizeRel");
+    g_mkSizeRel = _cl710; (void)g_mkSizeRel;
+    WVal _la711[17] = {w_str_new(".length", 7), w_str_new(".size", 5), w_str_new(".get", 4), w_str_new(".isEmpty", 8), w_str_new(".keys", 5), w_str_new(".values", 7), w_str_new(".entries", 8), w_str_new(".asPointer", 10), w_str_new(".asAssignable", 13), w_str_new(".hasDomain", 10), w_str_new(".hasCodomain", 12), w_str_new(".hasArrow", 9), w_str_new(".hasParent", 10), w_str_new(".hasElem", 8), w_str_new(".isAction", 9), w_str_new(".ok", 3), w_str_new(".complete", 9)};
+    WRes _bi712 = w_finset_from_list(w_list_new(17, _la711)); if (!_bi712.ok) return _bi712;
+    g_NON_SUBTERM_FIELDS = _bi712.val; (void)g_NON_SUBTERM_FIELDS;
+    WVal _la713[6] = {w_str_new("unwrapLevel", 11), w_str_new("unwrapSpan", 10), w_str_new("unpackComma", 11), w_str_new("unpackTupleOrSingle", 19), w_str_new("lintUnpackTuple", 15), w_str_new("pFlattenTuple", 13)};
+    WRes _bi714 = w_finset_from_list(w_list_new(6, _la713)); if (!_bi714.ok) return _bi714;
+    g_PASS_THROUGH_PROJS = _bi714.val; (void)g_PASS_THROUGH_PROJS;
+    WVal _la715[3] = {w_str_new("pred", 4), w_str_new("listTail", 8), w_str_new("listInit", 8)};
+    WRes _bi716 = w_finset_from_list(w_list_new(3, _la715)); if (!_bi716.ok) return _bi716;
+    g_STRICT_SHRINK_FNS = _bi716.val; (void)g_STRICT_SHRINK_FNS;
     g_TOT_OP_MOD = w_str_new("{(85)[\"%\"](85)}", 15); (void)g_TOT_OP_MOD;
-    WVal _cl641 = w_closure_new(w_totNodeLoc_303, 0, NULL, "totNodeLoc");
-    g_totNodeLoc = _cl641; (void)g_totNodeLoc;
-    WVal _cl642 = w_closure_new(w_totOpId_304, 0, NULL, "totOpId");
-    g_totOpId = _cl642; (void)g_totOpId;
-    WVal _cl643 = w_closure_new(w_totIsTotalArrow_305, 0, NULL, "totIsTotalArrow");
-    g_totIsTotalArrow = _cl643; (void)g_totIsTotalArrow;
-    WVal _cl644 = w_closure_new(w_totExtractParams_306, 0, NULL, "totExtractParams");
-    g_totExtractParams = _cl644; (void)g_totExtractParams;
-    WVal _cl645 = w_closure_new(w_totIsPosIntLit_311, 0, NULL, "totIsPosIntLit");
-    g_totIsPosIntLit = _cl645; (void)g_totIsPosIntLit;
-    WVal _cl646 = w_closure_new(w_totMentionsIdent_312, 0, NULL, "totMentionsIdent");
-    g_totMentionsIdent = _cl646; (void)g_totMentionsIdent;
-    WVal _cl647 = w_closure_new(w_totPatternNewIdents_316, 0, NULL, "totPatternNewIdents");
-    g_totPatternNewIdents = _cl647; (void)g_totPatternNewIdents;
-    WVal _cl648 = w_closure_new(w_totFlattenBranches_319, 0, NULL, "totFlattenBranches");
-    g_totFlattenBranches = _cl648; (void)g_totFlattenBranches;
-    WVal _cl649 = w_closure_new(w_totUnpackCallArgs_320, 0, NULL, "totUnpackCallArgs");
-    g_totUnpackCallArgs = _cl649; (void)g_totUnpackCallArgs;
-    WVal _cl650 = w_closure_new(w_totIsTrivialDefault_321, 0, NULL, "totIsTrivialDefault");
-    g_totIsTrivialDefault = _cl650; (void)g_totIsTrivialDefault;
-    WVal _cl651 = w_closure_new(w_analyzeTotalBody_322, 0, NULL, "analyzeTotalBody");
-    g_analyzeTotalBody = _cl651; (void)g_analyzeTotalBody;
-    WVal _cl652 = w_closure_new(w_hasLexicographicDescent_346, 0, NULL, "hasLexicographicDescent");
-    g_hasLexicographicDescent = _cl652; (void)g_hasLexicographicDescent;
-    WVal _cl653 = w_closure_new(w_callHasStrictDescent_352, 0, NULL, "callHasStrictDescent");
-    g_callHasStrictDescent = _cl653; (void)g_callHasStrictDescent;
-    WVal _cl654 = w_closure_new(w_callPreservesSize_354, 0, NULL, "callPreservesSize");
-    g_callPreservesSize = _cl654; (void)g_callPreservesSize;
-    WVal _cl655 = w_closure_new(w_checkTotalityAst_356, 0, NULL, "checkTotalityAst");
-    g_checkTotalityAst = _cl655; (void)g_checkTotalityAst;
-    WVal _cl656 = w_closure_new(w_mkSig_368, 0, NULL, "mkSig");
-    g_mkSig = _cl656; (void)g_mkSig;
-    WVal _ta657[3] = {w_str_new("unknown", 7), w_str_new("", 0), w_bool(false)};
-    WRes _call658 = w_call(g_mkSig, w_tuple_new(3, _ta657)); if (!_call658.ok) return _call658;
-    g_SIG_UNKNOWN = _call658.val; (void)g_SIG_UNKNOWN;
-    WVal _la659[15] = {w_str_new("readFile", 8), w_str_new("writeFile", 9), w_str_new("fileExists", 10), w_str_new("pathAbs", 7), w_str_new("print", 5), w_str_new("eprint", 6), w_str_new("cliArgs", 7), w_str_new("runCmd", 6), w_str_new("readStdinLine", 13), w_str_new("readStdinBytes", 14), w_str_new("writeStdout", 11), w_str_new("makeDir", 7), w_str_new("removeFile", 10), w_str_new("getPid", 6), w_str_new("whichBin", 8)};
-    WRes _bi660 = w_finset_from_list(w_list_new(15, _la659)); if (!_bi660.ok) return _bi660;
-    g_IO_ACTION_NAMES = _bi660.val; (void)g_IO_ACTION_NAMES;
-    WVal _la661[11] = {g_OP_NEW, g_OP_LOCAL, g_OP_STATIC, g_OP_ASSIGN, g_OP_ADD_ASSIGN, g_OP_SUB_ASSIGN, g_OP_MUL_ASSIGN, w_str_new("delete", 6), w_str_new("isAlive", 7), w_str_new("withRegion", 10), w_str_new("regionNew", 9)};
-    WRes _bi662 = w_finset_from_list(w_list_new(11, _la661)); if (!_bi662.ok) return _bi662;
-    g_ACTION_BUILTIN_OPS = _bi662.val; (void)g_ACTION_BUILTIN_OPS;
-    WVal _la663[15] = {w_str_new("Empty", 5), w_str_new("Unit", 4), w_str_new("Prop", 4), w_str_new("Atom", 4), w_str_new("Bool", 4), w_str_new("String", 6), w_str_new("Nat", 3), w_str_new("Int", 3), w_str_new("Rational", 8), w_str_new("Real", 4), w_str_new("FiniteFloat64", 13), w_str_new("Float64", 7), w_str_new("Interval", 8), w_str_new("TimeOrder", 9), w_str_new("Region", 6)};
-    WRes _bi664 = w_finset_from_list(w_list_new(15, _la663)); if (!_bi664.ok) return _bi664;
-    g_GROUND_UNIV_TYPES = _bi664.val; (void)g_GROUND_UNIV_TYPES;
-    WVal _la665[6] = {w_str_new("Any", 3), w_str_new("StructureType", 13), w_str_new("QuotientType", 12), w_str_new("UnionType", 9), w_str_new("IntersectionType", 16), w_str_new("NewTypeData", 11)};
-    WRes _bi666 = w_finset_from_list(w_list_new(6, _la665)); if (!_bi666.ok) return _bi666;
-    g_CLASS_LEVEL_BUILTINS = _bi666.val; (void)g_CLASS_LEVEL_BUILTINS;
-    WVal _la667[2] = {w_str_new("Type", 4), w_str_new("Class", 5)};
-    WRes _bi668 = w_finset_from_list(w_list_new(2, _la667)); if (!_bi668.ok) return _bi668;
-    g_LARGE_CLASSIFIERS = _bi668.val; (void)g_LARGE_CLASSIFIERS;
-    WVal _la669[12] = {w_str_new("List", 4), w_str_new("Set", 3), w_str_new("MultiSet", 8), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("Dist", 4), w_str_new("Vector", 6), w_str_new("Tuple", 5), w_str_new("Map", 3), w_str_new("FinSet", 6)};
-    WRes _bi670 = w_finset_from_list(w_list_new(12, _la669)); if (!_bi670.ok) return _bi670;
-    g_LEVEL_PRESERVING_CONTAINERS = _bi670.val; (void)g_LEVEL_PRESERVING_CONTAINERS;
-    WVal _cl671 = w_closure_new(w_astContainsYield_369, 0, NULL, "astContainsYield");
-    g_astContainsYield = _cl671; (void)g_astContainsYield;
-    WVal _cl672 = w_closure_new(w_isTotalPattern_372, 0, NULL, "isTotalPattern");
-    g_isTotalPattern = _cl672; (void)g_isTotalPattern;
-    WVal _cl673 = w_closure_new(w_isFreshBindingLhs_376, 0, NULL, "isFreshBindingLhs");
-    g_isFreshBindingLhs = _cl673; (void)g_isFreshBindingLhs;
-    WVal _cl674 = w_closure_new(w_flattenFallback_378, 0, NULL, "flattenFallback");
-    g_flattenFallback = _cl674; (void)g_flattenFallback;
-    WVal _cl675 = w_closure_new(w_extractFallbackCall_379, 0, NULL, "extractFallbackCall");
-    g_extractFallbackCall = _cl675; (void)g_extractFallbackCall;
-    WVal _cl676 = w_closure_new(w_typeAstHasMutableCap_380, 0, NULL, "typeAstHasMutableCap");
-    g_typeAstHasMutableCap = _cl676; (void)g_typeAstHasMutableCap;
-    WVal _cl677 = w_closure_new(w_isTotalArrowStr_382, 0, NULL, "isTotalArrowStr");
-    g_isTotalArrowStr = _cl677; (void)g_isTotalArrowStr;
-    WVal _cl678 = w_closure_new(w_isActionArrowStr_383, 0, NULL, "isActionArrowStr");
-    g_isActionArrowStr = _cl678; (void)g_isActionArrowStr;
-    WVal _cl679 = w_closure_new(w_checkNoNestedAssignable_384, 0, NULL, "checkNoNestedAssignable");
-    g_checkNoNestedAssignable = _cl679; (void)g_checkNoNestedAssignable;
-    WVal _cl680 = w_closure_new(w_collectLocalDeclNames_390, 0, NULL, "collectLocalDeclNames");
-    g_collectLocalDeclNames = _cl680; (void)g_collectLocalDeclNames;
-    WVal _cl681 = w_closure_new(w_isLocallyEncapsulatedClosure_392, 0, NULL, "isLocallyEncapsulatedClosure");
-    g_isLocallyEncapsulatedClosure = _cl681; (void)g_isLocallyEncapsulatedClosure;
-    WVal _cl682 = w_closure_new(w_checkStreamPurity_396, 0, NULL, "checkStreamPurity");
-    g_checkStreamPurity = _cl682; (void)g_checkStreamPurity;
-    WVal _cl683 = w_closure_new(w_checkStreamTotality_401, 0, NULL, "checkStreamTotality");
-    g_checkStreamTotality = _cl683; (void)g_checkStreamTotality;
-    WVal _cl684 = w_closure_new(w_parseSimpleUnivOffset_407, 0, NULL, "parseSimpleUnivOffset");
-    g_parseSimpleUnivOffset = _cl684; (void)g_parseSimpleUnivOffset;
-    WVal _cl685 = w_closure_new(w_checkUniverses_408, 0, NULL, "checkUniverses");
-    g_checkUniverses = _cl685; (void)g_checkUniverses;
-    WVal _cl686 = w_closure_new(w_typeCheckAst_427, 0, NULL, "typeCheckAst");
-    g_typeCheckAst = _cl686; (void)g_typeCheckAst;
-    WVal _cl687 = w_closure_new(w_checkFile_441, 0, NULL, "checkFile");
-    g_checkFile = _cl687; (void)g_checkFile;
-    WVal _cl688 = w_closure_new(w_lintDiagDisplay_442, 0, NULL, "lintDiagDisplay");
-    g_lintDiagDisplay = _cl688; (void)g_lintDiagDisplay;
+    WVal _cl717 = w_closure_new(w_totNodeLoc_303, 0, NULL, "totNodeLoc");
+    g_totNodeLoc = _cl717; (void)g_totNodeLoc;
+    WVal _cl718 = w_closure_new(w_totOpId_304, 0, NULL, "totOpId");
+    g_totOpId = _cl718; (void)g_totOpId;
+    WVal _cl719 = w_closure_new(w_totIsTotalArrow_305, 0, NULL, "totIsTotalArrow");
+    g_totIsTotalArrow = _cl719; (void)g_totIsTotalArrow;
+    WVal _cl720 = w_closure_new(w_totExtractParams_306, 0, NULL, "totExtractParams");
+    g_totExtractParams = _cl720; (void)g_totExtractParams;
+    WVal _cl721 = w_closure_new(w_totIsPosIntLit_311, 0, NULL, "totIsPosIntLit");
+    g_totIsPosIntLit = _cl721; (void)g_totIsPosIntLit;
+    WVal _cl722 = w_closure_new(w_totMentionsIdent_312, 0, NULL, "totMentionsIdent");
+    g_totMentionsIdent = _cl722; (void)g_totMentionsIdent;
+    WVal _cl723 = w_closure_new(w_totPatternNewIdents_316, 0, NULL, "totPatternNewIdents");
+    g_totPatternNewIdents = _cl723; (void)g_totPatternNewIdents;
+    WVal _cl724 = w_closure_new(w_totFlattenBranches_319, 0, NULL, "totFlattenBranches");
+    g_totFlattenBranches = _cl724; (void)g_totFlattenBranches;
+    WVal _cl725 = w_closure_new(w_totUnpackCallArgs_320, 0, NULL, "totUnpackCallArgs");
+    g_totUnpackCallArgs = _cl725; (void)g_totUnpackCallArgs;
+    WVal _cl726 = w_closure_new(w_totIsTrivialDefault_321, 0, NULL, "totIsTrivialDefault");
+    g_totIsTrivialDefault = _cl726; (void)g_totIsTrivialDefault;
+    WVal _cl727 = w_closure_new(w_analyzeTotalBody_322, 0, NULL, "analyzeTotalBody");
+    g_analyzeTotalBody = _cl727; (void)g_analyzeTotalBody;
+    WVal _cl728 = w_closure_new(w_hasLexicographicDescent_346, 0, NULL, "hasLexicographicDescent");
+    g_hasLexicographicDescent = _cl728; (void)g_hasLexicographicDescent;
+    WVal _cl729 = w_closure_new(w_callHasStrictDescent_352, 0, NULL, "callHasStrictDescent");
+    g_callHasStrictDescent = _cl729; (void)g_callHasStrictDescent;
+    WVal _cl730 = w_closure_new(w_callPreservesSize_354, 0, NULL, "callPreservesSize");
+    g_callPreservesSize = _cl730; (void)g_callPreservesSize;
+    WVal _cl731 = w_closure_new(w_checkTotalityAst_356, 0, NULL, "checkTotalityAst");
+    g_checkTotalityAst = _cl731; (void)g_checkTotalityAst;
+    WVal _cl732 = w_closure_new(w_mkSig_368, 0, NULL, "mkSig");
+    g_mkSig = _cl732; (void)g_mkSig;
+    WVal _ta733[3] = {w_str_new("unknown", 7), w_str_new("", 0), w_bool(false)};
+    WRes _call734 = w_call(g_mkSig, w_tuple_new(3, _ta733)); if (!_call734.ok) return _call734;
+    g_SIG_UNKNOWN = _call734.val; (void)g_SIG_UNKNOWN;
+    WVal _la735[15] = {w_str_new("readFile", 8), w_str_new("writeFile", 9), w_str_new("fileExists", 10), w_str_new("pathAbs", 7), w_str_new("print", 5), w_str_new("eprint", 6), w_str_new("cliArgs", 7), w_str_new("runCmd", 6), w_str_new("readStdinLine", 13), w_str_new("readStdinBytes", 14), w_str_new("writeStdout", 11), w_str_new("makeDir", 7), w_str_new("removeFile", 10), w_str_new("getPid", 6), w_str_new("whichBin", 8)};
+    WRes _bi736 = w_finset_from_list(w_list_new(15, _la735)); if (!_bi736.ok) return _bi736;
+    g_IO_ACTION_NAMES = _bi736.val; (void)g_IO_ACTION_NAMES;
+    WVal _la737[11] = {g_OP_NEW, g_OP_LOCAL, g_OP_STATIC, g_OP_ASSIGN, g_OP_ADD_ASSIGN, g_OP_SUB_ASSIGN, g_OP_MUL_ASSIGN, w_str_new("delete", 6), w_str_new("isAlive", 7), w_str_new("withRegion", 10), w_str_new("regionNew", 9)};
+    WRes _bi738 = w_finset_from_list(w_list_new(11, _la737)); if (!_bi738.ok) return _bi738;
+    g_ACTION_BUILTIN_OPS = _bi738.val; (void)g_ACTION_BUILTIN_OPS;
+    WVal _la739[15] = {w_str_new("Empty", 5), w_str_new("Unit", 4), w_str_new("Prop", 4), w_str_new("Atom", 4), w_str_new("Bool", 4), w_str_new("String", 6), w_str_new("Nat", 3), w_str_new("Int", 3), w_str_new("Rational", 8), w_str_new("Real", 4), w_str_new("FiniteFloat64", 13), w_str_new("Float64", 7), w_str_new("Interval", 8), w_str_new("TimeOrder", 9), w_str_new("Region", 6)};
+    WRes _bi740 = w_finset_from_list(w_list_new(15, _la739)); if (!_bi740.ok) return _bi740;
+    g_GROUND_UNIV_TYPES = _bi740.val; (void)g_GROUND_UNIV_TYPES;
+    WVal _la741[6] = {w_str_new("Any", 3), w_str_new("StructureType", 13), w_str_new("QuotientType", 12), w_str_new("UnionType", 9), w_str_new("IntersectionType", 16), w_str_new("NewTypeData", 11)};
+    WRes _bi742 = w_finset_from_list(w_list_new(6, _la741)); if (!_bi742.ok) return _bi742;
+    g_CLASS_LEVEL_BUILTINS = _bi742.val; (void)g_CLASS_LEVEL_BUILTINS;
+    WVal _la743[2] = {w_str_new("Type", 4), w_str_new("Class", 5)};
+    WRes _bi744 = w_finset_from_list(w_list_new(2, _la743)); if (!_bi744.ok) return _bi744;
+    g_LARGE_CLASSIFIERS = _bi744.val; (void)g_LARGE_CLASSIFIERS;
+    WVal _la745[12] = {w_str_new("List", 4), w_str_new("Set", 3), w_str_new("MultiSet", 8), w_str_new("Assignable", 10), w_str_new("Pointer", 7), w_str_new("Stream", 6), w_str_new("ActionStream", 12), w_str_new("Dist", 4), w_str_new("Vector", 6), w_str_new("Tuple", 5), w_str_new("Map", 3), w_str_new("FinSet", 6)};
+    WRes _bi746 = w_finset_from_list(w_list_new(12, _la745)); if (!_bi746.ok) return _bi746;
+    g_LEVEL_PRESERVING_CONTAINERS = _bi746.val; (void)g_LEVEL_PRESERVING_CONTAINERS;
+    WVal _cl747 = w_closure_new(w_astContainsYield_369, 0, NULL, "astContainsYield");
+    g_astContainsYield = _cl747; (void)g_astContainsYield;
+    WVal _cl748 = w_closure_new(w_isTotalPattern_372, 0, NULL, "isTotalPattern");
+    g_isTotalPattern = _cl748; (void)g_isTotalPattern;
+    WVal _cl749 = w_closure_new(w_isFreshBindingLhs_376, 0, NULL, "isFreshBindingLhs");
+    g_isFreshBindingLhs = _cl749; (void)g_isFreshBindingLhs;
+    WVal _cl750 = w_closure_new(w_flattenFallback_378, 0, NULL, "flattenFallback");
+    g_flattenFallback = _cl750; (void)g_flattenFallback;
+    WVal _cl751 = w_closure_new(w_extractFallbackCall_379, 0, NULL, "extractFallbackCall");
+    g_extractFallbackCall = _cl751; (void)g_extractFallbackCall;
+    WVal _cl752 = w_closure_new(w_typeAstHasMutableCap_380, 0, NULL, "typeAstHasMutableCap");
+    g_typeAstHasMutableCap = _cl752; (void)g_typeAstHasMutableCap;
+    WVal _cl753 = w_closure_new(w_isTotalArrowStr_382, 0, NULL, "isTotalArrowStr");
+    g_isTotalArrowStr = _cl753; (void)g_isTotalArrowStr;
+    WVal _cl754 = w_closure_new(w_isActionArrowStr_383, 0, NULL, "isActionArrowStr");
+    g_isActionArrowStr = _cl754; (void)g_isActionArrowStr;
+    WVal _cl755 = w_closure_new(w_checkNoNestedAssignable_384, 0, NULL, "checkNoNestedAssignable");
+    g_checkNoNestedAssignable = _cl755; (void)g_checkNoNestedAssignable;
+    WVal _cl756 = w_closure_new(w_collectLocalDeclNames_390, 0, NULL, "collectLocalDeclNames");
+    g_collectLocalDeclNames = _cl756; (void)g_collectLocalDeclNames;
+    WVal _cl757 = w_closure_new(w_isLocallyEncapsulatedClosure_392, 0, NULL, "isLocallyEncapsulatedClosure");
+    g_isLocallyEncapsulatedClosure = _cl757; (void)g_isLocallyEncapsulatedClosure;
+    WVal _cl758 = w_closure_new(w_checkStreamPurity_396, 0, NULL, "checkStreamPurity");
+    g_checkStreamPurity = _cl758; (void)g_checkStreamPurity;
+    WVal _cl759 = w_closure_new(w_checkStreamTotality_401, 0, NULL, "checkStreamTotality");
+    g_checkStreamTotality = _cl759; (void)g_checkStreamTotality;
+    WVal _cl760 = w_closure_new(w_parseSimpleUnivOffset_407, 0, NULL, "parseSimpleUnivOffset");
+    g_parseSimpleUnivOffset = _cl760; (void)g_parseSimpleUnivOffset;
+    WVal _cl761 = w_closure_new(w_checkUniverses_408, 0, NULL, "checkUniverses");
+    g_checkUniverses = _cl761; (void)g_checkUniverses;
+    WVal _cl762 = w_closure_new(w_typeCheckAst_427, 0, NULL, "typeCheckAst");
+    g_typeCheckAst = _cl762; (void)g_typeCheckAst;
+    WVal _cl763 = w_closure_new(w_checkFile_441, 0, NULL, "checkFile");
+    g_checkFile = _cl763; (void)g_checkFile;
+    WVal _cl764 = w_closure_new(w_lintDiagDisplay_442, 0, NULL, "lintDiagDisplay");
+    g_lintDiagDisplay = _cl764; (void)g_lintDiagDisplay;
     g_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15); (void)g_OP_ADD;
     g_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15); (void)g_OP_SUB;
     g_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16); (void)g_OP_MUL;
@@ -134301,197 +134565,197 @@ static WRes w_main(void) {
     g_OP_CMP_FAIL = w_str_new("{(60)[\"<\"|\"<=\"|\">\"|\">=\"|\"≠\" repeating1 prepend](60)}", 54); (void)g_OP_CMP_FAIL;
     g_OP_CMP_BOOL = w_str_new("{(60)[\"<?\"|\"<=?\"|\">?\"|\">=?\"|\"=?\"|\"==\"|\"≠?\" repeating1 prepend](60)}", 69); (void)g_OP_CMP_BOOL;
     g_OP_CMP_PROP = w_str_new("{(60)[\"<%\"|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 64); (void)g_OP_CMP_PROP;
-    WRes _mpt689 = w_map_put_uniq(w_map_empty(), g_OP_ADD, w_str_new("+", 1)); if (!_mpt689.ok) return _mpt689;
-    WRes _mpt690 = w_map_put_uniq(_mpt689.val, g_OP_SUB, w_str_new("-", 1)); if (!_mpt690.ok) return _mpt690;
-    WRes _mpt691 = w_map_put_uniq(_mpt690.val, g_OP_MUL, w_str_new("×", 2)); if (!_mpt691.ok) return _mpt691;
-    WRes _mpt692 = w_map_put_uniq(_mpt691.val, g_OP_DIV, w_str_new("/", 1)); if (!_mpt692.ok) return _mpt692;
-    WRes _mpt693 = w_map_put_uniq(_mpt692.val, g_OP_POW, w_str_new("^", 1)); if (!_mpt693.ok) return _mpt693;
-    WRes _mpt694 = w_map_put_uniq(_mpt693.val, g_OP_SCIW_SOLVE, w_str_new("\\", 1)); if (!_mpt694.ok) return _mpt694;
-    WRes _mpt695 = w_map_put_uniq(_mpt694.val, g_OP_SCIW_DOT, w_str_new("·", 2)); if (!_mpt695.ok) return _mpt695;
-    WRes _mpt696 = w_map_put_uniq(_mpt695.val, g_OP_SCIW_LCONTRACT, w_str_new("⌋", 3)); if (!_mpt696.ok) return _mpt696;
-    WRes _mpt697 = w_map_put_uniq(_mpt696.val, g_OP_SCIW_RCONTRACT, w_str_new("⌊", 3)); if (!_mpt697.ok) return _mpt697;
-    WRes _mpt698 = w_map_put_uniq(_mpt697.val, g_OP_SCIW_SANDWICH, w_str_new(">>>", 3)); if (!_mpt698.ok) return _mpt698;
-    WRes _mpt699 = w_map_put_uniq(_mpt698.val, g_OP_PIPE, w_str_new("|", 1)); if (!_mpt699.ok) return _mpt699;
-    WRes _mpt700 = w_map_put_uniq(_mpt699.val, g_OP_FALLBACK, w_str_new("~", 1)); if (!_mpt700.ok) return _mpt700;
-    WRes _mpt701 = w_map_put_uniq(_mpt700.val, g_OP_FALLBACK_ALT, w_str_new("~", 1)); if (!_mpt701.ok) return _mpt701;
-    WRes _mpt702 = w_map_put_uniq(_mpt701.val, g_OP_AND_PROP, w_str_new("And%", 4)); if (!_mpt702.ok) return _mpt702;
-    WRes _mpt703 = w_map_put_uniq(_mpt702.val, g_OP_AND_PROOF, w_str_new("and%", 4)); if (!_mpt703.ok) return _mpt703;
-    WRes _mpt704 = w_map_put_uniq(_mpt703.val, g_OP_OR_PROP, w_str_new("Or%", 3)); if (!_mpt704.ok) return _mpt704;
-    WRes _mpt705 = w_map_put_uniq(_mpt704.val, g_OP_IMPLIES, w_str_new("Implies%", 8)); if (!_mpt705.ok) return _mpt705;
-    WRes _mpt706 = w_map_put_uniq(_mpt705.val, g_OP_IFF, w_str_new("Iff%", 4)); if (!_mpt706.ok) return _mpt706;
-    WRes _mpt707 = w_map_put_uniq(_mpt706.val, g_OP_LEADS_TO, w_str_new("↝%", 4)); if (!_mpt707.ok) return _mpt707;
-    WRes _mpt708 = w_map_put_uniq(_mpt707.val, g_OP_UNTIL, w_str_new("Until%", 6)); if (!_mpt708.ok) return _mpt708;
-    WRes _mpt709 = w_map_put_uniq(_mpt708.val, g_OP_WEAK_UNTIL, w_str_new("WeakUntil%", 10)); if (!_mpt709.ok) return _mpt709;
-    WRes _mpt710 = w_map_put_uniq(_mpt709.val, g_OP_ASSIGN, w_str_new(":=", 2)); if (!_mpt710.ok) return _mpt710;
-    WRes _mpt711 = w_map_put_uniq(_mpt710.val, g_OP_ADD_ASSIGN, w_str_new("+:=", 3)); if (!_mpt711.ok) return _mpt711;
-    WRes _mpt712 = w_map_put_uniq(_mpt711.val, g_OP_SUB_ASSIGN, w_str_new("-:=", 3)); if (!_mpt712.ok) return _mpt712;
-    WRes _mpt713 = w_map_put_uniq(_mpt712.val, g_OP_MUL_ASSIGN, w_str_new("×:=", 4)); if (!_mpt713.ok) return _mpt713;
-    WRes _mpt714 = w_map_put_uniq(_mpt713.val, w_str_new("{(70)[\"=>\"](69)}", 16), w_str_new("=>", 2)); if (!_mpt714.ok) return _mpt714;
-    WRes _mpt715 = w_map_put_uniq(_mpt714.val, w_str_new("{(70)[\"=>>\"](69)}", 17), w_str_new("=>>", 3)); if (!_mpt715.ok) return _mpt715;
-    WRes _mpt716 = w_map_put_uniq(_mpt715.val, w_str_new("{(70)[\"<=>>\"](69)}", 18), w_str_new("<=>>", 4)); if (!_mpt716.ok) return _mpt716;
-    WRes _mpt717 = w_map_put_uniq(_mpt716.val, w_str_new("{(70)[\"<<=>>\"](69)}", 19), w_str_new("<<=>>", 5)); if (!_mpt717.ok) return _mpt717;
-    WRes _mpt718 = w_map_put_uniq(_mpt717.val, w_str_new("{(70)[\"~>\"](69)}", 16), w_str_new("~>", 2)); if (!_mpt718.ok) return _mpt718;
-    WRes _mpt719 = w_map_put_uniq(_mpt718.val, w_str_new("{(70)[\"~>>\"](69)}", 17), w_str_new("~>>", 3)); if (!_mpt719.ok) return _mpt719;
-    WRes _mpt720 = w_map_put_uniq(_mpt719.val, w_str_new("{(75)[\"∪\"](75)}", 17), w_str_new("∪", 3)); if (!_mpt720.ok) return _mpt720;
-    WRes _mpt721 = w_map_put_uniq(_mpt720.val, w_str_new("{(76)[\"∩\"](76)}", 17), w_str_new("∩", 3)); if (!_mpt721.ok) return _mpt721;
-    WRes _mpt722 = w_map_put_uniq(_mpt721.val, w_str_new("{(90)[\"//\"](91)}", 16), w_str_new("//", 2)); if (!_mpt722.ok) return _mpt722;
-    WRes _mpt723 = w_map_put_uniq(_mpt722.val, w_str_new("{(72)[\"->\"](71)}", 16), w_str_new("->", 2)); if (!_mpt723.ok) return _mpt723;
-    g_INFIX_DISPLAY = _mpt723.val; (void)g_INFIX_DISPLAY;
-    WRes _mpt724 = w_map_put_uniq(w_map_empty(), g_OP_ALWAYS, w_str_new("□%", 4)); if (!_mpt724.ok) return _mpt724;
-    WRes _mpt725 = w_map_put_uniq(_mpt724.val, g_OP_EVENTUALLY, w_str_new("◇%", 4)); if (!_mpt725.ok) return _mpt725;
-    WRes _mpt726 = w_map_put_uniq(_mpt725.val, g_OP_EVENTUALLY_ALWAYS, w_str_new("◇□%", 7)); if (!_mpt726.ok) return _mpt726;
-    WRes _mpt727 = w_map_put_uniq(_mpt726.val, g_OP_ALWAYS_EVENTUALLY, w_str_new("□◇%", 7)); if (!_mpt727.ok) return _mpt727;
-    WRes _mpt728 = w_map_put_uniq(_mpt727.val, w_str_new("{[\"@\"](95)}", 11), w_str_new("@", 1)); if (!_mpt728.ok) return _mpt728;
-    WRes _mpt729 = w_map_put_uniq(_mpt728.val, w_str_new("{[\"∀%\"](95)}", 14), w_str_new("∀%", 4)); if (!_mpt729.ok) return _mpt729;
-    WRes _mpt730 = w_map_put_uniq(_mpt729.val, w_str_new("{[\"∃%\"](95)}", 14), w_str_new("∃%", 4)); if (!_mpt730.ok) return _mpt730;
-    WRes _mpt731 = w_map_put_uniq(_mpt730.val, w_str_new("{[\"∃!%\"](95)}", 15), w_str_new("∃!%", 5)); if (!_mpt731.ok) return _mpt731;
-    WRes _mpt732 = w_map_put_uniq(_mpt731.val, w_str_new("{[\"new\"](95)}", 13), w_str_new("new ", 4)); if (!_mpt732.ok) return _mpt732;
-    WRes _mpt733 = w_map_put_uniq(_mpt732.val, g_OP_SCIW_NEG, w_str_new("-", 1)); if (!_mpt733.ok) return _mpt733;
-    g_PREFIX_DISPLAY = _mpt733.val; (void)g_PREFIX_DISPLAY;
-    WVal _la734[14] = {g_OP_ADD, g_OP_SUB, g_OP_MUL, g_OP_DIV, g_OP_POW, g_OP_AND_PROP, g_OP_AND_PROOF, g_OP_OR_PROP, g_OP_IMPLIES, g_OP_IFF, g_OP_LEADS_TO, g_OP_UNTIL, g_OP_WEAK_UNTIL, g_OP_PIPE};
-    WRes _bi735 = w_finset_from_list(w_list_new(14, _la734)); if (!_bi735.ok) return _bi735;
-    g_BINARY_WS_OPS = _bi735.val; (void)g_BINARY_WS_OPS;
-    WVal _la736[7] = {g_OP_AND_PROP, g_OP_OR_PROP, g_OP_IMPLIES, g_OP_IFF, g_OP_LEADS_TO, g_OP_UNTIL, g_OP_WEAK_UNTIL};
-    WRes _bi737 = w_finset_from_list(w_list_new(7, _la736)); if (!_bi737.ok) return _bi737;
-    g_LOGIC_CONNECTIVES = _bi737.val; (void)g_LOGIC_CONNECTIVES;
-    WVal _la738[4] = {g_OP_ALWAYS, g_OP_EVENTUALLY, g_OP_EVENTUALLY_ALWAYS, g_OP_ALWAYS_EVENTUALLY};
-    WRes _bi739 = w_finset_from_list(w_list_new(4, _la738)); if (!_bi739.ok) return _bi739;
-    g_MODAL_PREFIX_OPS = _bi739.val; (void)g_MODAL_PREFIX_OPS;
-    WVal _la740[4] = {g_OP_ASSIGN, g_OP_ADD_ASSIGN, g_OP_SUB_ASSIGN, g_OP_MUL_ASSIGN};
-    WRes _bi741 = w_finset_from_list(w_list_new(4, _la740)); if (!_bi741.ok) return _bi741;
-    g_ASSIGN_OPS = _bi741.val; (void)g_ASSIGN_OPS;
-    WVal _la742[7] = {g_OP_CMP_FAIL, g_OP_CMP_BOOL, g_OP_CMP_PROP, g_OP_APPROX_ADDSUB, g_OP_APPROX_MULDIV, g_OP_SCIW_ADDSUB, g_OP_SCIW_MULDIV};
-    WRes _bi743 = w_finset_from_list(w_list_new(7, _la742)); if (!_bi743.ok) return _bi743;
-    g_CHAIN_OPS = _bi743.val; (void)g_CHAIN_OPS;
-    WVal _cl744 = w_closure_new(w_lintOpId_443, 0, NULL, "lintOpId");
-    g_lintOpId = _cl744; (void)g_lintOpId;
-    WVal _cl745 = w_closure_new(w_lintBinOperands_444, 0, NULL, "lintBinOperands");
-    g_lintBinOperands = _cl745; (void)g_lintBinOperands;
-    WVal _cl746 = w_closure_new(w_lintUnpackTuple_445, 0, NULL, "lintUnpackTuple");
-    g_lintUnpackTuple = _cl746; (void)g_lintUnpackTuple;
-    WVal _cl747 = w_closure_new(w_stripOuterQuotes_446, 0, NULL, "stripOuterQuotes");
-    g_stripOuterQuotes = _cl747; (void)g_stripOuterQuotes;
-    WVal _cl748 = w_closure_new(w_formatParenthesized_447, 0, NULL, "formatParenthesized");
-    g_formatParenthesized = _cl748; (void)g_formatParenthesized;
-    WVal _cl749 = w_closure_new(w_lintChildren_457, 0, NULL, "lintChildren");
-    g_lintChildren = _cl749; (void)g_lintChildren;
-    WVal _cl750 = w_closure_new(w_lintLineIndent_458, 0, NULL, "lintLineIndent");
-    g_lintLineIndent = _cl750; (void)g_lintLineIndent;
-    WVal _cl751 = w_closure_new(w_gapAroundBinaryOp_460, 0, NULL, "gapAroundBinaryOp");
-    g_gapAroundBinaryOp = _cl751; (void)g_gapAroundBinaryOp;
-    WVal _cl752 = w_closure_new(w_wrapParensFix_461, 0, NULL, "wrapParensFix");
-    g_wrapParensFix = _cl752; (void)g_wrapParensFix;
-    WVal _cl753 = w_closure_new(w_looksLikeStmtStart_462, 0, NULL, "looksLikeStmtStart");
-    g_looksLikeStmtStart = _cl753; (void)g_looksLikeStmtStart;
-    WVal _cl754 = w_closure_new(w_diagLt_463, 0, NULL, "diagLt");
-    g_diagLt = _cl754; (void)g_diagLt;
-    WVal _cl755 = w_closure_new(w_sortDiags_464, 0, NULL, "sortDiags");
-    g_sortDiags = _cl755; (void)g_sortDiags;
-    WVal _cl756 = w_closure_new(w_lintAst_467, 0, NULL, "lintAst");
-    g_lintAst = _cl756; (void)g_lintAst;
-    WVal _cl757 = w_closure_new(w_applyQuickFix_475, 0, NULL, "applyQuickFix");
-    g_applyQuickFix = _cl757; (void)g_applyQuickFix;
-    WVal _cl758 = w_closure_new(w_emptyProofCtx_482, 0, NULL, "emptyProofCtx");
-    g_emptyProofCtx = _cl758; (void)g_emptyProofCtx;
-    WVal _cl759 = w_closure_new(w_ctxWithTermDef_483, 0, NULL, "ctxWithTermDef");
-    g_ctxWithTermDef = _cl759; (void)g_ctxWithTermDef;
-    WVal _cl760 = w_closure_new(w_ctxWithFormulaDef_484, 0, NULL, "ctxWithFormulaDef");
-    g_ctxWithFormulaDef = _cl760; (void)g_ctxWithFormulaDef;
-    WVal _cl761 = w_closure_new(w_ctxWithVarType_485, 0, NULL, "ctxWithVarType");
-    g_ctxWithVarType = _cl761; (void)g_ctxWithVarType;
-    WVal _cl762 = w_closure_new(w_ctxWithHyp_486, 0, NULL, "ctxWithHyp");
-    g_ctxWithHyp = _cl762; (void)g_ctxWithHyp;
-    WVal _cl763 = w_closure_new(w_ctxWithSchema_487, 0, NULL, "ctxWithSchema");
-    g_ctxWithSchema = _cl763; (void)g_ctxWithSchema;
-    WVal _cl764 = w_closure_new(w_ctxWithSubset_488, 0, NULL, "ctxWithSubset");
-    g_ctxWithSubset = _cl764; (void)g_ctxWithSubset;
-    WRes _al765 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al765.ok) return _al765;
-    g_pformulaDisplayRef = _al765.val; (void)g_pformulaDisplayRef;
-    WVal _cl766 = w_closure_new(w_ptermDisplay_489, 0, NULL, "ptermDisplay");
-    g_ptermDisplay = _cl766; (void)g_ptermDisplay;
-    WVal _cl767 = w_closure_new(w_formatBinders_492, 0, NULL, "formatBinders");
-    g_formatBinders = _cl767; (void)g_formatBinders;
-    WVal _cl768 = w_closure_new(w_pformulaDisplay_494, 0, NULL, "pformulaDisplay");
-    g_pformulaDisplay = _cl768; (void)g_pformulaDisplay;
-    WRes _wr769 = w_write_ref(g_pformulaDisplayRef, g_pformulaDisplay); if (!_wr769.ok) return _wr769;
-    WVal _cl770 = w_closure_new(w_structValGetField_495, 0, NULL, "structValGetField");
-    g_structValGetField = _cl770; (void)g_structValGetField;
-    WVal _cl771 = w_closure_new(w_isPVarNamed_497, 0, NULL, "isPVarNamed");
-    g_isPVarNamed = _cl771; (void)g_isPVarNamed;
-    WVal _cl772 = w_closure_new(w_isPFieldNamed_498, 0, NULL, "isPFieldNamed");
-    g_isPFieldNamed = _cl772; (void)g_isPFieldNamed;
-    WRes _al773 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al773.ok) return _al773;
-    g_freeVarsFormulaRef = _al773.val; (void)g_freeVarsFormulaRef;
-    WVal _cl774 = w_closure_new(w_freeVarsTerm_499, 0, NULL, "freeVarsTerm");
-    g_freeVarsTerm = _cl774; (void)g_freeVarsTerm;
-    WVal _cl775 = w_closure_new(w_freeVarsQuant_510, 0, NULL, "freeVarsQuant");
-    g_freeVarsQuant = _cl775; (void)g_freeVarsQuant;
-    WVal _cl776 = w_closure_new(w_freeVarsFormula_516, 0, NULL, "freeVarsFormula");
-    g_freeVarsFormula = _cl776; (void)g_freeVarsFormula;
-    WRes _wr777 = w_write_ref(g_freeVarsFormulaRef, g_freeVarsFormula); if (!_wr777.ok) return _wr777;
-    WRes _al778 = w_alloc(W_LT_STATIC, 0, true, w_int(0LL), false); if (!_al778.ok) return _al778;
-    g_CA_COUNTER = _al778.val; (void)g_CA_COUNTER;
-    WVal _cl779 = w_closure_new(w_nextCaId_521, 0, NULL, "nextCaId");
-    g_nextCaId = _cl779; (void)g_nextCaId;
-    WVal _cl780 = w_closure_new(w_filterOutEnv_522, 0, NULL, "filterOutEnv");
-    g_filterOutEnv = _cl780; (void)g_filterOutEnv;
-    WRes _al781 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al781.ok) return _al781;
-    g_substFormulaRef = _al781.val; (void)g_substFormulaRef;
-    WVal _cl782 = w_closure_new(w_substTerm_524, 0, NULL, "substTerm");
-    g_substTerm = _cl782; (void)g_substTerm;
-    WVal _cl783 = w_closure_new(w_substQuant_527, 0, NULL, "substQuant");
-    g_substQuant = _cl783; (void)g_substQuant;
-    WVal _cl784 = w_closure_new(w_substFormula_533, 0, NULL, "substFormula");
-    g_substFormula = _cl784; (void)g_substFormula;
-    WRes _wr785 = w_write_ref(g_substFormulaRef, g_substFormula); if (!_wr785.ok) return _wr785;
-    WVal _cl786 = w_closure_new(w_unpackTermArgs_534, 0, NULL, "unpackTermArgs");
-    g_unpackTermArgs = _cl786; (void)g_unpackTermArgs;
-    WVal _cl787 = w_closure_new(w_zipEnv_535, 0, NULL, "zipEnv");
-    g_zipEnv = _cl787; (void)g_zipEnv;
-    WVal _cl788 = w_closure_new(w_applyTermBetaFlag_537, 0, NULL, "applyTermBetaFlag");
-    g_applyTermBetaFlag = _cl788; (void)g_applyTermBetaFlag;
-    WVal _cl789 = w_closure_new(w_applyTermBeta_538, 0, NULL, "applyTermBeta");
-    g_applyTermBeta = _cl789; (void)g_applyTermBeta;
-    WVal _cl790 = w_closure_new(w_applyPredBetaFlag_539, 0, NULL, "applyPredBetaFlag");
-    g_applyPredBetaFlag = _cl790; (void)g_applyPredBetaFlag;
-    WVal _cl791 = w_closure_new(w_applyPredBeta_540, 0, NULL, "applyPredBeta");
-    g_applyPredBeta = _cl791; (void)g_applyPredBeta;
+    WRes _mpt765 = w_map_put_uniq(w_map_empty(), g_OP_ADD, w_str_new("+", 1)); if (!_mpt765.ok) return _mpt765;
+    WRes _mpt766 = w_map_put_uniq(_mpt765.val, g_OP_SUB, w_str_new("-", 1)); if (!_mpt766.ok) return _mpt766;
+    WRes _mpt767 = w_map_put_uniq(_mpt766.val, g_OP_MUL, w_str_new("×", 2)); if (!_mpt767.ok) return _mpt767;
+    WRes _mpt768 = w_map_put_uniq(_mpt767.val, g_OP_DIV, w_str_new("/", 1)); if (!_mpt768.ok) return _mpt768;
+    WRes _mpt769 = w_map_put_uniq(_mpt768.val, g_OP_POW, w_str_new("^", 1)); if (!_mpt769.ok) return _mpt769;
+    WRes _mpt770 = w_map_put_uniq(_mpt769.val, g_OP_SCIW_SOLVE, w_str_new("\\", 1)); if (!_mpt770.ok) return _mpt770;
+    WRes _mpt771 = w_map_put_uniq(_mpt770.val, g_OP_SCIW_DOT, w_str_new("·", 2)); if (!_mpt771.ok) return _mpt771;
+    WRes _mpt772 = w_map_put_uniq(_mpt771.val, g_OP_SCIW_LCONTRACT, w_str_new("⌋", 3)); if (!_mpt772.ok) return _mpt772;
+    WRes _mpt773 = w_map_put_uniq(_mpt772.val, g_OP_SCIW_RCONTRACT, w_str_new("⌊", 3)); if (!_mpt773.ok) return _mpt773;
+    WRes _mpt774 = w_map_put_uniq(_mpt773.val, g_OP_SCIW_SANDWICH, w_str_new(">>>", 3)); if (!_mpt774.ok) return _mpt774;
+    WRes _mpt775 = w_map_put_uniq(_mpt774.val, g_OP_PIPE, w_str_new("|", 1)); if (!_mpt775.ok) return _mpt775;
+    WRes _mpt776 = w_map_put_uniq(_mpt775.val, g_OP_FALLBACK, w_str_new("~", 1)); if (!_mpt776.ok) return _mpt776;
+    WRes _mpt777 = w_map_put_uniq(_mpt776.val, g_OP_FALLBACK_ALT, w_str_new("~", 1)); if (!_mpt777.ok) return _mpt777;
+    WRes _mpt778 = w_map_put_uniq(_mpt777.val, g_OP_AND_PROP, w_str_new("And%", 4)); if (!_mpt778.ok) return _mpt778;
+    WRes _mpt779 = w_map_put_uniq(_mpt778.val, g_OP_AND_PROOF, w_str_new("and%", 4)); if (!_mpt779.ok) return _mpt779;
+    WRes _mpt780 = w_map_put_uniq(_mpt779.val, g_OP_OR_PROP, w_str_new("Or%", 3)); if (!_mpt780.ok) return _mpt780;
+    WRes _mpt781 = w_map_put_uniq(_mpt780.val, g_OP_IMPLIES, w_str_new("Implies%", 8)); if (!_mpt781.ok) return _mpt781;
+    WRes _mpt782 = w_map_put_uniq(_mpt781.val, g_OP_IFF, w_str_new("Iff%", 4)); if (!_mpt782.ok) return _mpt782;
+    WRes _mpt783 = w_map_put_uniq(_mpt782.val, g_OP_LEADS_TO, w_str_new("↝%", 4)); if (!_mpt783.ok) return _mpt783;
+    WRes _mpt784 = w_map_put_uniq(_mpt783.val, g_OP_UNTIL, w_str_new("Until%", 6)); if (!_mpt784.ok) return _mpt784;
+    WRes _mpt785 = w_map_put_uniq(_mpt784.val, g_OP_WEAK_UNTIL, w_str_new("WeakUntil%", 10)); if (!_mpt785.ok) return _mpt785;
+    WRes _mpt786 = w_map_put_uniq(_mpt785.val, g_OP_ASSIGN, w_str_new(":=", 2)); if (!_mpt786.ok) return _mpt786;
+    WRes _mpt787 = w_map_put_uniq(_mpt786.val, g_OP_ADD_ASSIGN, w_str_new("+:=", 3)); if (!_mpt787.ok) return _mpt787;
+    WRes _mpt788 = w_map_put_uniq(_mpt787.val, g_OP_SUB_ASSIGN, w_str_new("-:=", 3)); if (!_mpt788.ok) return _mpt788;
+    WRes _mpt789 = w_map_put_uniq(_mpt788.val, g_OP_MUL_ASSIGN, w_str_new("×:=", 4)); if (!_mpt789.ok) return _mpt789;
+    WRes _mpt790 = w_map_put_uniq(_mpt789.val, w_str_new("{(70)[\"=>\"](69)}", 16), w_str_new("=>", 2)); if (!_mpt790.ok) return _mpt790;
+    WRes _mpt791 = w_map_put_uniq(_mpt790.val, w_str_new("{(70)[\"=>>\"](69)}", 17), w_str_new("=>>", 3)); if (!_mpt791.ok) return _mpt791;
+    WRes _mpt792 = w_map_put_uniq(_mpt791.val, w_str_new("{(70)[\"<=>>\"](69)}", 18), w_str_new("<=>>", 4)); if (!_mpt792.ok) return _mpt792;
+    WRes _mpt793 = w_map_put_uniq(_mpt792.val, w_str_new("{(70)[\"<<=>>\"](69)}", 19), w_str_new("<<=>>", 5)); if (!_mpt793.ok) return _mpt793;
+    WRes _mpt794 = w_map_put_uniq(_mpt793.val, w_str_new("{(70)[\"~>\"](69)}", 16), w_str_new("~>", 2)); if (!_mpt794.ok) return _mpt794;
+    WRes _mpt795 = w_map_put_uniq(_mpt794.val, w_str_new("{(70)[\"~>>\"](69)}", 17), w_str_new("~>>", 3)); if (!_mpt795.ok) return _mpt795;
+    WRes _mpt796 = w_map_put_uniq(_mpt795.val, w_str_new("{(75)[\"∪\"](75)}", 17), w_str_new("∪", 3)); if (!_mpt796.ok) return _mpt796;
+    WRes _mpt797 = w_map_put_uniq(_mpt796.val, w_str_new("{(76)[\"∩\"](76)}", 17), w_str_new("∩", 3)); if (!_mpt797.ok) return _mpt797;
+    WRes _mpt798 = w_map_put_uniq(_mpt797.val, w_str_new("{(90)[\"//\"](91)}", 16), w_str_new("//", 2)); if (!_mpt798.ok) return _mpt798;
+    WRes _mpt799 = w_map_put_uniq(_mpt798.val, w_str_new("{(72)[\"->\"](71)}", 16), w_str_new("->", 2)); if (!_mpt799.ok) return _mpt799;
+    g_INFIX_DISPLAY = _mpt799.val; (void)g_INFIX_DISPLAY;
+    WRes _mpt800 = w_map_put_uniq(w_map_empty(), g_OP_ALWAYS, w_str_new("□%", 4)); if (!_mpt800.ok) return _mpt800;
+    WRes _mpt801 = w_map_put_uniq(_mpt800.val, g_OP_EVENTUALLY, w_str_new("◇%", 4)); if (!_mpt801.ok) return _mpt801;
+    WRes _mpt802 = w_map_put_uniq(_mpt801.val, g_OP_EVENTUALLY_ALWAYS, w_str_new("◇□%", 7)); if (!_mpt802.ok) return _mpt802;
+    WRes _mpt803 = w_map_put_uniq(_mpt802.val, g_OP_ALWAYS_EVENTUALLY, w_str_new("□◇%", 7)); if (!_mpt803.ok) return _mpt803;
+    WRes _mpt804 = w_map_put_uniq(_mpt803.val, w_str_new("{[\"@\"](95)}", 11), w_str_new("@", 1)); if (!_mpt804.ok) return _mpt804;
+    WRes _mpt805 = w_map_put_uniq(_mpt804.val, w_str_new("{[\"∀%\"](95)}", 14), w_str_new("∀%", 4)); if (!_mpt805.ok) return _mpt805;
+    WRes _mpt806 = w_map_put_uniq(_mpt805.val, w_str_new("{[\"∃%\"](95)}", 14), w_str_new("∃%", 4)); if (!_mpt806.ok) return _mpt806;
+    WRes _mpt807 = w_map_put_uniq(_mpt806.val, w_str_new("{[\"∃!%\"](95)}", 15), w_str_new("∃!%", 5)); if (!_mpt807.ok) return _mpt807;
+    WRes _mpt808 = w_map_put_uniq(_mpt807.val, w_str_new("{[\"new\"](95)}", 13), w_str_new("new ", 4)); if (!_mpt808.ok) return _mpt808;
+    WRes _mpt809 = w_map_put_uniq(_mpt808.val, g_OP_SCIW_NEG, w_str_new("-", 1)); if (!_mpt809.ok) return _mpt809;
+    g_PREFIX_DISPLAY = _mpt809.val; (void)g_PREFIX_DISPLAY;
+    WVal _la810[14] = {g_OP_ADD, g_OP_SUB, g_OP_MUL, g_OP_DIV, g_OP_POW, g_OP_AND_PROP, g_OP_AND_PROOF, g_OP_OR_PROP, g_OP_IMPLIES, g_OP_IFF, g_OP_LEADS_TO, g_OP_UNTIL, g_OP_WEAK_UNTIL, g_OP_PIPE};
+    WRes _bi811 = w_finset_from_list(w_list_new(14, _la810)); if (!_bi811.ok) return _bi811;
+    g_BINARY_WS_OPS = _bi811.val; (void)g_BINARY_WS_OPS;
+    WVal _la812[7] = {g_OP_AND_PROP, g_OP_OR_PROP, g_OP_IMPLIES, g_OP_IFF, g_OP_LEADS_TO, g_OP_UNTIL, g_OP_WEAK_UNTIL};
+    WRes _bi813 = w_finset_from_list(w_list_new(7, _la812)); if (!_bi813.ok) return _bi813;
+    g_LOGIC_CONNECTIVES = _bi813.val; (void)g_LOGIC_CONNECTIVES;
+    WVal _la814[4] = {g_OP_ALWAYS, g_OP_EVENTUALLY, g_OP_EVENTUALLY_ALWAYS, g_OP_ALWAYS_EVENTUALLY};
+    WRes _bi815 = w_finset_from_list(w_list_new(4, _la814)); if (!_bi815.ok) return _bi815;
+    g_MODAL_PREFIX_OPS = _bi815.val; (void)g_MODAL_PREFIX_OPS;
+    WVal _la816[4] = {g_OP_ASSIGN, g_OP_ADD_ASSIGN, g_OP_SUB_ASSIGN, g_OP_MUL_ASSIGN};
+    WRes _bi817 = w_finset_from_list(w_list_new(4, _la816)); if (!_bi817.ok) return _bi817;
+    g_ASSIGN_OPS = _bi817.val; (void)g_ASSIGN_OPS;
+    WVal _la818[7] = {g_OP_CMP_FAIL, g_OP_CMP_BOOL, g_OP_CMP_PROP, g_OP_APPROX_ADDSUB, g_OP_APPROX_MULDIV, g_OP_SCIW_ADDSUB, g_OP_SCIW_MULDIV};
+    WRes _bi819 = w_finset_from_list(w_list_new(7, _la818)); if (!_bi819.ok) return _bi819;
+    g_CHAIN_OPS = _bi819.val; (void)g_CHAIN_OPS;
+    WVal _cl820 = w_closure_new(w_lintOpId_443, 0, NULL, "lintOpId");
+    g_lintOpId = _cl820; (void)g_lintOpId;
+    WVal _cl821 = w_closure_new(w_lintBinOperands_444, 0, NULL, "lintBinOperands");
+    g_lintBinOperands = _cl821; (void)g_lintBinOperands;
+    WVal _cl822 = w_closure_new(w_lintUnpackTuple_445, 0, NULL, "lintUnpackTuple");
+    g_lintUnpackTuple = _cl822; (void)g_lintUnpackTuple;
+    WVal _cl823 = w_closure_new(w_stripOuterQuotes_446, 0, NULL, "stripOuterQuotes");
+    g_stripOuterQuotes = _cl823; (void)g_stripOuterQuotes;
+    WVal _cl824 = w_closure_new(w_formatParenthesized_447, 0, NULL, "formatParenthesized");
+    g_formatParenthesized = _cl824; (void)g_formatParenthesized;
+    WVal _cl825 = w_closure_new(w_lintChildren_457, 0, NULL, "lintChildren");
+    g_lintChildren = _cl825; (void)g_lintChildren;
+    WVal _cl826 = w_closure_new(w_lintLineIndent_458, 0, NULL, "lintLineIndent");
+    g_lintLineIndent = _cl826; (void)g_lintLineIndent;
+    WVal _cl827 = w_closure_new(w_gapAroundBinaryOp_460, 0, NULL, "gapAroundBinaryOp");
+    g_gapAroundBinaryOp = _cl827; (void)g_gapAroundBinaryOp;
+    WVal _cl828 = w_closure_new(w_wrapParensFix_461, 0, NULL, "wrapParensFix");
+    g_wrapParensFix = _cl828; (void)g_wrapParensFix;
+    WVal _cl829 = w_closure_new(w_looksLikeStmtStart_462, 0, NULL, "looksLikeStmtStart");
+    g_looksLikeStmtStart = _cl829; (void)g_looksLikeStmtStart;
+    WVal _cl830 = w_closure_new(w_diagLt_463, 0, NULL, "diagLt");
+    g_diagLt = _cl830; (void)g_diagLt;
+    WVal _cl831 = w_closure_new(w_sortDiags_464, 0, NULL, "sortDiags");
+    g_sortDiags = _cl831; (void)g_sortDiags;
+    WVal _cl832 = w_closure_new(w_lintAst_467, 0, NULL, "lintAst");
+    g_lintAst = _cl832; (void)g_lintAst;
+    WVal _cl833 = w_closure_new(w_applyQuickFix_475, 0, NULL, "applyQuickFix");
+    g_applyQuickFix = _cl833; (void)g_applyQuickFix;
+    WVal _cl834 = w_closure_new(w_emptyProofCtx_482, 0, NULL, "emptyProofCtx");
+    g_emptyProofCtx = _cl834; (void)g_emptyProofCtx;
+    WVal _cl835 = w_closure_new(w_ctxWithTermDef_483, 0, NULL, "ctxWithTermDef");
+    g_ctxWithTermDef = _cl835; (void)g_ctxWithTermDef;
+    WVal _cl836 = w_closure_new(w_ctxWithFormulaDef_484, 0, NULL, "ctxWithFormulaDef");
+    g_ctxWithFormulaDef = _cl836; (void)g_ctxWithFormulaDef;
+    WVal _cl837 = w_closure_new(w_ctxWithVarType_485, 0, NULL, "ctxWithVarType");
+    g_ctxWithVarType = _cl837; (void)g_ctxWithVarType;
+    WVal _cl838 = w_closure_new(w_ctxWithHyp_486, 0, NULL, "ctxWithHyp");
+    g_ctxWithHyp = _cl838; (void)g_ctxWithHyp;
+    WVal _cl839 = w_closure_new(w_ctxWithSchema_487, 0, NULL, "ctxWithSchema");
+    g_ctxWithSchema = _cl839; (void)g_ctxWithSchema;
+    WVal _cl840 = w_closure_new(w_ctxWithSubset_488, 0, NULL, "ctxWithSubset");
+    g_ctxWithSubset = _cl840; (void)g_ctxWithSubset;
+    WRes _al841 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al841.ok) return _al841;
+    g_pformulaDisplayRef = _al841.val; (void)g_pformulaDisplayRef;
+    WVal _cl842 = w_closure_new(w_ptermDisplay_489, 0, NULL, "ptermDisplay");
+    g_ptermDisplay = _cl842; (void)g_ptermDisplay;
+    WVal _cl843 = w_closure_new(w_formatBinders_492, 0, NULL, "formatBinders");
+    g_formatBinders = _cl843; (void)g_formatBinders;
+    WVal _cl844 = w_closure_new(w_pformulaDisplay_494, 0, NULL, "pformulaDisplay");
+    g_pformulaDisplay = _cl844; (void)g_pformulaDisplay;
+    WRes _wr845 = w_write_ref(g_pformulaDisplayRef, g_pformulaDisplay); if (!_wr845.ok) return _wr845;
+    WVal _cl846 = w_closure_new(w_structValGetField_495, 0, NULL, "structValGetField");
+    g_structValGetField = _cl846; (void)g_structValGetField;
+    WVal _cl847 = w_closure_new(w_isPVarNamed_497, 0, NULL, "isPVarNamed");
+    g_isPVarNamed = _cl847; (void)g_isPVarNamed;
+    WVal _cl848 = w_closure_new(w_isPFieldNamed_498, 0, NULL, "isPFieldNamed");
+    g_isPFieldNamed = _cl848; (void)g_isPFieldNamed;
+    WRes _al849 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al849.ok) return _al849;
+    g_freeVarsFormulaRef = _al849.val; (void)g_freeVarsFormulaRef;
+    WVal _cl850 = w_closure_new(w_freeVarsTerm_499, 0, NULL, "freeVarsTerm");
+    g_freeVarsTerm = _cl850; (void)g_freeVarsTerm;
+    WVal _cl851 = w_closure_new(w_freeVarsQuant_510, 0, NULL, "freeVarsQuant");
+    g_freeVarsQuant = _cl851; (void)g_freeVarsQuant;
+    WVal _cl852 = w_closure_new(w_freeVarsFormula_516, 0, NULL, "freeVarsFormula");
+    g_freeVarsFormula = _cl852; (void)g_freeVarsFormula;
+    WRes _wr853 = w_write_ref(g_freeVarsFormulaRef, g_freeVarsFormula); if (!_wr853.ok) return _wr853;
+    WRes _al854 = w_alloc(W_LT_STATIC, 0, true, w_int(0LL), false); if (!_al854.ok) return _al854;
+    g_CA_COUNTER = _al854.val; (void)g_CA_COUNTER;
+    WVal _cl855 = w_closure_new(w_nextCaId_521, 0, NULL, "nextCaId");
+    g_nextCaId = _cl855; (void)g_nextCaId;
+    WVal _cl856 = w_closure_new(w_filterOutEnv_522, 0, NULL, "filterOutEnv");
+    g_filterOutEnv = _cl856; (void)g_filterOutEnv;
+    WRes _al857 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al857.ok) return _al857;
+    g_substFormulaRef = _al857.val; (void)g_substFormulaRef;
+    WVal _cl858 = w_closure_new(w_substTerm_524, 0, NULL, "substTerm");
+    g_substTerm = _cl858; (void)g_substTerm;
+    WVal _cl859 = w_closure_new(w_substQuant_527, 0, NULL, "substQuant");
+    g_substQuant = _cl859; (void)g_substQuant;
+    WVal _cl860 = w_closure_new(w_substFormula_533, 0, NULL, "substFormula");
+    g_substFormula = _cl860; (void)g_substFormula;
+    WRes _wr861 = w_write_ref(g_substFormulaRef, g_substFormula); if (!_wr861.ok) return _wr861;
+    WVal _cl862 = w_closure_new(w_unpackTermArgs_534, 0, NULL, "unpackTermArgs");
+    g_unpackTermArgs = _cl862; (void)g_unpackTermArgs;
+    WVal _cl863 = w_closure_new(w_zipEnv_535, 0, NULL, "zipEnv");
+    g_zipEnv = _cl863; (void)g_zipEnv;
+    WVal _cl864 = w_closure_new(w_applyTermBetaFlag_537, 0, NULL, "applyTermBetaFlag");
+    g_applyTermBetaFlag = _cl864; (void)g_applyTermBetaFlag;
+    WVal _cl865 = w_closure_new(w_applyTermBeta_538, 0, NULL, "applyTermBeta");
+    g_applyTermBeta = _cl865; (void)g_applyTermBeta;
+    WVal _cl866 = w_closure_new(w_applyPredBetaFlag_539, 0, NULL, "applyPredBetaFlag");
+    g_applyPredBetaFlag = _cl866; (void)g_applyPredBetaFlag;
+    WVal _cl867 = w_closure_new(w_applyPredBeta_540, 0, NULL, "applyPredBeta");
+    g_applyPredBeta = _cl867; (void)g_applyPredBeta;
     g_OP_STEP_STUTTER_P = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21); (void)g_OP_STEP_STUTTER_P;
     g_OP_STEP_STRICT_P = w_str_new("{[\"⟨\"] () [\"⟩_\"](95)}", 25); (void)g_OP_STEP_STRICT_P;
-    WRes _al792 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al792.ok) return _al792;
-    g_normalizeFormulaRef = _al792.val; (void)g_normalizeFormulaRef;
-    WVal _cl793 = w_closure_new(w_normalizeTerm_541, 0, NULL, "normalizeTerm");
-    g_normalizeTerm = _cl793; (void)g_normalizeTerm;
-    WVal _cl794 = w_closure_new(w_normalizeQuant_545, 0, NULL, "normalizeQuant");
-    g_normalizeQuant = _cl794; (void)g_normalizeQuant;
-    WVal _cl795 = w_closure_new(w_unpackTupleTerm_547, 0, NULL, "unpackTupleTerm");
-    g_unpackTupleTerm = _cl795; (void)g_unpackTupleTerm;
-    WVal _cl796 = w_closure_new(w_normalizeFormula_548, 0, NULL, "normalizeFormula");
-    g_normalizeFormula = _cl796; (void)g_normalizeFormula;
-    WRes _wr797 = w_write_ref(g_normalizeFormulaRef, g_normalizeFormula); if (!_wr797.ok) return _wr797;
-    WVal _cl798 = w_closure_new(w_expandExistsUnique_549, 0, NULL, "expandExistsUnique");
-    g_expandExistsUnique = _cl798; (void)g_expandExistsUnique;
-    WVal _cl799 = w_closure_new(w_etaInner_551, 0, NULL, "etaInner");
-    g_etaInner = _cl799; (void)g_etaInner;
-    WRes _al800 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al800.ok) return _al800;
-    g_formulasAlphaEquivRef = _al800.val; (void)g_formulasAlphaEquivRef;
-    WVal _cl801 = w_closure_new(w_termsAlphaEquiv_552, 0, NULL, "termsAlphaEquiv");
-    g_termsAlphaEquiv = _cl801; (void)g_termsAlphaEquiv;
-    WVal _cl802 = w_closure_new(w_quantAlphaEquiv_556, 0, NULL, "quantAlphaEquiv");
-    g_quantAlphaEquiv = _cl802; (void)g_quantAlphaEquiv;
-    WVal _cl803 = w_closure_new(w_formulasAlphaEquiv_558, 0, NULL, "formulasAlphaEquiv");
-    g_formulasAlphaEquiv = _cl803; (void)g_formulasAlphaEquiv;
-    WRes _wr804 = w_write_ref(g_formulasAlphaEquivRef, g_formulasAlphaEquiv); if (!_wr804.ok) return _wr804;
-    WVal _cl805 = w_closure_new(w_pOk_559, 0, NULL, "pOk");
-    g_pOk = _cl805; (void)g_pOk;
-    WVal _cl806 = w_closure_new(w_pErr_560, 0, NULL, "pErr");
-    g_pErr = _cl806; (void)g_pErr;
-    WVal _cl807 = w_closure_new(w_stOkNone_561, 0, NULL, "stOkNone");
-    g_stOkNone = _cl807; (void)g_stOkNone;
-    WVal _cl808 = w_closure_new(w_stOkVal_562, 0, NULL, "stOkVal");
-    g_stOkVal = _cl808; (void)g_stOkVal;
-    WVal _cl809 = w_closure_new(w_stErr_563, 0, NULL, "stErr");
-    g_stErr = _cl809; (void)g_stErr;
+    WRes _al868 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al868.ok) return _al868;
+    g_normalizeFormulaRef = _al868.val; (void)g_normalizeFormulaRef;
+    WVal _cl869 = w_closure_new(w_normalizeTerm_541, 0, NULL, "normalizeTerm");
+    g_normalizeTerm = _cl869; (void)g_normalizeTerm;
+    WVal _cl870 = w_closure_new(w_normalizeQuant_545, 0, NULL, "normalizeQuant");
+    g_normalizeQuant = _cl870; (void)g_normalizeQuant;
+    WVal _cl871 = w_closure_new(w_unpackTupleTerm_547, 0, NULL, "unpackTupleTerm");
+    g_unpackTupleTerm = _cl871; (void)g_unpackTupleTerm;
+    WVal _cl872 = w_closure_new(w_normalizeFormula_548, 0, NULL, "normalizeFormula");
+    g_normalizeFormula = _cl872; (void)g_normalizeFormula;
+    WRes _wr873 = w_write_ref(g_normalizeFormulaRef, g_normalizeFormula); if (!_wr873.ok) return _wr873;
+    WVal _cl874 = w_closure_new(w_expandExistsUnique_549, 0, NULL, "expandExistsUnique");
+    g_expandExistsUnique = _cl874; (void)g_expandExistsUnique;
+    WVal _cl875 = w_closure_new(w_etaInner_551, 0, NULL, "etaInner");
+    g_etaInner = _cl875; (void)g_etaInner;
+    WRes _al876 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al876.ok) return _al876;
+    g_formulasAlphaEquivRef = _al876.val; (void)g_formulasAlphaEquivRef;
+    WVal _cl877 = w_closure_new(w_termsAlphaEquiv_552, 0, NULL, "termsAlphaEquiv");
+    g_termsAlphaEquiv = _cl877; (void)g_termsAlphaEquiv;
+    WVal _cl878 = w_closure_new(w_quantAlphaEquiv_556, 0, NULL, "quantAlphaEquiv");
+    g_quantAlphaEquiv = _cl878; (void)g_quantAlphaEquiv;
+    WVal _cl879 = w_closure_new(w_formulasAlphaEquiv_558, 0, NULL, "formulasAlphaEquiv");
+    g_formulasAlphaEquiv = _cl879; (void)g_formulasAlphaEquiv;
+    WRes _wr880 = w_write_ref(g_formulasAlphaEquivRef, g_formulasAlphaEquiv); if (!_wr880.ok) return _wr880;
+    WVal _cl881 = w_closure_new(w_pOk_559, 0, NULL, "pOk");
+    g_pOk = _cl881; (void)g_pOk;
+    WVal _cl882 = w_closure_new(w_pErr_560, 0, NULL, "pErr");
+    g_pErr = _cl882; (void)g_pErr;
+    WVal _cl883 = w_closure_new(w_stOkNone_561, 0, NULL, "stOkNone");
+    g_stOkNone = _cl883; (void)g_stOkNone;
+    WVal _cl884 = w_closure_new(w_stOkVal_562, 0, NULL, "stOkVal");
+    g_stOkVal = _cl884; (void)g_stOkVal;
+    WVal _cl885 = w_closure_new(w_stErr_563, 0, NULL, "stErr");
+    g_stErr = _cl885; (void)g_stErr;
     g_P_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44); (void)g_P_OP_SPECIFY_TYPE;
     g_P_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34); (void)g_P_OP_PRODUCT;
     g_P_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34); (void)g_P_OP_COMMA;
@@ -134505,8 +134769,8 @@ static WRes w_main(void) {
     g_P_OP_FORALL = w_str_new("{[\"∀%\"](95)}", 14); (void)g_P_OP_FORALL;
     g_P_OP_EXISTS = w_str_new("{[\"∃%\"](95)}", 14); (void)g_P_OP_EXISTS;
     g_P_OP_EXISTS_UNIQUE = w_str_new("{[\"∃!%\"](95)}", 15); (void)g_P_OP_EXISTS_UNIQUE;
-    WRes _add810 = w_add(w_str_new("{(60)[\"<%\"", 10), w_str_new("|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 54)); if (!_add810.ok) return _add810;
-    g_P_OP_CMP_PROP_REAL = _add810.val; (void)g_P_OP_CMP_PROP_REAL;
+    WRes _add886 = w_add(w_str_new("{(60)[\"<%\"", 10), w_str_new("|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 54)); if (!_add886.ok) return _add886;
+    g_P_OP_CMP_PROP_REAL = _add886.val; (void)g_P_OP_CMP_PROP_REAL;
     g_P_OP_TOP = w_str_new("{[\"⊤\"]}", 9); (void)g_P_OP_TOP;
     g_P_OP_BOTTOM = w_str_new("{[\"⊥\"]}", 9); (void)g_P_OP_BOTTOM;
     g_P_OP_ALWAYS = w_str_new("{[\"□%\"](95)}", 14); (void)g_P_OP_ALWAYS;
@@ -134519,51 +134783,51 @@ static WRes w_main(void) {
     g_P_OP_STEP_STUTTER = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21); (void)g_P_OP_STEP_STUTTER;
     g_P_OP_STEP_STRICT = w_str_new("{[\"⟨\"] () [\"⟩_\"](95)}", 25); (void)g_P_OP_STEP_STRICT;
     g_P_OP_NEWTYPE = w_str_new("{[\"NewType\"](95)}", 17); (void)g_P_OP_NEWTYPE;
-    WRes _mpt811 = w_map_put_uniq(w_map_empty(), w_str_new("{(70)[\"=>\"](69)}", 16), w_str_new("=>", 2)); if (!_mpt811.ok) return _mpt811;
-    WRes _mpt812 = w_map_put_uniq(_mpt811.val, w_str_new("{(70)[\"=>>\"](69)}", 17), w_str_new("=>>", 3)); if (!_mpt812.ok) return _mpt812;
-    WRes _mpt813 = w_map_put_uniq(_mpt812.val, w_str_new("{(70)[\"<=>>\"](69)}", 18), w_str_new("<=>>", 4)); if (!_mpt813.ok) return _mpt813;
-    WRes _mpt814 = w_map_put_uniq(_mpt813.val, w_str_new("{(70)[\"<<=>>\"](69)}", 19), w_str_new("<<=>>", 5)); if (!_mpt814.ok) return _mpt814;
-    WRes _mpt815 = w_map_put_uniq(_mpt814.val, w_str_new("{(70)[\"~>\"](69)}", 16), w_str_new("~>", 2)); if (!_mpt815.ok) return _mpt815;
-    WRes _mpt816 = w_map_put_uniq(_mpt815.val, w_str_new("{(70)[\"~>>\"](69)}", 17), w_str_new("~>>", 3)); if (!_mpt816.ok) return _mpt816;
-    g_P_ARROW_MAP = _mpt816.val; (void)g_P_ARROW_MAP;
-    WVal _la817[14] = {w_str_new("tlaInv1", 7), w_str_new("tlaAlwaysElim", 13), w_str_new("tlaAlwaysIdemp", 14), w_str_new("tlaAlwaysMono", 13), w_str_new("tlaAlwaysAnd", 12), w_str_new("tlaEventuallyIntro", 18), w_str_new("tlaAlwaysToEventually", 21), w_str_new("tlaAlwaysToEventuallyAlways", 27), w_str_new("tlaEventuallyAlwaysToAlwaysEventually", 37), w_str_new("tlaAlwaysEventuallyToEventually", 31), w_str_new("tlaLeadsToFromImplies", 21), w_str_new("tlaLeadsToTrans", 15), w_str_new("tlaLeadsToDisj", 14), w_str_new("tlaStutterRefine", 16)};
-    WRes _bi818 = w_finset_from_list(w_list_new(14, _la817)); if (!_bi818.ok) return _bi818;
-    g_P_TLA_COMBINATORS = _bi818.val; (void)g_P_TLA_COMBINATORS;
-    WVal _la819[30] = {g_P_OP_FORALL, g_P_OP_EXISTS, g_P_OP_EXISTS_UNIQUE, g_P_OP_CMP_PROP_REAL, g_P_OP_AND_PROP, g_P_OP_OR_PROP, g_P_OP_IMPLIES, g_P_OP_IFF, w_str_new("Not%", 4), w_str_new("Unique%", 7), g_P_OP_ALWAYS, w_str_new("Always%", 7), g_P_OP_EVENTUALLY, w_str_new("Eventually%", 11), g_P_OP_EVENTUALLY_ALWAYS, w_str_new("EventuallyAlways%", 17), g_P_OP_ALWAYS_EVENTUALLY, w_str_new("AlwaysEventually%", 17), g_P_OP_LEADS_TO, w_str_new("LeadsTo%", 8), g_P_OP_UNTIL, w_str_new("Until%", 6), g_P_OP_WEAK_UNTIL, w_str_new("WeakUntil%", 10), g_P_OP_STEP_STUTTER, w_str_new("StepStutter", 11), g_P_OP_STEP_STRICT, w_str_new("StepStrict", 10), w_str_new("WF%", 3), w_str_new("SF%", 3)};
-    WRes _bi820 = w_finset_from_list(w_list_new(30, _la819)); if (!_bi820.ok) return _bi820;
-    g_P_PROP_OPS = _bi820.val; (void)g_P_PROP_OPS;
-    WVal _cl821 = w_closure_new(w_pOpId_564, 0, NULL, "pOpId");
-    g_pOpId = _cl821; (void)g_pOpId;
-    WVal _cl822 = w_closure_new(w_pFlattenTuple_565, 0, NULL, "pFlattenTuple");
-    g_pFlattenTuple = _cl822; (void)g_pFlattenTuple;
-    WVal _cl823 = w_closure_new(w_pStripQuotes_566, 0, NULL, "pStripQuotes");
-    g_pStripQuotes = _cl823; (void)g_pStripQuotes;
-    WVal _cl824 = w_closure_new(w_pIsEmptyTuple_567, 0, NULL, "pIsEmptyTuple");
-    g_pIsEmptyTuple = _cl824; (void)g_pIsEmptyTuple;
-    WVal _cl825 = w_closure_new(w_pNonEmptyStmts_568, 0, NULL, "pNonEmptyStmts");
-    g_pNonEmptyStmts = _cl825; (void)g_pNonEmptyStmts;
-    WVal _cl826 = w_closure_new(w_pNodeLoc_570, 0, NULL, "pNodeLoc");
-    g_pNodeLoc = _cl826; (void)g_pNodeLoc;
-    WVal _cl827 = w_closure_new(w_pErrAt_571, 0, NULL, "pErrAt");
-    g_pErrAt = _cl827; (void)g_pErrAt;
-    WVal _cl828 = w_closure_new(w_pIsDotCall_572, 0, NULL, "pIsDotCall");
-    g_pIsDotCall = _cl828; (void)g_pIsDotCall;
-    WVal _cl829 = w_closure_new(w_pDotCallRecv_573, 0, NULL, "pDotCallRecv");
-    g_pDotCallRecv = _cl829; (void)g_pDotCallRecv;
-    WVal _cl830 = w_closure_new(w_pIsPropCodomain_574, 0, NULL, "pIsPropCodomain");
-    g_pIsPropCodomain = _cl830; (void)g_pIsPropCodomain;
-    WVal _cl831 = w_closure_new(w_pExtractPatNames_575, 0, NULL, "pExtractPatNames");
-    g_pExtractPatNames = _cl831; (void)g_pExtractPatNames;
-    WVal _cl832 = w_closure_new(w_pExtractParamDefNames_582, 0, NULL, "pExtractParamDefNames");
-    g_pExtractParamDefNames = _cl832; (void)g_pExtractParamDefNames;
-    WVal _cl833 = w_closure_new(w_seedProofBuiltins_584, 0, NULL, "seedProofBuiltins");
-    g_seedProofBuiltins = _cl833; (void)g_seedProofBuiltins;
-    WVal _cl834 = w_closure_new(w_pNodeFileLine_585, 0, NULL, "pNodeFileLine");
-    g_pNodeFileLine = _cl834; (void)g_pNodeFileLine;
-    WVal _cl835 = w_closure_new(w_pIsTemporalFormula_586, 0, NULL, "pIsTemporalFormula");
-    g_pIsTemporalFormula = _cl835; (void)g_pIsTemporalFormula;
-    WVal _cl836 = w_closure_new(w_checkAstProofs_587, 0, NULL, "checkAstProofs");
-    g_checkAstProofs = _cl836; (void)g_checkAstProofs;
+    WRes _mpt887 = w_map_put_uniq(w_map_empty(), w_str_new("{(70)[\"=>\"](69)}", 16), w_str_new("=>", 2)); if (!_mpt887.ok) return _mpt887;
+    WRes _mpt888 = w_map_put_uniq(_mpt887.val, w_str_new("{(70)[\"=>>\"](69)}", 17), w_str_new("=>>", 3)); if (!_mpt888.ok) return _mpt888;
+    WRes _mpt889 = w_map_put_uniq(_mpt888.val, w_str_new("{(70)[\"<=>>\"](69)}", 18), w_str_new("<=>>", 4)); if (!_mpt889.ok) return _mpt889;
+    WRes _mpt890 = w_map_put_uniq(_mpt889.val, w_str_new("{(70)[\"<<=>>\"](69)}", 19), w_str_new("<<=>>", 5)); if (!_mpt890.ok) return _mpt890;
+    WRes _mpt891 = w_map_put_uniq(_mpt890.val, w_str_new("{(70)[\"~>\"](69)}", 16), w_str_new("~>", 2)); if (!_mpt891.ok) return _mpt891;
+    WRes _mpt892 = w_map_put_uniq(_mpt891.val, w_str_new("{(70)[\"~>>\"](69)}", 17), w_str_new("~>>", 3)); if (!_mpt892.ok) return _mpt892;
+    g_P_ARROW_MAP = _mpt892.val; (void)g_P_ARROW_MAP;
+    WVal _la893[14] = {w_str_new("tlaInv1", 7), w_str_new("tlaAlwaysElim", 13), w_str_new("tlaAlwaysIdemp", 14), w_str_new("tlaAlwaysMono", 13), w_str_new("tlaAlwaysAnd", 12), w_str_new("tlaEventuallyIntro", 18), w_str_new("tlaAlwaysToEventually", 21), w_str_new("tlaAlwaysToEventuallyAlways", 27), w_str_new("tlaEventuallyAlwaysToAlwaysEventually", 37), w_str_new("tlaAlwaysEventuallyToEventually", 31), w_str_new("tlaLeadsToFromImplies", 21), w_str_new("tlaLeadsToTrans", 15), w_str_new("tlaLeadsToDisj", 14), w_str_new("tlaStutterRefine", 16)};
+    WRes _bi894 = w_finset_from_list(w_list_new(14, _la893)); if (!_bi894.ok) return _bi894;
+    g_P_TLA_COMBINATORS = _bi894.val; (void)g_P_TLA_COMBINATORS;
+    WVal _la895[30] = {g_P_OP_FORALL, g_P_OP_EXISTS, g_P_OP_EXISTS_UNIQUE, g_P_OP_CMP_PROP_REAL, g_P_OP_AND_PROP, g_P_OP_OR_PROP, g_P_OP_IMPLIES, g_P_OP_IFF, w_str_new("Not%", 4), w_str_new("Unique%", 7), g_P_OP_ALWAYS, w_str_new("Always%", 7), g_P_OP_EVENTUALLY, w_str_new("Eventually%", 11), g_P_OP_EVENTUALLY_ALWAYS, w_str_new("EventuallyAlways%", 17), g_P_OP_ALWAYS_EVENTUALLY, w_str_new("AlwaysEventually%", 17), g_P_OP_LEADS_TO, w_str_new("LeadsTo%", 8), g_P_OP_UNTIL, w_str_new("Until%", 6), g_P_OP_WEAK_UNTIL, w_str_new("WeakUntil%", 10), g_P_OP_STEP_STUTTER, w_str_new("StepStutter", 11), g_P_OP_STEP_STRICT, w_str_new("StepStrict", 10), w_str_new("WF%", 3), w_str_new("SF%", 3)};
+    WRes _bi896 = w_finset_from_list(w_list_new(30, _la895)); if (!_bi896.ok) return _bi896;
+    g_P_PROP_OPS = _bi896.val; (void)g_P_PROP_OPS;
+    WVal _cl897 = w_closure_new(w_pOpId_564, 0, NULL, "pOpId");
+    g_pOpId = _cl897; (void)g_pOpId;
+    WVal _cl898 = w_closure_new(w_pFlattenTuple_565, 0, NULL, "pFlattenTuple");
+    g_pFlattenTuple = _cl898; (void)g_pFlattenTuple;
+    WVal _cl899 = w_closure_new(w_pStripQuotes_566, 0, NULL, "pStripQuotes");
+    g_pStripQuotes = _cl899; (void)g_pStripQuotes;
+    WVal _cl900 = w_closure_new(w_pIsEmptyTuple_567, 0, NULL, "pIsEmptyTuple");
+    g_pIsEmptyTuple = _cl900; (void)g_pIsEmptyTuple;
+    WVal _cl901 = w_closure_new(w_pNonEmptyStmts_568, 0, NULL, "pNonEmptyStmts");
+    g_pNonEmptyStmts = _cl901; (void)g_pNonEmptyStmts;
+    WVal _cl902 = w_closure_new(w_pNodeLoc_570, 0, NULL, "pNodeLoc");
+    g_pNodeLoc = _cl902; (void)g_pNodeLoc;
+    WVal _cl903 = w_closure_new(w_pErrAt_571, 0, NULL, "pErrAt");
+    g_pErrAt = _cl903; (void)g_pErrAt;
+    WVal _cl904 = w_closure_new(w_pIsDotCall_572, 0, NULL, "pIsDotCall");
+    g_pIsDotCall = _cl904; (void)g_pIsDotCall;
+    WVal _cl905 = w_closure_new(w_pDotCallRecv_573, 0, NULL, "pDotCallRecv");
+    g_pDotCallRecv = _cl905; (void)g_pDotCallRecv;
+    WVal _cl906 = w_closure_new(w_pIsPropCodomain_574, 0, NULL, "pIsPropCodomain");
+    g_pIsPropCodomain = _cl906; (void)g_pIsPropCodomain;
+    WVal _cl907 = w_closure_new(w_pExtractPatNames_575, 0, NULL, "pExtractPatNames");
+    g_pExtractPatNames = _cl907; (void)g_pExtractPatNames;
+    WVal _cl908 = w_closure_new(w_pExtractParamDefNames_582, 0, NULL, "pExtractParamDefNames");
+    g_pExtractParamDefNames = _cl908; (void)g_pExtractParamDefNames;
+    WVal _cl909 = w_closure_new(w_seedProofBuiltins_584, 0, NULL, "seedProofBuiltins");
+    g_seedProofBuiltins = _cl909; (void)g_seedProofBuiltins;
+    WVal _cl910 = w_closure_new(w_pNodeFileLine_585, 0, NULL, "pNodeFileLine");
+    g_pNodeFileLine = _cl910; (void)g_pNodeFileLine;
+    WVal _cl911 = w_closure_new(w_pIsTemporalFormula_586, 0, NULL, "pIsTemporalFormula");
+    g_pIsTemporalFormula = _cl911; (void)g_pIsTemporalFormula;
+    WVal _cl912 = w_closure_new(w_checkAstProofs_587, 0, NULL, "checkAstProofs");
+    g_checkAstProofs = _cl912; (void)g_checkAstProofs;
     g_T_OP_SPECIFY_TYPE = w_str_new("{(48)[\":,\" repeating0 prepend]() [\":\"] (47)}", 44); (void)g_T_OP_SPECIFY_TYPE;
     g_T_OP_PRODUCT = w_str_new("{(80)[\"*\" repeating1 prepend](80)}", 34); (void)g_T_OP_PRODUCT;
     g_T_OP_COMMA = w_str_new("{(40)[\",\" repeating1 prepend](40)}", 34); (void)g_T_OP_COMMA;
@@ -134571,12 +134835,13 @@ static WRes w_main(void) {
     g_T_OP_OR_PROP = w_str_new("{(54)[\"Or%\"](54)}", 17); (void)g_T_OP_OR_PROP;
     g_T_OP_IMPLIES = w_str_new("{(52)[\"Implies%\"](51)}", 22); (void)g_T_OP_IMPLIES;
     g_T_OP_IFF = w_str_new("{(51)[\"Iff%\"](51)}", 18); (void)g_T_OP_IFF;
-    WRes _add837 = w_add(w_str_new("{(60)[\"<%\"", 10), w_str_new("|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 54)); if (!_add837.ok) return _add837;
-    g_T_OP_CMP_PROP = _add837.val; (void)g_T_OP_CMP_PROP;
+    WRes _add913 = w_add(w_str_new("{(60)[\"<%\"", 10), w_str_new("|\"<=%\"|\">%\"|\">=%\"|\"=%\"|\"≠%\" repeating1 prepend](60)}", 54)); if (!_add913.ok) return _add913;
+    g_T_OP_CMP_PROP = _add913.val; (void)g_T_OP_CMP_PROP;
     g_T_OP_IN_PROP = w_str_new("{(60)[\"in%\"](60)}", 17); (void)g_T_OP_IN_PROP;
     g_T_OP_LIST_LIT = w_str_new("{[\"[\"] () [\",\" repeating0 prepend] () [\"]\"]}", 44); (void)g_T_OP_LIST_LIT;
     g_T_OP_ADD = w_str_new("{(75)[\"+\"](75)}", 15); (void)g_T_OP_ADD;
     g_T_OP_SUB = w_str_new("{(75)[\"-\"](76)}", 15); (void)g_T_OP_SUB;
+    g_T_OP_NEG = w_str_new("{[\"-\"](82)}", 11); (void)g_T_OP_NEG;
     g_T_OP_MUL = w_str_new("{(80)[\"×\"](80)}", 16); (void)g_T_OP_MUL;
     g_T_OP_DIV = w_str_new("{(80)[\"/\"](81)}", 15); (void)g_T_OP_DIV;
     g_T_OP_POW = w_str_new("{(85)[\"^\"](84)}", 15); (void)g_T_OP_POW;
@@ -134588,81 +134853,81 @@ static WRes w_main(void) {
     g_T_OP_ALWAYS_EVENTUALLY = w_str_new("{[\"□◇%\"](95)}", 17); (void)g_T_OP_ALWAYS_EVENTUALLY;
     g_T_OP_LEADS_TO = w_str_new("{(51)[\"↝%\"](50)}", 18); (void)g_T_OP_LEADS_TO;
     g_T_OP_STEP_STUTTER = w_str_new("{[\"[\"] () [\"]_\"](95)}", 21); (void)g_T_OP_STEP_STUTTER;
-    WVal _cl838 = w_closure_new(w_tOpId_656, 0, NULL, "tOpId");
-    g_tOpId = _cl838; (void)g_tOpId;
-    WVal _cl839 = w_closure_new(w_tFlattenTuple_657, 0, NULL, "tFlattenTuple");
-    g_tFlattenTuple = _cl839; (void)g_tFlattenTuple;
-    WVal _cl840 = w_closure_new(w_tStripQuotes_658, 0, NULL, "tStripQuotes");
-    g_tStripQuotes = _cl840; (void)g_tStripQuotes;
-    WVal _cl841 = w_closure_new(w_tSortStrings_659, 0, NULL, "tSortStrings");
-    g_tSortStrings = _cl841; (void)g_tSortStrings;
-    WVal _cl842 = w_closure_new(w_tlaValKey_662, 0, NULL, "tlaValKey");
-    g_tlaValKey = _cl842; (void)g_tlaValKey;
-    WRes _al843 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al843.ok) return _al843;
-    g_tlaStateDisplayRef = _al843.val; (void)g_tlaStateDisplayRef;
-    WVal _cl844 = w_closure_new(w_tlaValDisplay_665, 0, NULL, "tlaValDisplay");
-    g_tlaValDisplay = _cl844; (void)g_tlaValDisplay;
-    WVal _cl845 = w_closure_new(w_tlaStateDisplay_668, 0, NULL, "tlaStateDisplay");
-    g_tlaStateDisplay = _cl845; (void)g_tlaStateDisplay;
-    WRes _wr846 = w_write_ref(g_tlaStateDisplayRef, g_tlaStateDisplay); if (!_wr846.ok) return _wr846;
-    WVal _cl847 = w_closure_new(w_mkTlaState_670, 0, NULL, "mkTlaState");
-    g_mkTlaState = _cl847; (void)g_mkTlaState;
-    WVal _cl848 = w_closure_new(w_tlaValEq_672, 0, NULL, "tlaValEq");
-    g_tlaValEq = _cl848; (void)g_tlaValEq;
-    WVal _cl849 = w_closure_new(w_tExtractParamNames_673, 0, NULL, "tExtractParamNames");
-    g_tExtractParamNames = _cl849; (void)g_tExtractParamNames;
-    WVal _cl850 = w_closure_new(w_tIntPow_675, 0, NULL, "tIntPow");
-    g_tIntPow = _cl850; (void)g_tIntPow;
-    WVal _cl851 = w_closure_new(w_tParseInt_677, 0, NULL, "tParseInt");
-    g_tParseInt = _cl851; (void)g_tParseInt;
-    WVal _cl852 = w_closure_new(w_tarjanSccs_679, 0, NULL, "tarjanSccs");
-    g_tarjanSccs = _cl852; (void)g_tarjanSccs;
-    WVal _cl853 = w_closure_new(w_shortestPathFromInit_687, 0, NULL, "shortestPathFromInit");
-    g_shortestPathFromInit = _cl853; (void)g_shortestPathFromInit;
-    WVal _cl854 = w_closure_new(w_shortestPathIn_689, 0, NULL, "shortestPathIn");
-    g_shortestPathIn = _cl854; (void)g_shortestPathIn;
-    WVal _cl855 = w_closure_new(w_keysToStates_694, 0, NULL, "keysToStates");
-    g_keysToStates = _cl855; (void)g_keysToStates;
-    WVal _cl856 = w_closure_new(w_isNontrivialScc_696, 0, NULL, "isNontrivialScc");
-    g_isNontrivialScc = _cl856; (void)g_isNontrivialScc;
-    WVal _cl857 = w_closure_new(w_setsIntersect_697, 0, NULL, "setsIntersect");
-    g_setsIntersect = _cl857; (void)g_setsIntersect;
-    WVal _cl858 = w_closure_new(w_findFairScc_699, 0, NULL, "findFairScc");
-    g_findFairScc = _cl858; (void)g_findFairScc;
-    WVal _cl859 = w_closure_new(w_buildCycleInScc_708, 0, NULL, "buildCycleInScc");
-    g_buildCycleInScc = _cl859; (void)g_buildCycleInScc;
-    WVal _cl860 = w_closure_new(w_tlaCheckSafety_718, 0, NULL, "tlaCheckSafety");
-    g_tlaCheckSafety = _cl860; (void)g_tlaCheckSafety;
-    WVal _cl861 = w_closure_new(w_tlaCheckEventually_721, 0, NULL, "tlaCheckEventually");
-    g_tlaCheckEventually = _cl861; (void)g_tlaCheckEventually;
-    WVal _cl862 = w_closure_new(w_tlaCheckEventuallyAlways_726, 0, NULL, "tlaCheckEventuallyAlways");
-    g_tlaCheckEventuallyAlways = _cl862; (void)g_tlaCheckEventuallyAlways;
-    WVal _cl863 = w_closure_new(w_tlaCheckAlwaysEventually_729, 0, NULL, "tlaCheckAlwaysEventually");
-    g_tlaCheckAlwaysEventually = _cl863; (void)g_tlaCheckAlwaysEventually;
-    WVal _cl864 = w_closure_new(w_tlaCheckLeadsTo_731, 0, NULL, "tlaCheckLeadsTo");
-    g_tlaCheckLeadsTo = _cl864; (void)g_tlaCheckLeadsTo;
-    WVal _cl865 = w_closure_new(w_exploreTlaGraph_735, 0, NULL, "exploreTlaGraph");
-    g_exploreTlaGraph = _cl865; (void)g_exploreTlaGraph;
-    WVal _cl866 = w_closure_new(w_extractStructFieldNames_742, 0, NULL, "extractStructFieldNames");
-    g_extractStructFieldNames = _cl866; (void)g_extractStructFieldNames;
-    WVal _cl867 = w_closure_new(w_splitAndConjuncts_746, 0, NULL, "splitAndConjuncts");
-    g_splitAndConjuncts = _cl867; (void)g_splitAndConjuncts;
-    WVal _cl868 = w_closure_new(w_splitOrDisjuncts_747, 0, NULL, "splitOrDisjuncts");
-    g_splitOrDisjuncts = _cl868; (void)g_splitOrDisjuncts;
-    WVal _cl869 = w_closure_new(w_isTargetFieldAccess_748, 0, NULL, "isTargetFieldAccess");
-    g_isTargetFieldAccess = _cl869; (void)g_isTargetFieldAccess;
-    WVal _cl870 = w_closure_new(w_checkTlaAst_749, 0, NULL, "checkTlaAst");
-    g_checkTlaAst = _cl870; (void)g_checkTlaAst;
-    WVal _cl871 = w_closure_new(w_lawsHasHeaderInclude_788, 0, NULL, "lawsHasHeaderInclude");
-    g_lawsHasHeaderInclude = _cl871; (void)g_lawsHasHeaderInclude;
-    WVal _cl872 = w_closure_new(w_lawsParseFile_789, 0, NULL, "lawsParseFile");
-    g_lawsParseFile = _cl872; (void)g_lawsParseFile;
-    WVal _cl873 = w_closure_new(w_lawsSamePath_790, 0, NULL, "lawsSamePath");
-    g_lawsSamePath = _cl873; (void)g_lawsSamePath;
-    WVal _cl874 = w_closure_new(w_verifyLawsFiles_791, 0, NULL, "verifyLawsFiles");
-    g_verifyLawsFiles = _cl874; (void)g_verifyLawsFiles;
-    WVal _cl875 = w_closure_new(w_resolveLawsDir_801, 0, NULL, "resolveLawsDir");
-    g_resolveLawsDir = _cl875; (void)g_resolveLawsDir;
+    WVal _cl914 = w_closure_new(w_tOpId_656, 0, NULL, "tOpId");
+    g_tOpId = _cl914; (void)g_tOpId;
+    WVal _cl915 = w_closure_new(w_tFlattenTuple_657, 0, NULL, "tFlattenTuple");
+    g_tFlattenTuple = _cl915; (void)g_tFlattenTuple;
+    WVal _cl916 = w_closure_new(w_tStripQuotes_658, 0, NULL, "tStripQuotes");
+    g_tStripQuotes = _cl916; (void)g_tStripQuotes;
+    WVal _cl917 = w_closure_new(w_tSortStrings_659, 0, NULL, "tSortStrings");
+    g_tSortStrings = _cl917; (void)g_tSortStrings;
+    WVal _cl918 = w_closure_new(w_tlaValKey_662, 0, NULL, "tlaValKey");
+    g_tlaValKey = _cl918; (void)g_tlaValKey;
+    WRes _al919 = w_alloc(W_LT_STATIC, 0, true, w_unit(), false); if (!_al919.ok) return _al919;
+    g_tlaStateDisplayRef = _al919.val; (void)g_tlaStateDisplayRef;
+    WVal _cl920 = w_closure_new(w_tlaValDisplay_665, 0, NULL, "tlaValDisplay");
+    g_tlaValDisplay = _cl920; (void)g_tlaValDisplay;
+    WVal _cl921 = w_closure_new(w_tlaStateDisplay_668, 0, NULL, "tlaStateDisplay");
+    g_tlaStateDisplay = _cl921; (void)g_tlaStateDisplay;
+    WRes _wr922 = w_write_ref(g_tlaStateDisplayRef, g_tlaStateDisplay); if (!_wr922.ok) return _wr922;
+    WVal _cl923 = w_closure_new(w_mkTlaState_670, 0, NULL, "mkTlaState");
+    g_mkTlaState = _cl923; (void)g_mkTlaState;
+    WVal _cl924 = w_closure_new(w_tlaValEq_672, 0, NULL, "tlaValEq");
+    g_tlaValEq = _cl924; (void)g_tlaValEq;
+    WVal _cl925 = w_closure_new(w_tExtractParamNames_673, 0, NULL, "tExtractParamNames");
+    g_tExtractParamNames = _cl925; (void)g_tExtractParamNames;
+    WVal _cl926 = w_closure_new(w_tIntPow_675, 0, NULL, "tIntPow");
+    g_tIntPow = _cl926; (void)g_tIntPow;
+    WVal _cl927 = w_closure_new(w_tParseInt_677, 0, NULL, "tParseInt");
+    g_tParseInt = _cl927; (void)g_tParseInt;
+    WVal _cl928 = w_closure_new(w_tarjanSccs_679, 0, NULL, "tarjanSccs");
+    g_tarjanSccs = _cl928; (void)g_tarjanSccs;
+    WVal _cl929 = w_closure_new(w_shortestPathFromInit_687, 0, NULL, "shortestPathFromInit");
+    g_shortestPathFromInit = _cl929; (void)g_shortestPathFromInit;
+    WVal _cl930 = w_closure_new(w_shortestPathIn_689, 0, NULL, "shortestPathIn");
+    g_shortestPathIn = _cl930; (void)g_shortestPathIn;
+    WVal _cl931 = w_closure_new(w_keysToStates_694, 0, NULL, "keysToStates");
+    g_keysToStates = _cl931; (void)g_keysToStates;
+    WVal _cl932 = w_closure_new(w_isNontrivialScc_696, 0, NULL, "isNontrivialScc");
+    g_isNontrivialScc = _cl932; (void)g_isNontrivialScc;
+    WVal _cl933 = w_closure_new(w_setsIntersect_697, 0, NULL, "setsIntersect");
+    g_setsIntersect = _cl933; (void)g_setsIntersect;
+    WVal _cl934 = w_closure_new(w_findFairScc_699, 0, NULL, "findFairScc");
+    g_findFairScc = _cl934; (void)g_findFairScc;
+    WVal _cl935 = w_closure_new(w_buildCycleInScc_708, 0, NULL, "buildCycleInScc");
+    g_buildCycleInScc = _cl935; (void)g_buildCycleInScc;
+    WVal _cl936 = w_closure_new(w_tlaCheckSafety_718, 0, NULL, "tlaCheckSafety");
+    g_tlaCheckSafety = _cl936; (void)g_tlaCheckSafety;
+    WVal _cl937 = w_closure_new(w_tlaCheckEventually_721, 0, NULL, "tlaCheckEventually");
+    g_tlaCheckEventually = _cl937; (void)g_tlaCheckEventually;
+    WVal _cl938 = w_closure_new(w_tlaCheckEventuallyAlways_726, 0, NULL, "tlaCheckEventuallyAlways");
+    g_tlaCheckEventuallyAlways = _cl938; (void)g_tlaCheckEventuallyAlways;
+    WVal _cl939 = w_closure_new(w_tlaCheckAlwaysEventually_729, 0, NULL, "tlaCheckAlwaysEventually");
+    g_tlaCheckAlwaysEventually = _cl939; (void)g_tlaCheckAlwaysEventually;
+    WVal _cl940 = w_closure_new(w_tlaCheckLeadsTo_731, 0, NULL, "tlaCheckLeadsTo");
+    g_tlaCheckLeadsTo = _cl940; (void)g_tlaCheckLeadsTo;
+    WVal _cl941 = w_closure_new(w_exploreTlaGraph_735, 0, NULL, "exploreTlaGraph");
+    g_exploreTlaGraph = _cl941; (void)g_exploreTlaGraph;
+    WVal _cl942 = w_closure_new(w_extractStructFieldNames_742, 0, NULL, "extractStructFieldNames");
+    g_extractStructFieldNames = _cl942; (void)g_extractStructFieldNames;
+    WVal _cl943 = w_closure_new(w_splitAndConjuncts_746, 0, NULL, "splitAndConjuncts");
+    g_splitAndConjuncts = _cl943; (void)g_splitAndConjuncts;
+    WVal _cl944 = w_closure_new(w_splitOrDisjuncts_747, 0, NULL, "splitOrDisjuncts");
+    g_splitOrDisjuncts = _cl944; (void)g_splitOrDisjuncts;
+    WVal _cl945 = w_closure_new(w_isTargetFieldAccess_748, 0, NULL, "isTargetFieldAccess");
+    g_isTargetFieldAccess = _cl945; (void)g_isTargetFieldAccess;
+    WVal _cl946 = w_closure_new(w_checkTlaAst_749, 0, NULL, "checkTlaAst");
+    g_checkTlaAst = _cl946; (void)g_checkTlaAst;
+    WVal _cl947 = w_closure_new(w_lawsHasHeaderInclude_788, 0, NULL, "lawsHasHeaderInclude");
+    g_lawsHasHeaderInclude = _cl947; (void)g_lawsHasHeaderInclude;
+    WVal _cl948 = w_closure_new(w_lawsParseFile_789, 0, NULL, "lawsParseFile");
+    g_lawsParseFile = _cl948; (void)g_lawsParseFile;
+    WVal _cl949 = w_closure_new(w_lawsSamePath_790, 0, NULL, "lawsSamePath");
+    g_lawsSamePath = _cl949; (void)g_lawsSamePath;
+    WVal _cl950 = w_closure_new(w_verifyLawsFiles_791, 0, NULL, "verifyLawsFiles");
+    g_verifyLawsFiles = _cl950; (void)g_verifyLawsFiles;
+    WVal _cl951 = w_closure_new(w_resolveLawsDir_801, 0, NULL, "resolveLawsDir");
+    g_resolveLawsDir = _cl951; (void)g_resolveLawsDir;
     g_LSP_SEV_ERROR = w_int(1LL); (void)g_LSP_SEV_ERROR;
     g_LSP_SEV_WARNING = w_int(2LL); (void)g_LSP_SEV_WARNING;
     g_LSP_SEV_INFO = w_int(3LL); (void)g_LSP_SEV_INFO;
@@ -134676,1415 +134941,1415 @@ static WRes w_main(void) {
     g_LSP_COMP_VARIABLE = w_int(6LL); (void)g_LSP_COMP_VARIABLE;
     g_LSP_COMP_KEYWORD = w_int(14LL); (void)g_LSP_COMP_KEYWORD;
     g_LSP_COMP_SNIPPET = w_int(15LL); (void)g_LSP_COMP_SNIPPET;
-    const char *_sn876[3] = {"trig", "sym", "desc"};
-    WVal _sv877[3] = {w_str_new("\\box", 4), w_str_new("□%", 4), w_str_new("TLA+ Always (□%)", 18)};
-    const char *_sn878[3] = {"trig", "sym", "desc"};
-    WVal _sv879[3] = {w_str_new("\\always", 7), w_str_new("□%", 4), w_str_new("TLA+ Always (□%)", 18)};
-    const char *_sn880[3] = {"trig", "sym", "desc"};
-    WVal _sv881[3] = {w_str_new("\\dia", 4), w_str_new("◇%", 4), w_str_new("TLA+ Eventually (◇%)", 22)};
-    const char *_sn882[3] = {"trig", "sym", "desc"};
-    WVal _sv883[3] = {w_str_new("\\eventually", 11), w_str_new("◇%", 4), w_str_new("TLA+ Eventually (◇%)", 22)};
-    const char *_sn884[3] = {"trig", "sym", "desc"};
-    WVal _sv885[3] = {w_str_new("\\evalw", 6), w_str_new("◇□%", 7), w_str_new("TLA+ Eventually-Always (◇□%)", 32)};
-    const char *_sn886[3] = {"trig", "sym", "desc"};
-    WVal _sv887[3] = {w_str_new("\\alwev", 6), w_str_new("□◇%", 7), w_str_new("TLA+ Always-Eventually (□◇%)", 32)};
-    const char *_sn888[3] = {"trig", "sym", "desc"};
-    WVal _sv889[3] = {w_str_new("\\leadsto", 8), w_str_new("↝%", 4), w_str_new("TLA+ Leads-To (↝%)", 20)};
-    const char *_sn890[3] = {"trig", "sym", "desc"};
-    WVal _sv891[3] = {w_str_new("\\forall", 7), w_str_new("∀%", 4), w_str_new("Universal quantifier (∀%)", 27)};
-    const char *_sn892[3] = {"trig", "sym", "desc"};
-    WVal _sv893[3] = {w_str_new("\\exists", 7), w_str_new("∃%", 4), w_str_new("Existential quantifier (∃%)", 29)};
-    const char *_sn894[3] = {"trig", "sym", "desc"};
-    WVal _sv895[3] = {w_str_new("\\exists1", 8), w_str_new("∃!%", 5), w_str_new("Unique existence (∃!%)", 24)};
-    const char *_sn896[3] = {"trig", "sym", "desc"};
-    WVal _sv897[3] = {w_str_new("\\top", 4), w_str_new("⊤", 3), w_str_new("Top proposition ($Top = ⊤)", 28)};
-    const char *_sn898[3] = {"trig", "sym", "desc"};
-    WVal _sv899[3] = {w_str_new("\\bot", 4), w_str_new("⊥", 3), w_str_new("Bottom proposition ($Bottom = ⊥)", 34)};
-    const char *_sn900[3] = {"trig", "sym", "desc"};
-    WVal _sv901[3] = {w_str_new("\\evil", 5), w_str_new("🕱=>>", 7), w_str_new("Evil total arrow (🕱=>>)", 26)};
-    const char *_sn902[3] = {"trig", "sym", "desc"};
-    WVal _sv903[3] = {w_str_new("\\evilp", 6), w_str_new("🕱=>", 6), w_str_new("Evil partial arrow (🕱=>)", 27)};
-    const char *_sn904[3] = {"trig", "sym", "desc"};
-    WVal _sv905[3] = {w_str_new("\\evila", 6), w_str_new("🕱~>>", 7), w_str_new("Evil total action (🕱~>>)", 27)};
-    const char *_sn906[3] = {"trig", "sym", "desc"};
-    WVal _sv907[3] = {w_str_new("\\times", 6), w_str_new("×", 2), w_str_new("Multiplication (×)", 19)};
-    const char *_sn908[3] = {"trig", "sym", "desc"};
-    WVal _sv909[3] = {w_str_new("\\neq", 4), w_str_new("≠", 3), w_str_new("Not equal (≠)", 15)};
-    const char *_sn910[3] = {"trig", "sym", "desc"};
-    WVal _sv911[3] = {w_str_new("\\inv", 4), w_str_new("⁻¹", 5), w_str_new("Embedding reverse (⁻¹)", 25)};
-    const char *_sn912[3] = {"trig", "sym", "desc"};
-    WVal _sv913[3] = {w_str_new("\\cup", 4), w_str_new("∪", 3), w_str_new("Lattice union (∪)", 19)};
-    const char *_sn914[3] = {"trig", "sym", "desc"};
-    WVal _sv915[3] = {w_str_new("\\cap", 4), w_str_new("∩", 3), w_str_new("Lattice intersection (∩)", 26)};
-    const char *_sn916[3] = {"trig", "sym", "desc"};
-    WVal _sv917[3] = {w_str_new("\\empty", 6), w_str_new("∅", 3), w_str_new("Empty set (∅)", 15)};
-    const char *_sn918[3] = {"trig", "sym", "desc"};
-    WVal _sv919[3] = {w_str_new("\\up", 3), w_str_new("↑", 3), w_str_new("Explicit size shift (↑)", 25)};
-    const char *_sn920[3] = {"trig", "sym", "desc"};
-    WVal _sv921[3] = {w_str_new("\\langle", 7), w_str_new("⟨", 3), w_str_new("Left angle bracket for ⟨A⟩_v", 32)};
-    const char *_sn922[3] = {"trig", "sym", "desc"};
-    WVal _sv923[3] = {w_str_new("\\rangle", 7), w_str_new("⟩_", 4), w_str_new("Right angle subscript for ⟨A⟩_v", 35)};
-    WVal _la924[24] = {w_struct_new("UnicodeSnip", 3, _sn876, _sv877), w_struct_new("UnicodeSnip", 3, _sn878, _sv879), w_struct_new("UnicodeSnip", 3, _sn880, _sv881), w_struct_new("UnicodeSnip", 3, _sn882, _sv883), w_struct_new("UnicodeSnip", 3, _sn884, _sv885), w_struct_new("UnicodeSnip", 3, _sn886, _sv887), w_struct_new("UnicodeSnip", 3, _sn888, _sv889), w_struct_new("UnicodeSnip", 3, _sn890, _sv891), w_struct_new("UnicodeSnip", 3, _sn892, _sv893), w_struct_new("UnicodeSnip", 3, _sn894, _sv895), w_struct_new("UnicodeSnip", 3, _sn896, _sv897), w_struct_new("UnicodeSnip", 3, _sn898, _sv899), w_struct_new("UnicodeSnip", 3, _sn900, _sv901), w_struct_new("UnicodeSnip", 3, _sn902, _sv903), w_struct_new("UnicodeSnip", 3, _sn904, _sv905), w_struct_new("UnicodeSnip", 3, _sn906, _sv907), w_struct_new("UnicodeSnip", 3, _sn908, _sv909), w_struct_new("UnicodeSnip", 3, _sn910, _sv911), w_struct_new("UnicodeSnip", 3, _sn912, _sv913), w_struct_new("UnicodeSnip", 3, _sn914, _sv915), w_struct_new("UnicodeSnip", 3, _sn916, _sv917), w_struct_new("UnicodeSnip", 3, _sn918, _sv919), w_struct_new("UnicodeSnip", 3, _sn920, _sv921), w_struct_new("UnicodeSnip", 3, _sn922, _sv923)};
-    g_UNICODE_SNIPPETS = w_list_new(24, _la924); (void)g_UNICODE_SNIPPETS;
-    const char *_sn925[2] = {"kw", "desc"};
-    WVal _sv926[2] = {w_str_new("Type", 4), w_str_new("Small objects of the topos (size 0)", 35)};
-    const char *_sn927[2] = {"kw", "desc"};
-    WVal _sv928[2] = {w_str_new("Prop", 4), w_str_new("Subobject classifier Ω (size 0)", 32)};
-    const char *_sn929[2] = {"kw", "desc"};
-    WVal _sv930[2] = {w_str_new("Class", 5), w_str_new("Large collections (size 1, floats via mugen)", 44)};
-    const char *_sn931[2] = {"kw", "desc"};
-    WVal _sv932[2] = {w_str_new("Any", 3), w_str_new("Top of the type lattice (Class)", 31)};
-    const char *_sn933[2] = {"kw", "desc"};
-    WVal _sv934[2] = {w_str_new("Empty", 5), w_str_new("Bottom of the type lattice (initial object 0)", 45)};
-    const char *_sn935[2] = {"kw", "desc"};
-    WVal _sv936[2] = {w_str_new("Unit", 4), w_str_new("Terminal object 1 (0-tuple)", 27)};
-    const char *_sn937[2] = {"kw", "desc"};
-    WVal _sv938[2] = {w_str_new("Bool", 4), w_str_new("Decidable truth values (Bool isa Prop)", 38)};
-    const char *_sn939[2] = {"kw", "desc"};
-    WVal _sv940[2] = {w_str_new("Nat", 3), w_str_new("Dedekind natural numbers", 24)};
-    const char *_sn941[2] = {"kw", "desc"};
-    WVal _sv942[2] = {w_str_new("Int", 3), w_str_new("Integers", 8)};
-    const char *_sn943[2] = {"kw", "desc"};
-    WVal _sv944[2] = {w_str_new("Rational", 8), w_str_new("Exact rational numbers", 22)};
-    const char *_sn945[2] = {"kw", "desc"};
-    WVal _sv946[2] = {w_str_new("Real", 4), w_str_new("Real numbers", 12)};
-    const char *_sn947[2] = {"kw", "desc"};
-    WVal _sv948[2] = {w_str_new("String", 6), w_str_new("Strings", 7)};
-    const char *_sn949[2] = {"kw", "desc"};
-    WVal _sv950[2] = {w_str_new("TimeOrder", 9), w_str_new("Linear order of action timestamps", 33)};
-    const char *_sn951[2] = {"kw", "desc"};
-    WVal _sv952[2] = {w_str_new("Assignable", 10), w_str_new("Mutable reference Assignable(X)", 31)};
-    const char *_sn953[2] = {"kw", "desc"};
-    WVal _sv954[2] = {w_str_new("Pointer", 7), w_str_new("Non-auto-deref mutable pointer Pointer(X)", 41)};
-    const char *_sn955[2] = {"kw", "desc"};
-    WVal _sv956[2] = {w_str_new("List", 4), w_str_new("Covariant list type List(X)", 27)};
-    const char *_sn957[2] = {"kw", "desc"};
-    WVal _sv958[2] = {w_str_new("Map", 3), w_str_new("Persistent HAMT Map(K, V)", 25)};
-    const char *_sn959[2] = {"kw", "desc"};
-    WVal _sv960[2] = {w_str_new("FinSet", 6), w_str_new("Persistent HAMT FinSet(X)", 25)};
-    const char *_sn961[2] = {"kw", "desc"};
-    WVal _sv962[2] = {w_str_new("DisjointUnion", 13), w_str_new("Tagged sum type", 15)};
-    const char *_sn963[2] = {"kw", "desc"};
-    WVal _sv964[2] = {w_str_new("NewType", 7), w_str_new("Rigid contractible specification type", 37)};
-    const char *_sn965[2] = {"kw", "desc"};
-    WVal _sv966[2] = {w_str_new("StateProp", 9), w_str_new("TLA+ StateProp(S) = S =>> Prop", 30)};
-    const char *_sn967[2] = {"kw", "desc"};
-    WVal _sv968[2] = {w_str_new("StepProp", 8), w_str_new("TLA+ StepProp(S) = (S * S) =>> Prop", 35)};
-    const char *_sn969[2] = {"kw", "desc"};
-    WVal _sv970[2] = {w_str_new("TempProp", 8), w_str_new("TLA+ TempProp(S) = Behavior(S) =>> Prop", 39)};
-    const char *_sn971[2] = {"kw", "desc"};
-    WVal _sv972[2] = {w_str_new("And%", 4), w_str_new("Proposition conjunction", 23)};
-    const char *_sn973[2] = {"kw", "desc"};
-    WVal _sv974[2] = {w_str_new("Or%", 3), w_str_new("Proposition disjunction", 23)};
-    const char *_sn975[2] = {"kw", "desc"};
-    WVal _sv976[2] = {w_str_new("Not%", 4), w_str_new("Proposition negation", 20)};
-    const char *_sn977[2] = {"kw", "desc"};
-    WVal _sv978[2] = {w_str_new("Implies%", 8), w_str_new("Proposition implication", 23)};
-    const char *_sn979[2] = {"kw", "desc"};
-    WVal _sv980[2] = {w_str_new("Iff%", 4), w_str_new("Proposition biconditional", 25)};
-    const char *_sn981[2] = {"kw", "desc"};
-    WVal _sv982[2] = {w_str_new("WF%", 3), w_str_new("TLA+ Weak Fairness WF%(v, A)", 28)};
-    const char *_sn983[2] = {"kw", "desc"};
-    WVal _sv984[2] = {w_str_new("SF%", 3), w_str_new("TLA+ Strong Fairness SF%(v, A)", 30)};
-    const char *_sn985[2] = {"kw", "desc"};
-    WVal _sv986[2] = {w_str_new("new", 3), w_str_new("Allocate heap Assignable(X)", 27)};
-    const char *_sn987[2] = {"kw", "desc"};
-    WVal _sv988[2] = {w_str_new("local", 5), w_str_new("Allocate lexical local Assignable(X)", 36)};
-    const char *_sn989[2] = {"kw", "desc"};
-    WVal _sv990[2] = {w_str_new("static", 6), w_str_new("Allocate static Assignable(X)", 29)};
-    const char *_sn991[2] = {"kw", "desc"};
-    WVal _sv992[2] = {w_str_new("withRegion", 10), w_str_new("Arena region withRegion { Region`r : ... }", 42)};
-    const char *_sn993[2] = {"kw", "desc"};
-    WVal _sv994[2] = {w_str_new("tlaInv1", 7), w_str_new("Lamport inductive invariance rule INV1", 38)};
-    const char *_sn995[2] = {"kw", "desc"};
-    WVal _sv996[2] = {w_str_new("tlaStutterRefine", 16), w_str_new("Stuttering-invariant refinement mapping", 39)};
-    const char *_sn997[2] = {"kw", "desc"};
-    WVal _sv998[2] = {w_str_new("$TBS", 4), w_str_new("Proof placeholder hole ('to be supplied')", 41)};
-    WVal _la999[37] = {w_struct_new("KwDoc", 2, _sn925, _sv926), w_struct_new("KwDoc", 2, _sn927, _sv928), w_struct_new("KwDoc", 2, _sn929, _sv930), w_struct_new("KwDoc", 2, _sn931, _sv932), w_struct_new("KwDoc", 2, _sn933, _sv934), w_struct_new("KwDoc", 2, _sn935, _sv936), w_struct_new("KwDoc", 2, _sn937, _sv938), w_struct_new("KwDoc", 2, _sn939, _sv940), w_struct_new("KwDoc", 2, _sn941, _sv942), w_struct_new("KwDoc", 2, _sn943, _sv944), w_struct_new("KwDoc", 2, _sn945, _sv946), w_struct_new("KwDoc", 2, _sn947, _sv948), w_struct_new("KwDoc", 2, _sn949, _sv950), w_struct_new("KwDoc", 2, _sn951, _sv952), w_struct_new("KwDoc", 2, _sn953, _sv954), w_struct_new("KwDoc", 2, _sn955, _sv956), w_struct_new("KwDoc", 2, _sn957, _sv958), w_struct_new("KwDoc", 2, _sn959, _sv960), w_struct_new("KwDoc", 2, _sn961, _sv962), w_struct_new("KwDoc", 2, _sn963, _sv964), w_struct_new("KwDoc", 2, _sn965, _sv966), w_struct_new("KwDoc", 2, _sn967, _sv968), w_struct_new("KwDoc", 2, _sn969, _sv970), w_struct_new("KwDoc", 2, _sn971, _sv972), w_struct_new("KwDoc", 2, _sn973, _sv974), w_struct_new("KwDoc", 2, _sn975, _sv976), w_struct_new("KwDoc", 2, _sn977, _sv978), w_struct_new("KwDoc", 2, _sn979, _sv980), w_struct_new("KwDoc", 2, _sn981, _sv982), w_struct_new("KwDoc", 2, _sn983, _sv984), w_struct_new("KwDoc", 2, _sn985, _sv986), w_struct_new("KwDoc", 2, _sn987, _sv988), w_struct_new("KwDoc", 2, _sn989, _sv990), w_struct_new("KwDoc", 2, _sn991, _sv992), w_struct_new("KwDoc", 2, _sn993, _sv994), w_struct_new("KwDoc", 2, _sn995, _sv996), w_struct_new("KwDoc", 2, _sn997, _sv998)};
-    g_CORE_KEYWORDS = w_list_new(37, _la999); (void)g_CORE_KEYWORDS;
-    WVal _cl1000 = w_closure_new(w_byteColToUtf16_802, 0, NULL, "byteColToUtf16");
-    g_byteColToUtf16 = _cl1000; (void)g_byteColToUtf16;
-    WVal _cl1001 = w_closure_new(w_utf16ToByteCol_804, 0, NULL, "utf16ToByteCol");
-    g_utf16ToByteCol = _cl1001; (void)g_utf16ToByteCol;
-    WVal _cl1002 = w_closure_new(w_lineAt1_806, 0, NULL, "lineAt1");
-    g_lineAt1 = _cl1002; (void)g_lineAt1;
-    WVal _cl1003 = w_closure_new(w_uriToPath_807, 0, NULL, "uriToPath");
-    g_uriToPath = _cl1003; (void)g_uriToPath;
-    WVal _cl1004 = w_closure_new(w_pathToUri_808, 0, NULL, "pathToUri");
-    g_pathToUri = _cl1004; (void)g_pathToUri;
-    WVal _cl1005 = w_closure_new(w_makeLspRange_809, 0, NULL, "makeLspRange");
-    g_makeLspRange = _cl1005; (void)g_makeLspRange;
-    WVal _cl1006 = w_closure_new(w_makeRawRange_810, 0, NULL, "makeRawRange");
-    g_makeRawRange = _cl1006; (void)g_makeRawRange;
-    WVal _cl1007 = w_closure_new(w_lspPosLt_811, 0, NULL, "lspPosLt");
-    g_lspPosLt = _cl1007; (void)g_lspPosLt;
-    WVal _cl1008 = w_closure_new(w_lspRangesOverlap_812, 0, NULL, "lspRangesOverlap");
-    g_lspRangesOverlap = _cl1008; (void)g_lspRangesOverlap;
-    WVal _cl1009 = w_closure_new(w_posInSpan_813, 0, NULL, "posInSpan");
-    g_posInSpan = _cl1009; (void)g_posInSpan;
-    WVal _cl1010 = w_closure_new(w_spanLeq_814, 0, NULL, "spanLeq");
-    g_spanLeq = _cl1010; (void)g_spanLeq;
-    WVal _cl1011 = w_closure_new(w_extractLspSymbols_815, 0, NULL, "extractLspSymbols");
-    g_extractLspSymbols = _cl1011; (void)g_extractLspSymbols;
-    WVal _cl1012 = w_closure_new(w_findNodeChain_825, 0, NULL, "findNodeChain");
-    g_findNodeChain = _cl1012; (void)g_findNodeChain;
-    WVal _cl1013 = w_closure_new(w_runLspServer_828, 0, NULL, "runLspServer");
-    g_runLspServer = _cl1013; (void)g_runLspServer;
-    WVal _cl1014 = w_closure_new(w_litEscapeLatexText_885, 0, NULL, "litEscapeLatexText");
-    g_litEscapeLatexText = _cl1014; (void)g_litEscapeLatexText;
-    WVal _cl1015 = w_closure_new(w_litLstrip_887, 0, NULL, "litLstrip");
-    g_litLstrip = _cl1015; (void)g_litLstrip;
-    WVal _cl1016 = w_closure_new(w_litLastIndexOf_889, 0, NULL, "litLastIndexOf");
-    g_litLastIndexOf = _cl1016; (void)g_litLastIndexOf;
-    WVal _cl1017 = w_closure_new(w_isIdentCharLit_891, 0, NULL, "isIdentCharLit");
-    g_isIdentCharLit = _cl1017; (void)g_isIdentCharLit;
-    WVal _cl1018 = w_closure_new(w_isIdentStartLit_892, 0, NULL, "isIdentStartLit");
-    g_isIdentStartLit = _cl1018; (void)g_isIdentStartLit;
-    WVal _cl1019 = w_closure_new(w_parseLiterateSource_893, 0, NULL, "parseLiterateSource");
-    g_parseLiterateSource = _cl1019; (void)g_parseLiterateSource;
-    WVal _cl1020 = w_closure_new(w_extractInlineVars_901, 0, NULL, "extractInlineVars");
-    g_extractInlineVars = _cl1020; (void)g_extractInlineVars;
-    WVal _cl1021 = w_closure_new(w_interpolateProse_904, 0, NULL, "interpolateProse");
-    g_interpolateProse = _cl1021; (void)g_interpolateProse;
-    WVal _cl1022 = w_closure_new(w_fixPandocTypstMath_907, 0, NULL, "fixPandocTypstMath");
-    g_fixPandocTypstMath = _cl1022; (void)g_fixPandocTypstMath;
-    WVal _cl1023 = w_closure_new(w_litQuoteWombatStr_909, 0, NULL, "litQuoteWombatStr");
-    g_litQuoteWombatStr = _cl1023; (void)g_litQuoteWombatStr;
-    WVal _cl1024 = w_closure_new(w_srcEndsWithSemi_910, 0, NULL, "srcEndsWithSemi");
-    g_srcEndsWithSemi = _cl1024; (void)g_srcEndsWithSemi;
-    WVal _cl1025 = w_closure_new(w_renderLiterateFile_912, 0, NULL, "renderLiterateFile");
-    g_renderLiterateFile = _cl1025; (void)g_renderLiterateFile;
-    WRes _bi1026 = w_io_cli_args(w_unit()); if (!_bi1026.ok) return _bi1026;
-    g_rawArgs = _bi1026.val; (void)g_rawArgs;
-    WRes _al1027 = w_alloc(W_LT_LOCAL, 0, true, w_list_empty(), false); if (!_al1027.ok) return _al1027;
-    g_argsRef = _al1027.val; (void)g_argsRef;
-    WRes _al1028 = w_alloc(W_LT_LOCAL, 0, true, w_int(0LL), false); if (!_al1028.ok) return _al1028;
-    g_ai = _al1028.val; (void)g_ai;
-    WVal _cl1029 = w_closure_new(w_parseCliFlags_927, 0, NULL, "parseCliFlags");
-    g_parseCliFlags = _cl1029; (void)g_parseCliFlags;
-    WRes _call1030 = w_call(g_parseCliFlags, w_unit()); if (!_call1030.ok) return _call1030;
-    WRes _fld1031 = w_field_get(g_argsRef, ".get"); if (!_fld1031.ok) return _fld1031;
-    g_args = _fld1031.val; (void)g_args;
-    WVal _fba1032 = w_unit(); (void)_fba1032;
-    WVal _fbr1033 = w_unit();
-    WRes _fbe1034 = w_fail("fallback exhausted");
-    bool _fbo1035 = false;
-    if (!_fbo1035) {
-    size_t _fbtx1038 = w_tx_begin();
-    WRes _fld1039 = w_field_get(g_args, ".length"); if (!_fld1039.ok) { _fbe1034 = _fld1039; goto _fbfail1036; }
-    WRes _cmp1040 = w_cmp_op(">", _fld1039.val, w_int(0LL), false); if (!_cmp1040.ok) { _fbe1034 = _cmp1040; goto _fbfail1036; }
-    WRes _mat1041 = w_list_at(g_args, w_int(0LL)); if (!_mat1041.ok) { _fbe1034 = _mat1041; goto _fbfail1036; }
-    w_tx_commit(_fbtx1038);
-    _fbr1033 = _mat1041.val;
-    _fbo1035 = true;
-    goto _fbdone1037;
-    _fbfail1036: ;
-    w_tx_rollback(_fbtx1038);
-    _fbdone1037: ;
+    const char *_sn952[3] = {"trig", "sym", "desc"};
+    WVal _sv953[3] = {w_str_new("\\box", 4), w_str_new("□%", 4), w_str_new("TLA+ Always (□%)", 18)};
+    const char *_sn954[3] = {"trig", "sym", "desc"};
+    WVal _sv955[3] = {w_str_new("\\always", 7), w_str_new("□%", 4), w_str_new("TLA+ Always (□%)", 18)};
+    const char *_sn956[3] = {"trig", "sym", "desc"};
+    WVal _sv957[3] = {w_str_new("\\dia", 4), w_str_new("◇%", 4), w_str_new("TLA+ Eventually (◇%)", 22)};
+    const char *_sn958[3] = {"trig", "sym", "desc"};
+    WVal _sv959[3] = {w_str_new("\\eventually", 11), w_str_new("◇%", 4), w_str_new("TLA+ Eventually (◇%)", 22)};
+    const char *_sn960[3] = {"trig", "sym", "desc"};
+    WVal _sv961[3] = {w_str_new("\\evalw", 6), w_str_new("◇□%", 7), w_str_new("TLA+ Eventually-Always (◇□%)", 32)};
+    const char *_sn962[3] = {"trig", "sym", "desc"};
+    WVal _sv963[3] = {w_str_new("\\alwev", 6), w_str_new("□◇%", 7), w_str_new("TLA+ Always-Eventually (□◇%)", 32)};
+    const char *_sn964[3] = {"trig", "sym", "desc"};
+    WVal _sv965[3] = {w_str_new("\\leadsto", 8), w_str_new("↝%", 4), w_str_new("TLA+ Leads-To (↝%)", 20)};
+    const char *_sn966[3] = {"trig", "sym", "desc"};
+    WVal _sv967[3] = {w_str_new("\\forall", 7), w_str_new("∀%", 4), w_str_new("Universal quantifier (∀%)", 27)};
+    const char *_sn968[3] = {"trig", "sym", "desc"};
+    WVal _sv969[3] = {w_str_new("\\exists", 7), w_str_new("∃%", 4), w_str_new("Existential quantifier (∃%)", 29)};
+    const char *_sn970[3] = {"trig", "sym", "desc"};
+    WVal _sv971[3] = {w_str_new("\\exists1", 8), w_str_new("∃!%", 5), w_str_new("Unique existence (∃!%)", 24)};
+    const char *_sn972[3] = {"trig", "sym", "desc"};
+    WVal _sv973[3] = {w_str_new("\\top", 4), w_str_new("⊤", 3), w_str_new("Top proposition ($Top = ⊤)", 28)};
+    const char *_sn974[3] = {"trig", "sym", "desc"};
+    WVal _sv975[3] = {w_str_new("\\bot", 4), w_str_new("⊥", 3), w_str_new("Bottom proposition ($Bottom = ⊥)", 34)};
+    const char *_sn976[3] = {"trig", "sym", "desc"};
+    WVal _sv977[3] = {w_str_new("\\evil", 5), w_str_new("🕱=>>", 7), w_str_new("Evil total arrow (🕱=>>)", 26)};
+    const char *_sn978[3] = {"trig", "sym", "desc"};
+    WVal _sv979[3] = {w_str_new("\\evilp", 6), w_str_new("🕱=>", 6), w_str_new("Evil partial arrow (🕱=>)", 27)};
+    const char *_sn980[3] = {"trig", "sym", "desc"};
+    WVal _sv981[3] = {w_str_new("\\evila", 6), w_str_new("🕱~>>", 7), w_str_new("Evil total action (🕱~>>)", 27)};
+    const char *_sn982[3] = {"trig", "sym", "desc"};
+    WVal _sv983[3] = {w_str_new("\\times", 6), w_str_new("×", 2), w_str_new("Multiplication (×)", 19)};
+    const char *_sn984[3] = {"trig", "sym", "desc"};
+    WVal _sv985[3] = {w_str_new("\\neq", 4), w_str_new("≠", 3), w_str_new("Not equal (≠)", 15)};
+    const char *_sn986[3] = {"trig", "sym", "desc"};
+    WVal _sv987[3] = {w_str_new("\\inv", 4), w_str_new("⁻¹", 5), w_str_new("Embedding reverse (⁻¹)", 25)};
+    const char *_sn988[3] = {"trig", "sym", "desc"};
+    WVal _sv989[3] = {w_str_new("\\cup", 4), w_str_new("∪", 3), w_str_new("Lattice union (∪)", 19)};
+    const char *_sn990[3] = {"trig", "sym", "desc"};
+    WVal _sv991[3] = {w_str_new("\\cap", 4), w_str_new("∩", 3), w_str_new("Lattice intersection (∩)", 26)};
+    const char *_sn992[3] = {"trig", "sym", "desc"};
+    WVal _sv993[3] = {w_str_new("\\empty", 6), w_str_new("∅", 3), w_str_new("Empty set (∅)", 15)};
+    const char *_sn994[3] = {"trig", "sym", "desc"};
+    WVal _sv995[3] = {w_str_new("\\up", 3), w_str_new("↑", 3), w_str_new("Explicit size shift (↑)", 25)};
+    const char *_sn996[3] = {"trig", "sym", "desc"};
+    WVal _sv997[3] = {w_str_new("\\langle", 7), w_str_new("⟨", 3), w_str_new("Left angle bracket for ⟨A⟩_v", 32)};
+    const char *_sn998[3] = {"trig", "sym", "desc"};
+    WVal _sv999[3] = {w_str_new("\\rangle", 7), w_str_new("⟩_", 4), w_str_new("Right angle subscript for ⟨A⟩_v", 35)};
+    WVal _la1000[24] = {w_struct_new("UnicodeSnip", 3, _sn952, _sv953), w_struct_new("UnicodeSnip", 3, _sn954, _sv955), w_struct_new("UnicodeSnip", 3, _sn956, _sv957), w_struct_new("UnicodeSnip", 3, _sn958, _sv959), w_struct_new("UnicodeSnip", 3, _sn960, _sv961), w_struct_new("UnicodeSnip", 3, _sn962, _sv963), w_struct_new("UnicodeSnip", 3, _sn964, _sv965), w_struct_new("UnicodeSnip", 3, _sn966, _sv967), w_struct_new("UnicodeSnip", 3, _sn968, _sv969), w_struct_new("UnicodeSnip", 3, _sn970, _sv971), w_struct_new("UnicodeSnip", 3, _sn972, _sv973), w_struct_new("UnicodeSnip", 3, _sn974, _sv975), w_struct_new("UnicodeSnip", 3, _sn976, _sv977), w_struct_new("UnicodeSnip", 3, _sn978, _sv979), w_struct_new("UnicodeSnip", 3, _sn980, _sv981), w_struct_new("UnicodeSnip", 3, _sn982, _sv983), w_struct_new("UnicodeSnip", 3, _sn984, _sv985), w_struct_new("UnicodeSnip", 3, _sn986, _sv987), w_struct_new("UnicodeSnip", 3, _sn988, _sv989), w_struct_new("UnicodeSnip", 3, _sn990, _sv991), w_struct_new("UnicodeSnip", 3, _sn992, _sv993), w_struct_new("UnicodeSnip", 3, _sn994, _sv995), w_struct_new("UnicodeSnip", 3, _sn996, _sv997), w_struct_new("UnicodeSnip", 3, _sn998, _sv999)};
+    g_UNICODE_SNIPPETS = w_list_new(24, _la1000); (void)g_UNICODE_SNIPPETS;
+    const char *_sn1001[2] = {"kw", "desc"};
+    WVal _sv1002[2] = {w_str_new("Type", 4), w_str_new("Small objects of the topos (size 0)", 35)};
+    const char *_sn1003[2] = {"kw", "desc"};
+    WVal _sv1004[2] = {w_str_new("Prop", 4), w_str_new("Subobject classifier Ω (size 0)", 32)};
+    const char *_sn1005[2] = {"kw", "desc"};
+    WVal _sv1006[2] = {w_str_new("Class", 5), w_str_new("Large collections (size 1, floats via mugen)", 44)};
+    const char *_sn1007[2] = {"kw", "desc"};
+    WVal _sv1008[2] = {w_str_new("Any", 3), w_str_new("Top of the type lattice (Class)", 31)};
+    const char *_sn1009[2] = {"kw", "desc"};
+    WVal _sv1010[2] = {w_str_new("Empty", 5), w_str_new("Bottom of the type lattice (initial object 0)", 45)};
+    const char *_sn1011[2] = {"kw", "desc"};
+    WVal _sv1012[2] = {w_str_new("Unit", 4), w_str_new("Terminal object 1 (0-tuple)", 27)};
+    const char *_sn1013[2] = {"kw", "desc"};
+    WVal _sv1014[2] = {w_str_new("Bool", 4), w_str_new("Decidable truth values (Bool isa Prop)", 38)};
+    const char *_sn1015[2] = {"kw", "desc"};
+    WVal _sv1016[2] = {w_str_new("Nat", 3), w_str_new("Dedekind natural numbers", 24)};
+    const char *_sn1017[2] = {"kw", "desc"};
+    WVal _sv1018[2] = {w_str_new("Int", 3), w_str_new("Integers", 8)};
+    const char *_sn1019[2] = {"kw", "desc"};
+    WVal _sv1020[2] = {w_str_new("Rational", 8), w_str_new("Exact rational numbers", 22)};
+    const char *_sn1021[2] = {"kw", "desc"};
+    WVal _sv1022[2] = {w_str_new("Real", 4), w_str_new("Real numbers", 12)};
+    const char *_sn1023[2] = {"kw", "desc"};
+    WVal _sv1024[2] = {w_str_new("String", 6), w_str_new("Strings", 7)};
+    const char *_sn1025[2] = {"kw", "desc"};
+    WVal _sv1026[2] = {w_str_new("TimeOrder", 9), w_str_new("Linear order of action timestamps", 33)};
+    const char *_sn1027[2] = {"kw", "desc"};
+    WVal _sv1028[2] = {w_str_new("Assignable", 10), w_str_new("Mutable reference Assignable(X)", 31)};
+    const char *_sn1029[2] = {"kw", "desc"};
+    WVal _sv1030[2] = {w_str_new("Pointer", 7), w_str_new("Non-auto-deref mutable pointer Pointer(X)", 41)};
+    const char *_sn1031[2] = {"kw", "desc"};
+    WVal _sv1032[2] = {w_str_new("List", 4), w_str_new("Covariant list type List(X)", 27)};
+    const char *_sn1033[2] = {"kw", "desc"};
+    WVal _sv1034[2] = {w_str_new("Map", 3), w_str_new("Persistent HAMT Map(K, V)", 25)};
+    const char *_sn1035[2] = {"kw", "desc"};
+    WVal _sv1036[2] = {w_str_new("FinSet", 6), w_str_new("Persistent HAMT FinSet(X)", 25)};
+    const char *_sn1037[2] = {"kw", "desc"};
+    WVal _sv1038[2] = {w_str_new("DisjointUnion", 13), w_str_new("Tagged sum type", 15)};
+    const char *_sn1039[2] = {"kw", "desc"};
+    WVal _sv1040[2] = {w_str_new("NewType", 7), w_str_new("Rigid contractible specification type", 37)};
+    const char *_sn1041[2] = {"kw", "desc"};
+    WVal _sv1042[2] = {w_str_new("StateProp", 9), w_str_new("TLA+ StateProp(S) = S =>> Prop", 30)};
+    const char *_sn1043[2] = {"kw", "desc"};
+    WVal _sv1044[2] = {w_str_new("StepProp", 8), w_str_new("TLA+ StepProp(S) = (S * S) =>> Prop", 35)};
+    const char *_sn1045[2] = {"kw", "desc"};
+    WVal _sv1046[2] = {w_str_new("TempProp", 8), w_str_new("TLA+ TempProp(S) = Behavior(S) =>> Prop", 39)};
+    const char *_sn1047[2] = {"kw", "desc"};
+    WVal _sv1048[2] = {w_str_new("And%", 4), w_str_new("Proposition conjunction", 23)};
+    const char *_sn1049[2] = {"kw", "desc"};
+    WVal _sv1050[2] = {w_str_new("Or%", 3), w_str_new("Proposition disjunction", 23)};
+    const char *_sn1051[2] = {"kw", "desc"};
+    WVal _sv1052[2] = {w_str_new("Not%", 4), w_str_new("Proposition negation", 20)};
+    const char *_sn1053[2] = {"kw", "desc"};
+    WVal _sv1054[2] = {w_str_new("Implies%", 8), w_str_new("Proposition implication", 23)};
+    const char *_sn1055[2] = {"kw", "desc"};
+    WVal _sv1056[2] = {w_str_new("Iff%", 4), w_str_new("Proposition biconditional", 25)};
+    const char *_sn1057[2] = {"kw", "desc"};
+    WVal _sv1058[2] = {w_str_new("WF%", 3), w_str_new("TLA+ Weak Fairness WF%(v, A)", 28)};
+    const char *_sn1059[2] = {"kw", "desc"};
+    WVal _sv1060[2] = {w_str_new("SF%", 3), w_str_new("TLA+ Strong Fairness SF%(v, A)", 30)};
+    const char *_sn1061[2] = {"kw", "desc"};
+    WVal _sv1062[2] = {w_str_new("new", 3), w_str_new("Allocate heap Assignable(X)", 27)};
+    const char *_sn1063[2] = {"kw", "desc"};
+    WVal _sv1064[2] = {w_str_new("local", 5), w_str_new("Allocate lexical local Assignable(X)", 36)};
+    const char *_sn1065[2] = {"kw", "desc"};
+    WVal _sv1066[2] = {w_str_new("static", 6), w_str_new("Allocate static Assignable(X)", 29)};
+    const char *_sn1067[2] = {"kw", "desc"};
+    WVal _sv1068[2] = {w_str_new("withRegion", 10), w_str_new("Arena region withRegion { Region`r : ... }", 42)};
+    const char *_sn1069[2] = {"kw", "desc"};
+    WVal _sv1070[2] = {w_str_new("tlaInv1", 7), w_str_new("Lamport inductive invariance rule INV1", 38)};
+    const char *_sn1071[2] = {"kw", "desc"};
+    WVal _sv1072[2] = {w_str_new("tlaStutterRefine", 16), w_str_new("Stuttering-invariant refinement mapping", 39)};
+    const char *_sn1073[2] = {"kw", "desc"};
+    WVal _sv1074[2] = {w_str_new("$TBS", 4), w_str_new("Proof placeholder hole ('to be supplied')", 41)};
+    WVal _la1075[37] = {w_struct_new("KwDoc", 2, _sn1001, _sv1002), w_struct_new("KwDoc", 2, _sn1003, _sv1004), w_struct_new("KwDoc", 2, _sn1005, _sv1006), w_struct_new("KwDoc", 2, _sn1007, _sv1008), w_struct_new("KwDoc", 2, _sn1009, _sv1010), w_struct_new("KwDoc", 2, _sn1011, _sv1012), w_struct_new("KwDoc", 2, _sn1013, _sv1014), w_struct_new("KwDoc", 2, _sn1015, _sv1016), w_struct_new("KwDoc", 2, _sn1017, _sv1018), w_struct_new("KwDoc", 2, _sn1019, _sv1020), w_struct_new("KwDoc", 2, _sn1021, _sv1022), w_struct_new("KwDoc", 2, _sn1023, _sv1024), w_struct_new("KwDoc", 2, _sn1025, _sv1026), w_struct_new("KwDoc", 2, _sn1027, _sv1028), w_struct_new("KwDoc", 2, _sn1029, _sv1030), w_struct_new("KwDoc", 2, _sn1031, _sv1032), w_struct_new("KwDoc", 2, _sn1033, _sv1034), w_struct_new("KwDoc", 2, _sn1035, _sv1036), w_struct_new("KwDoc", 2, _sn1037, _sv1038), w_struct_new("KwDoc", 2, _sn1039, _sv1040), w_struct_new("KwDoc", 2, _sn1041, _sv1042), w_struct_new("KwDoc", 2, _sn1043, _sv1044), w_struct_new("KwDoc", 2, _sn1045, _sv1046), w_struct_new("KwDoc", 2, _sn1047, _sv1048), w_struct_new("KwDoc", 2, _sn1049, _sv1050), w_struct_new("KwDoc", 2, _sn1051, _sv1052), w_struct_new("KwDoc", 2, _sn1053, _sv1054), w_struct_new("KwDoc", 2, _sn1055, _sv1056), w_struct_new("KwDoc", 2, _sn1057, _sv1058), w_struct_new("KwDoc", 2, _sn1059, _sv1060), w_struct_new("KwDoc", 2, _sn1061, _sv1062), w_struct_new("KwDoc", 2, _sn1063, _sv1064), w_struct_new("KwDoc", 2, _sn1065, _sv1066), w_struct_new("KwDoc", 2, _sn1067, _sv1068), w_struct_new("KwDoc", 2, _sn1069, _sv1070), w_struct_new("KwDoc", 2, _sn1071, _sv1072), w_struct_new("KwDoc", 2, _sn1073, _sv1074)};
+    g_CORE_KEYWORDS = w_list_new(37, _la1075); (void)g_CORE_KEYWORDS;
+    WVal _cl1076 = w_closure_new(w_byteColToUtf16_802, 0, NULL, "byteColToUtf16");
+    g_byteColToUtf16 = _cl1076; (void)g_byteColToUtf16;
+    WVal _cl1077 = w_closure_new(w_utf16ToByteCol_804, 0, NULL, "utf16ToByteCol");
+    g_utf16ToByteCol = _cl1077; (void)g_utf16ToByteCol;
+    WVal _cl1078 = w_closure_new(w_lineAt1_806, 0, NULL, "lineAt1");
+    g_lineAt1 = _cl1078; (void)g_lineAt1;
+    WVal _cl1079 = w_closure_new(w_uriToPath_807, 0, NULL, "uriToPath");
+    g_uriToPath = _cl1079; (void)g_uriToPath;
+    WVal _cl1080 = w_closure_new(w_pathToUri_808, 0, NULL, "pathToUri");
+    g_pathToUri = _cl1080; (void)g_pathToUri;
+    WVal _cl1081 = w_closure_new(w_makeLspRange_809, 0, NULL, "makeLspRange");
+    g_makeLspRange = _cl1081; (void)g_makeLspRange;
+    WVal _cl1082 = w_closure_new(w_makeRawRange_810, 0, NULL, "makeRawRange");
+    g_makeRawRange = _cl1082; (void)g_makeRawRange;
+    WVal _cl1083 = w_closure_new(w_lspPosLt_811, 0, NULL, "lspPosLt");
+    g_lspPosLt = _cl1083; (void)g_lspPosLt;
+    WVal _cl1084 = w_closure_new(w_lspRangesOverlap_812, 0, NULL, "lspRangesOverlap");
+    g_lspRangesOverlap = _cl1084; (void)g_lspRangesOverlap;
+    WVal _cl1085 = w_closure_new(w_posInSpan_813, 0, NULL, "posInSpan");
+    g_posInSpan = _cl1085; (void)g_posInSpan;
+    WVal _cl1086 = w_closure_new(w_spanLeq_814, 0, NULL, "spanLeq");
+    g_spanLeq = _cl1086; (void)g_spanLeq;
+    WVal _cl1087 = w_closure_new(w_extractLspSymbols_815, 0, NULL, "extractLspSymbols");
+    g_extractLspSymbols = _cl1087; (void)g_extractLspSymbols;
+    WVal _cl1088 = w_closure_new(w_findNodeChain_825, 0, NULL, "findNodeChain");
+    g_findNodeChain = _cl1088; (void)g_findNodeChain;
+    WVal _cl1089 = w_closure_new(w_runLspServer_828, 0, NULL, "runLspServer");
+    g_runLspServer = _cl1089; (void)g_runLspServer;
+    WVal _cl1090 = w_closure_new(w_litEscapeLatexText_885, 0, NULL, "litEscapeLatexText");
+    g_litEscapeLatexText = _cl1090; (void)g_litEscapeLatexText;
+    WVal _cl1091 = w_closure_new(w_litLstrip_887, 0, NULL, "litLstrip");
+    g_litLstrip = _cl1091; (void)g_litLstrip;
+    WVal _cl1092 = w_closure_new(w_litLastIndexOf_889, 0, NULL, "litLastIndexOf");
+    g_litLastIndexOf = _cl1092; (void)g_litLastIndexOf;
+    WVal _cl1093 = w_closure_new(w_isIdentCharLit_891, 0, NULL, "isIdentCharLit");
+    g_isIdentCharLit = _cl1093; (void)g_isIdentCharLit;
+    WVal _cl1094 = w_closure_new(w_isIdentStartLit_892, 0, NULL, "isIdentStartLit");
+    g_isIdentStartLit = _cl1094; (void)g_isIdentStartLit;
+    WVal _cl1095 = w_closure_new(w_parseLiterateSource_893, 0, NULL, "parseLiterateSource");
+    g_parseLiterateSource = _cl1095; (void)g_parseLiterateSource;
+    WVal _cl1096 = w_closure_new(w_extractInlineVars_901, 0, NULL, "extractInlineVars");
+    g_extractInlineVars = _cl1096; (void)g_extractInlineVars;
+    WVal _cl1097 = w_closure_new(w_interpolateProse_904, 0, NULL, "interpolateProse");
+    g_interpolateProse = _cl1097; (void)g_interpolateProse;
+    WVal _cl1098 = w_closure_new(w_fixPandocTypstMath_907, 0, NULL, "fixPandocTypstMath");
+    g_fixPandocTypstMath = _cl1098; (void)g_fixPandocTypstMath;
+    WVal _cl1099 = w_closure_new(w_litQuoteWombatStr_909, 0, NULL, "litQuoteWombatStr");
+    g_litQuoteWombatStr = _cl1099; (void)g_litQuoteWombatStr;
+    WVal _cl1100 = w_closure_new(w_srcEndsWithSemi_910, 0, NULL, "srcEndsWithSemi");
+    g_srcEndsWithSemi = _cl1100; (void)g_srcEndsWithSemi;
+    WVal _cl1101 = w_closure_new(w_renderLiterateFile_912, 0, NULL, "renderLiterateFile");
+    g_renderLiterateFile = _cl1101; (void)g_renderLiterateFile;
+    WRes _bi1102 = w_io_cli_args(w_unit()); if (!_bi1102.ok) return _bi1102;
+    g_rawArgs = _bi1102.val; (void)g_rawArgs;
+    WRes _al1103 = w_alloc(W_LT_LOCAL, 0, true, w_list_empty(), false); if (!_al1103.ok) return _al1103;
+    g_argsRef = _al1103.val; (void)g_argsRef;
+    WRes _al1104 = w_alloc(W_LT_LOCAL, 0, true, w_int(0LL), false); if (!_al1104.ok) return _al1104;
+    g_ai = _al1104.val; (void)g_ai;
+    WVal _cl1105 = w_closure_new(w_parseCliFlags_927, 0, NULL, "parseCliFlags");
+    g_parseCliFlags = _cl1105; (void)g_parseCliFlags;
+    WRes _call1106 = w_call(g_parseCliFlags, w_unit()); if (!_call1106.ok) return _call1106;
+    WRes _fld1107 = w_field_get(g_argsRef, ".get"); if (!_fld1107.ok) return _fld1107;
+    g_args = _fld1107.val; (void)g_args;
+    WVal _fba1108 = w_unit(); (void)_fba1108;
+    WVal _fbr1109 = w_unit();
+    WRes _fbe1110 = w_fail("fallback exhausted");
+    bool _fbo1111 = false;
+    if (!_fbo1111) {
+    size_t _fbtx1114 = w_tx_begin();
+    WRes _fld1115 = w_field_get(g_args, ".length"); if (!_fld1115.ok) { _fbe1110 = _fld1115; goto _fbfail1112; }
+    WRes _cmp1116 = w_cmp_op(">", _fld1115.val, w_int(0LL), false); if (!_cmp1116.ok) { _fbe1110 = _cmp1116; goto _fbfail1112; }
+    WRes _mat1117 = w_list_at(g_args, w_int(0LL)); if (!_mat1117.ok) { _fbe1110 = _mat1117; goto _fbfail1112; }
+    w_tx_commit(_fbtx1114);
+    _fbr1109 = _mat1117.val;
+    _fbo1111 = true;
+    goto _fbdone1113;
+    _fbfail1112: ;
+    w_tx_rollback(_fbtx1114);
+    _fbdone1113: ;
     }
-    if (!_fbo1035) {
-    _fbr1033 = w_str_new("", 0);
-    _fbo1035 = true;
+    if (!_fbo1111) {
+    _fbr1109 = w_str_new("", 0);
+    _fbo1111 = true;
     }
-    if (!_fbo1035) return _fbe1034;
-    (void)_fbr1033;
-    g_mode = _fbr1033; (void)g_mode;
-    WVal _cl1045 = w_closure_new(w_runStaticCheck_928, 0, NULL, "runStaticCheck");
-    g_runStaticCheck = _cl1045; (void)g_runStaticCheck;
-    WVal _cl1046 = w_closure_new(w_parseCliSource_930, 0, NULL, "parseCliSource");
-    g_parseCliSource = _cl1046; (void)g_parseCliSource;
-    WVal _cl1047 = w_closure_new(w_parseCliFile_931, 0, NULL, "parseCliFile");
-    g_parseCliFile = _cl1047; (void)g_parseCliFile;
-    WVal _fba1048 = w_unit(); (void)_fba1048;
-    WVal _fbr1049 = w_unit();
-    WRes _fbe1050 = w_fail("fallback exhausted");
-    bool _fbo1051 = false;
-    if (!_fbo1051) {
-    size_t _fbtx1054 = w_tx_begin();
-    WRes _eq1055 = w_eq_or_fail(g_mode, w_str_new("check", 5)); if (!_eq1055.ok) { _fbe1050 = _eq1055; goto _fbfail1052; }
-    WRes _fld1056 = w_field_get(g_args, ".length"); if (!_fld1056.ok) { _fbe1050 = _fld1056; goto _fbfail1052; }
-    WRes _cmp1057 = w_cmp_op(">=", _fld1056.val, w_int(3LL), false); if (!_cmp1057.ok) { _fbe1050 = _cmp1057; goto _fbfail1052; }
-    WRes _mat1058 = w_list_at(g_args, w_int(1LL)); if (!_mat1058.ok) { _fbe1050 = _mat1058; goto _fbfail1052; }
-    WVal _wlibDir1059 = _mat1058.val; (void)_wlibDir1059;
-    WRes _mat1060 = w_list_at(g_args, w_int(2LL)); if (!_mat1060.ok) { _fbe1050 = _mat1060; goto _fbfail1052; }
-    WVal _inFile1061 = _mat1060.val; (void)_inFile1061;
-    WVal _ta1062[2] = {_wlibDir1059, _inFile1061};
-    WRes _call1063 = w_call(g_parseCliFile, w_tuple_new(2, _ta1062)); if (!_call1063.ok) { _fbe1050 = _call1063; goto _fbfail1052; }
-    WVal _eqr1064 = _call1063.val;
-    WRes _pt1065 = w_tuple_get(_eqr1064, 0); if (!_pt1065.ok) { _fbe1050 = _pt1065; goto _fbfail1052; }
-    WVal _pOk1066 = _pt1065.val; (void)_pOk1066;
-    WRes _pt1067 = w_tuple_get(_eqr1064, 1); if (!_pt1067.ok) { _fbe1050 = _pt1067; goto _fbfail1052; }
-    WVal _ast1068 = _pt1067.val; (void)_ast1068;
-    WVal _fba1069 = w_unit(); (void)_fba1069;
-    WVal _fbr1070 = w_unit();
-    WRes _fbe1071 = w_fail("fallback exhausted");
-    bool _fbo1072 = false;
-    if (!_fbo1072) {
-    size_t _fbtx1075 = w_tx_begin();
-    WRes _eq1076 = w_eq_or_fail(_pOk1066, w_bool(true)); if (!_eq1076.ok) { _fbe1071 = _eq1076; goto _fbfail1073; }
-    WRes _call1077 = w_call(g_runStaticCheck, _ast1068); if (!_call1077.ok) { _fbe1071 = _call1077; goto _fbfail1073; }
-    WVal _rep1078 = _call1077.val; (void)_rep1078;
-    WVal _fba1079 = w_unit(); (void)_fba1079;
-    WVal _fbr1080 = w_unit();
-    WRes _fbe1081 = w_fail("fallback exhausted");
-    bool _fbo1082 = false;
-    if (!_fbo1082) {
-    size_t _fbtx1085 = w_tx_begin();
-    WRes _fld1086 = w_field_get(_rep1078, ".ok"); if (!_fld1086.ok) { _fbe1081 = _fld1086; goto _fbfail1083; }
-    WRes _eq1087 = w_eq_or_fail(_fld1086.val, w_bool(true)); if (!_eq1087.ok) { _fbe1081 = _eq1087; goto _fbfail1083; }
-    WVal _fba1088 = w_unit(); (void)_fba1088;
-    WVal _fbr1089 = w_unit();
-    WRes _fbe1090 = w_fail("fallback exhausted");
-    bool _fbo1091 = false;
-    if (!_fbo1091) {
-    size_t _fbtx1094 = w_tx_begin();
-    WRes _fld1095 = w_field_get(_rep1078, ".promotedPure"); if (!_fld1095.ok) { _fbe1090 = _fld1095; goto _fbfail1092; }
-    WRes _fld1096 = w_field_get(_fld1095.val, ".length"); if (!_fld1096.ok) { _fbe1090 = _fld1096; goto _fbfail1092; }
-    WRes _cmp1097 = w_cmp_op(">", _fld1096.val, w_int(0LL), false); if (!_cmp1097.ok) { _fbe1090 = _cmp1097; goto _fbfail1092; }
-    WRes _fld1098 = w_field_get(_rep1078, ".promotedPure"); if (!_fld1098.ok) { _fbe1090 = _fld1098; goto _fbfail1092; }
-    WRes _bi1099 = w_str_join(w_str_new(", ", 2), _fld1098.val); if (!_bi1099.ok) { _fbe1090 = _bi1099; goto _fbfail1092; }
-    WRes _add1100 = w_add(w_str_new(" | promoted-pure: ", 18), _bi1099.val); if (!_add1100.ok) { _fbe1090 = _add1100; goto _fbfail1092; }
-    w_tx_commit(_fbtx1094);
-    _fbr1089 = _add1100.val;
-    _fbo1091 = true;
-    goto _fbdone1093;
-    _fbfail1092: ;
-    w_tx_rollback(_fbtx1094);
-    _fbdone1093: ;
+    if (!_fbo1111) return _fbe1110;
+    (void)_fbr1109;
+    g_mode = _fbr1109; (void)g_mode;
+    WVal _cl1121 = w_closure_new(w_runStaticCheck_928, 0, NULL, "runStaticCheck");
+    g_runStaticCheck = _cl1121; (void)g_runStaticCheck;
+    WVal _cl1122 = w_closure_new(w_parseCliSource_930, 0, NULL, "parseCliSource");
+    g_parseCliSource = _cl1122; (void)g_parseCliSource;
+    WVal _cl1123 = w_closure_new(w_parseCliFile_931, 0, NULL, "parseCliFile");
+    g_parseCliFile = _cl1123; (void)g_parseCliFile;
+    WVal _fba1124 = w_unit(); (void)_fba1124;
+    WVal _fbr1125 = w_unit();
+    WRes _fbe1126 = w_fail("fallback exhausted");
+    bool _fbo1127 = false;
+    if (!_fbo1127) {
+    size_t _fbtx1130 = w_tx_begin();
+    WRes _eq1131 = w_eq_or_fail(g_mode, w_str_new("check", 5)); if (!_eq1131.ok) { _fbe1126 = _eq1131; goto _fbfail1128; }
+    WRes _fld1132 = w_field_get(g_args, ".length"); if (!_fld1132.ok) { _fbe1126 = _fld1132; goto _fbfail1128; }
+    WRes _cmp1133 = w_cmp_op(">=", _fld1132.val, w_int(3LL), false); if (!_cmp1133.ok) { _fbe1126 = _cmp1133; goto _fbfail1128; }
+    WRes _mat1134 = w_list_at(g_args, w_int(1LL)); if (!_mat1134.ok) { _fbe1126 = _mat1134; goto _fbfail1128; }
+    WVal _wlibDir1135 = _mat1134.val; (void)_wlibDir1135;
+    WRes _mat1136 = w_list_at(g_args, w_int(2LL)); if (!_mat1136.ok) { _fbe1126 = _mat1136; goto _fbfail1128; }
+    WVal _inFile1137 = _mat1136.val; (void)_inFile1137;
+    WVal _ta1138[2] = {_wlibDir1135, _inFile1137};
+    WRes _call1139 = w_call(g_parseCliFile, w_tuple_new(2, _ta1138)); if (!_call1139.ok) { _fbe1126 = _call1139; goto _fbfail1128; }
+    WVal _eqr1140 = _call1139.val;
+    WRes _pt1141 = w_tuple_get(_eqr1140, 0); if (!_pt1141.ok) { _fbe1126 = _pt1141; goto _fbfail1128; }
+    WVal _pOk1142 = _pt1141.val; (void)_pOk1142;
+    WRes _pt1143 = w_tuple_get(_eqr1140, 1); if (!_pt1143.ok) { _fbe1126 = _pt1143; goto _fbfail1128; }
+    WVal _ast1144 = _pt1143.val; (void)_ast1144;
+    WVal _fba1145 = w_unit(); (void)_fba1145;
+    WVal _fbr1146 = w_unit();
+    WRes _fbe1147 = w_fail("fallback exhausted");
+    bool _fbo1148 = false;
+    if (!_fbo1148) {
+    size_t _fbtx1151 = w_tx_begin();
+    WRes _eq1152 = w_eq_or_fail(_pOk1142, w_bool(true)); if (!_eq1152.ok) { _fbe1147 = _eq1152; goto _fbfail1149; }
+    WRes _call1153 = w_call(g_runStaticCheck, _ast1144); if (!_call1153.ok) { _fbe1147 = _call1153; goto _fbfail1149; }
+    WVal _rep1154 = _call1153.val; (void)_rep1154;
+    WVal _fba1155 = w_unit(); (void)_fba1155;
+    WVal _fbr1156 = w_unit();
+    WRes _fbe1157 = w_fail("fallback exhausted");
+    bool _fbo1158 = false;
+    if (!_fbo1158) {
+    size_t _fbtx1161 = w_tx_begin();
+    WRes _fld1162 = w_field_get(_rep1154, ".ok"); if (!_fld1162.ok) { _fbe1157 = _fld1162; goto _fbfail1159; }
+    WRes _eq1163 = w_eq_or_fail(_fld1162.val, w_bool(true)); if (!_eq1163.ok) { _fbe1157 = _eq1163; goto _fbfail1159; }
+    WVal _fba1164 = w_unit(); (void)_fba1164;
+    WVal _fbr1165 = w_unit();
+    WRes _fbe1166 = w_fail("fallback exhausted");
+    bool _fbo1167 = false;
+    if (!_fbo1167) {
+    size_t _fbtx1170 = w_tx_begin();
+    WRes _fld1171 = w_field_get(_rep1154, ".promotedPure"); if (!_fld1171.ok) { _fbe1166 = _fld1171; goto _fbfail1168; }
+    WRes _fld1172 = w_field_get(_fld1171.val, ".length"); if (!_fld1172.ok) { _fbe1166 = _fld1172; goto _fbfail1168; }
+    WRes _cmp1173 = w_cmp_op(">", _fld1172.val, w_int(0LL), false); if (!_cmp1173.ok) { _fbe1166 = _cmp1173; goto _fbfail1168; }
+    WRes _fld1174 = w_field_get(_rep1154, ".promotedPure"); if (!_fld1174.ok) { _fbe1166 = _fld1174; goto _fbfail1168; }
+    WRes _bi1175 = w_str_join(w_str_new(", ", 2), _fld1174.val); if (!_bi1175.ok) { _fbe1166 = _bi1175; goto _fbfail1168; }
+    WRes _add1176 = w_add(w_str_new(" | promoted-pure: ", 18), _bi1175.val); if (!_add1176.ok) { _fbe1166 = _add1176; goto _fbfail1168; }
+    w_tx_commit(_fbtx1170);
+    _fbr1165 = _add1176.val;
+    _fbo1167 = true;
+    goto _fbdone1169;
+    _fbfail1168: ;
+    w_tx_rollback(_fbtx1170);
+    _fbdone1169: ;
     }
-    if (!_fbo1091) {
-    _fbr1089 = w_str_new("", 0);
-    _fbo1091 = true;
+    if (!_fbo1167) {
+    _fbr1165 = w_str_new("", 0);
+    _fbo1167 = true;
     }
-    if (!_fbo1091) { _fbe1081 = _fbe1090; goto _fbfail1083; }
-    (void)_fbr1089;
-    WVal _promStr1104 = _fbr1089; (void)_promStr1104;
-    WVal _fba1105 = w_unit(); (void)_fba1105;
-    WVal _fbr1106 = w_unit();
-    WRes _fbe1107 = w_fail("fallback exhausted");
-    bool _fbo1108 = false;
-    if (!_fbo1108) {
-    size_t _fbtx1111 = w_tx_begin();
-    WRes _fld1112 = w_field_get(_rep1078, ".totalVerified"); if (!_fld1112.ok) { _fbe1107 = _fld1112; goto _fbfail1109; }
-    WRes _fld1113 = w_field_get(_fld1112.val, ".length"); if (!_fld1113.ok) { _fbe1107 = _fld1113; goto _fbfail1109; }
-    WRes _cmp1114 = w_cmp_op(">", _fld1113.val, w_int(0LL), false); if (!_cmp1114.ok) { _fbe1107 = _cmp1114; goto _fbfail1109; }
-    WRes _fld1115 = w_field_get(_rep1078, ".totalVerified"); if (!_fld1115.ok) { _fbe1107 = _fld1115; goto _fbfail1109; }
-    WRes _fld1116 = w_field_get(_fld1115.val, ".length"); if (!_fld1116.ok) { _fbe1107 = _fld1116; goto _fbfail1109; }
-    WRes _bi1117 = w_to_string(_fld1116.val); if (!_bi1117.ok) { _fbe1107 = _bi1117; goto _fbfail1109; }
-    WRes _add1118 = w_add(w_str_new(" | total-verified: ", 19), _bi1117.val); if (!_add1118.ok) { _fbe1107 = _add1118; goto _fbfail1109; }
-    w_tx_commit(_fbtx1111);
-    _fbr1106 = _add1118.val;
-    _fbo1108 = true;
-    goto _fbdone1110;
-    _fbfail1109: ;
-    w_tx_rollback(_fbtx1111);
-    _fbdone1110: ;
+    if (!_fbo1167) { _fbe1157 = _fbe1166; goto _fbfail1159; }
+    (void)_fbr1165;
+    WVal _promStr1180 = _fbr1165; (void)_promStr1180;
+    WVal _fba1181 = w_unit(); (void)_fba1181;
+    WVal _fbr1182 = w_unit();
+    WRes _fbe1183 = w_fail("fallback exhausted");
+    bool _fbo1184 = false;
+    if (!_fbo1184) {
+    size_t _fbtx1187 = w_tx_begin();
+    WRes _fld1188 = w_field_get(_rep1154, ".totalVerified"); if (!_fld1188.ok) { _fbe1183 = _fld1188; goto _fbfail1185; }
+    WRes _fld1189 = w_field_get(_fld1188.val, ".length"); if (!_fld1189.ok) { _fbe1183 = _fld1189; goto _fbfail1185; }
+    WRes _cmp1190 = w_cmp_op(">", _fld1189.val, w_int(0LL), false); if (!_cmp1190.ok) { _fbe1183 = _cmp1190; goto _fbfail1185; }
+    WRes _fld1191 = w_field_get(_rep1154, ".totalVerified"); if (!_fld1191.ok) { _fbe1183 = _fld1191; goto _fbfail1185; }
+    WRes _fld1192 = w_field_get(_fld1191.val, ".length"); if (!_fld1192.ok) { _fbe1183 = _fld1192; goto _fbfail1185; }
+    WRes _bi1193 = w_to_string(_fld1192.val); if (!_bi1193.ok) { _fbe1183 = _bi1193; goto _fbfail1185; }
+    WRes _add1194 = w_add(w_str_new(" | total-verified: ", 19), _bi1193.val); if (!_add1194.ok) { _fbe1183 = _add1194; goto _fbfail1185; }
+    w_tx_commit(_fbtx1187);
+    _fbr1182 = _add1194.val;
+    _fbo1184 = true;
+    goto _fbdone1186;
+    _fbfail1185: ;
+    w_tx_rollback(_fbtx1187);
+    _fbdone1186: ;
     }
-    if (!_fbo1108) {
-    _fbr1106 = w_str_new("", 0);
-    _fbo1108 = true;
+    if (!_fbo1184) {
+    _fbr1182 = w_str_new("", 0);
+    _fbo1184 = true;
     }
-    if (!_fbo1108) { _fbe1081 = _fbe1107; goto _fbfail1083; }
-    (void)_fbr1106;
-    WVal _totStr1122 = _fbr1106; (void)_totStr1122;
-    WRes _fld1123 = w_field_get(_rep1078, ".universeCount"); if (!_fld1123.ok) { _fbe1081 = _fld1123; goto _fbfail1083; }
-    WRes _bi1124 = w_to_string(_fld1123.val); if (!_bi1124.ok) { _fbe1081 = _bi1124; goto _fbfail1083; }
-    WRes _add1125 = w_add(_promStr1104, w_str_new(")", 1)); if (!_add1125.ok) { _fbe1081 = _add1125; goto _fbfail1083; }
-    WRes _add1126 = w_add(_totStr1122, _add1125.val); if (!_add1126.ok) { _fbe1081 = _add1126; goto _fbfail1083; }
-    WRes _add1127 = w_add(w_str_new(" universe vars", 14), _add1126.val); if (!_add1127.ok) { _fbe1081 = _add1127; goto _fbfail1083; }
-    WRes _add1128 = w_add(_bi1124.val, _add1127.val); if (!_add1128.ok) { _fbe1081 = _add1128; goto _fbfail1083; }
-    WRes _add1129 = w_add(w_str_new("[wombat-c] check OK (", 21), _add1128.val); if (!_add1129.ok) { _fbe1081 = _add1129; goto _fbfail1083; }
-    WRes _bi1130 = w_io_print(_add1129.val); if (!_bi1130.ok) { _fbe1081 = _bi1130; goto _fbfail1083; }
-    w_tx_commit(_fbtx1085);
-    _fbr1080 = w_bool(true);
-    _fbo1082 = true;
-    goto _fbdone1084;
-    _fbfail1083: ;
-    w_tx_rollback(_fbtx1085);
-    _fbdone1084: ;
+    if (!_fbo1184) { _fbe1157 = _fbe1183; goto _fbfail1159; }
+    (void)_fbr1182;
+    WVal _totStr1198 = _fbr1182; (void)_totStr1198;
+    WRes _fld1199 = w_field_get(_rep1154, ".universeCount"); if (!_fld1199.ok) { _fbe1157 = _fld1199; goto _fbfail1159; }
+    WRes _bi1200 = w_to_string(_fld1199.val); if (!_bi1200.ok) { _fbe1157 = _bi1200; goto _fbfail1159; }
+    WRes _add1201 = w_add(_promStr1180, w_str_new(")", 1)); if (!_add1201.ok) { _fbe1157 = _add1201; goto _fbfail1159; }
+    WRes _add1202 = w_add(_totStr1198, _add1201.val); if (!_add1202.ok) { _fbe1157 = _add1202; goto _fbfail1159; }
+    WRes _add1203 = w_add(w_str_new(" universe vars", 14), _add1202.val); if (!_add1203.ok) { _fbe1157 = _add1203; goto _fbfail1159; }
+    WRes _add1204 = w_add(_bi1200.val, _add1203.val); if (!_add1204.ok) { _fbe1157 = _add1204; goto _fbfail1159; }
+    WRes _add1205 = w_add(w_str_new("[wombat-c] check OK (", 21), _add1204.val); if (!_add1205.ok) { _fbe1157 = _add1205; goto _fbfail1159; }
+    WRes _bi1206 = w_io_print(_add1205.val); if (!_bi1206.ok) { _fbe1157 = _bi1206; goto _fbfail1159; }
+    w_tx_commit(_fbtx1161);
+    _fbr1156 = w_bool(true);
+    _fbo1158 = true;
+    goto _fbdone1160;
+    _fbfail1159: ;
+    w_tx_rollback(_fbtx1161);
+    _fbdone1160: ;
     }
-    if (!_fbo1082) {
-    _fbr1080 = w_bool(false);
-    _fbo1082 = true;
+    if (!_fbo1158) {
+    _fbr1156 = w_bool(false);
+    _fbo1158 = true;
     }
-    if (!_fbo1082) { _fbe1071 = _fbe1081; goto _fbfail1073; }
-    (void)_fbr1080;
-    w_tx_commit(_fbtx1075);
-    _fbr1070 = _fbr1080;
-    _fbo1072 = true;
-    goto _fbdone1074;
-    _fbfail1073: ;
-    w_tx_rollback(_fbtx1075);
-    _fbdone1074: ;
+    if (!_fbo1158) { _fbe1147 = _fbe1157; goto _fbfail1149; }
+    (void)_fbr1156;
+    w_tx_commit(_fbtx1151);
+    _fbr1146 = _fbr1156;
+    _fbo1148 = true;
+    goto _fbdone1150;
+    _fbfail1149: ;
+    w_tx_rollback(_fbtx1151);
+    _fbdone1150: ;
     }
-    if (!_fbo1072) {
-    _fbr1070 = w_bool(false);
-    _fbo1072 = true;
+    if (!_fbo1148) {
+    _fbr1146 = w_bool(false);
+    _fbo1148 = true;
     }
-    if (!_fbo1072) { _fbe1050 = _fbe1071; goto _fbfail1052; }
-    (void)_fbr1070;
-    w_tx_commit(_fbtx1054);
-    _fbr1049 = _fbr1070;
-    _fbo1051 = true;
-    goto _fbdone1053;
-    _fbfail1052: ;
-    w_tx_rollback(_fbtx1054);
-    _fbdone1053: ;
+    if (!_fbo1148) { _fbe1126 = _fbe1147; goto _fbfail1128; }
+    (void)_fbr1146;
+    w_tx_commit(_fbtx1130);
+    _fbr1125 = _fbr1146;
+    _fbo1127 = true;
+    goto _fbdone1129;
+    _fbfail1128: ;
+    w_tx_rollback(_fbtx1130);
+    _fbdone1129: ;
     }
-    if (!_fbo1051) {
-    size_t _fbtx1139 = w_tx_begin();
-    WRes _eq1140 = w_eq_or_fail(g_mode, w_str_new("lint", 4)); if (!_eq1140.ok) { _fbe1050 = _eq1140; goto _fbfail1137; }
-    WRes _fld1141 = w_field_get(g_args, ".length"); if (!_fld1141.ok) { _fbe1050 = _fld1141; goto _fbfail1137; }
-    WRes _cmp1142 = w_cmp_op(">=", _fld1141.val, w_int(3LL), false); if (!_cmp1142.ok) { _fbe1050 = _cmp1142; goto _fbfail1137; }
-    WRes _mat1143 = w_list_at(g_args, w_int(1LL)); if (!_mat1143.ok) { _fbe1050 = _mat1143; goto _fbfail1137; }
-    WVal _wlibDir1144 = _mat1143.val; (void)_wlibDir1144;
-    WRes _mat1145 = w_list_at(g_args, w_int(2LL)); if (!_mat1145.ok) { _fbe1050 = _mat1145; goto _fbfail1137; }
-    WVal _inFile1146 = _mat1145.val; (void)_inFile1146;
-    WRes _bi1147 = w_io_path_abs(_inFile1146); if (!_bi1147.ok) { _fbe1050 = _bi1147; goto _fbfail1137; }
-    WVal _abs1148 = _bi1147.val; (void)_abs1148;
-    WVal _fba1149 = w_unit(); (void)_fba1149;
-    WVal _fbr1150 = w_unit();
-    WRes _fbe1151 = w_fail("fallback exhausted");
-    bool _fbo1152 = false;
-    if (!_fbo1152) {
-    size_t _fbtx1155 = w_tx_begin();
-    WRes _bi1156 = w_io_file_exists(_abs1148); if (!_bi1156.ok) { _fbe1151 = _bi1156; goto _fbfail1153; }
-    WRes _eq1157 = w_eq_or_fail(_bi1156.val, w_bool(false)); if (!_eq1157.ok) { _fbe1151 = _eq1157; goto _fbfail1153; }
-    WRes _add1158 = w_add(w_str_new("[wombat-c] file not found: ", 27), _inFile1146); if (!_add1158.ok) { _fbe1151 = _add1158; goto _fbfail1153; }
-    WRes _bi1159 = w_io_eprint(_add1158.val); if (!_bi1159.ok) { _fbe1151 = _bi1159; goto _fbfail1153; }
-    w_tx_commit(_fbtx1155);
-    _fbr1150 = w_bool(false);
-    _fbo1152 = true;
-    goto _fbdone1154;
-    _fbfail1153: ;
-    w_tx_rollback(_fbtx1155);
-    _fbdone1154: ;
+    if (!_fbo1127) {
+    size_t _fbtx1215 = w_tx_begin();
+    WRes _eq1216 = w_eq_or_fail(g_mode, w_str_new("lint", 4)); if (!_eq1216.ok) { _fbe1126 = _eq1216; goto _fbfail1213; }
+    WRes _fld1217 = w_field_get(g_args, ".length"); if (!_fld1217.ok) { _fbe1126 = _fld1217; goto _fbfail1213; }
+    WRes _cmp1218 = w_cmp_op(">=", _fld1217.val, w_int(3LL), false); if (!_cmp1218.ok) { _fbe1126 = _cmp1218; goto _fbfail1213; }
+    WRes _mat1219 = w_list_at(g_args, w_int(1LL)); if (!_mat1219.ok) { _fbe1126 = _mat1219; goto _fbfail1213; }
+    WVal _wlibDir1220 = _mat1219.val; (void)_wlibDir1220;
+    WRes _mat1221 = w_list_at(g_args, w_int(2LL)); if (!_mat1221.ok) { _fbe1126 = _mat1221; goto _fbfail1213; }
+    WVal _inFile1222 = _mat1221.val; (void)_inFile1222;
+    WRes _bi1223 = w_io_path_abs(_inFile1222); if (!_bi1223.ok) { _fbe1126 = _bi1223; goto _fbfail1213; }
+    WVal _abs1224 = _bi1223.val; (void)_abs1224;
+    WVal _fba1225 = w_unit(); (void)_fba1225;
+    WVal _fbr1226 = w_unit();
+    WRes _fbe1227 = w_fail("fallback exhausted");
+    bool _fbo1228 = false;
+    if (!_fbo1228) {
+    size_t _fbtx1231 = w_tx_begin();
+    WRes _bi1232 = w_io_file_exists(_abs1224); if (!_bi1232.ok) { _fbe1227 = _bi1232; goto _fbfail1229; }
+    WRes _eq1233 = w_eq_or_fail(_bi1232.val, w_bool(false)); if (!_eq1233.ok) { _fbe1227 = _eq1233; goto _fbfail1229; }
+    WRes _add1234 = w_add(w_str_new("[wombat-c] file not found: ", 27), _inFile1222); if (!_add1234.ok) { _fbe1227 = _add1234; goto _fbfail1229; }
+    WRes _bi1235 = w_io_eprint(_add1234.val); if (!_bi1235.ok) { _fbe1227 = _bi1235; goto _fbfail1229; }
+    w_tx_commit(_fbtx1231);
+    _fbr1226 = w_bool(false);
+    _fbo1228 = true;
+    goto _fbdone1230;
+    _fbfail1229: ;
+    w_tx_rollback(_fbtx1231);
+    _fbdone1230: ;
     }
-    if (!_fbo1152) {
-    WRes _bi1163 = w_io_read_file(_abs1148); if (!_bi1163.ok) { _fbe1151 = _bi1163; goto _fbfail1160; }
-    WVal _src1164 = _bi1163.val; (void)_src1164;
-    WVal _ta1165[3] = {_wlibDir1144, _abs1148, _src1164};
-    WRes _call1166 = w_call(g_parseCliSource, w_tuple_new(3, _ta1165)); if (!_call1166.ok) { _fbe1151 = _call1166; goto _fbfail1160; }
-    WVal _eqr1167 = _call1166.val;
-    WRes _pt1168 = w_tuple_get(_eqr1167, 0); if (!_pt1168.ok) { _fbe1151 = _pt1168; goto _fbfail1160; }
-    WVal _pOk1169 = _pt1168.val; (void)_pOk1169;
-    WRes _pt1170 = w_tuple_get(_eqr1167, 1); if (!_pt1170.ok) { _fbe1151 = _pt1170; goto _fbfail1160; }
-    WVal _ast1171 = _pt1170.val; (void)_ast1171;
-    WVal _fba1172 = w_unit(); (void)_fba1172;
-    WVal _fbr1173 = w_unit();
-    WRes _fbe1174 = w_fail("fallback exhausted");
-    bool _fbo1175 = false;
-    if (!_fbo1175) {
-    size_t _fbtx1178 = w_tx_begin();
-    WRes _eq1179 = w_eq_or_fail(_pOk1169, w_bool(true)); if (!_eq1179.ok) { _fbe1174 = _eq1179; goto _fbfail1176; }
-    WVal _ta1180[3] = {_ast1171, _abs1148, _src1164};
-    WRes _call1181 = w_call(g_lintAst, w_tuple_new(3, _ta1180)); if (!_call1181.ok) { _fbe1174 = _call1181; goto _fbfail1176; }
-    WVal _diags1182 = _call1181.val; (void)_diags1182;
-    WVal _fba1183 = w_unit(); (void)_fba1183;
-    WVal _fbr1184 = w_unit();
-    WRes _fbe1185 = w_fail("fallback exhausted");
-    bool _fbo1186 = false;
-    if (!_fbo1186) {
-    size_t _fbtx1189 = w_tx_begin();
-    WRes _fld1190 = w_field_get(_diags1182, ".length"); if (!_fld1190.ok) { _fbe1185 = _fld1190; goto _fbfail1187; }
-    WRes _eq1191 = w_eq_or_fail(_fld1190.val, w_int(0LL)); if (!_eq1191.ok) { _fbe1185 = _eq1191; goto _fbfail1187; }
-    WRes _bi1192 = w_io_print(w_str_new("[lint] OK (0 precedence/bracketing warnings)", 44)); if (!_bi1192.ok) { _fbe1185 = _bi1192; goto _fbfail1187; }
-    w_tx_commit(_fbtx1189);
-    _fbr1184 = w_bool(true);
-    _fbo1186 = true;
-    goto _fbdone1188;
-    _fbfail1187: ;
-    w_tx_rollback(_fbtx1189);
-    _fbdone1188: ;
+    if (!_fbo1228) {
+    WRes _bi1239 = w_io_read_file(_abs1224); if (!_bi1239.ok) { _fbe1227 = _bi1239; goto _fbfail1236; }
+    WVal _src1240 = _bi1239.val; (void)_src1240;
+    WVal _ta1241[3] = {_wlibDir1220, _abs1224, _src1240};
+    WRes _call1242 = w_call(g_parseCliSource, w_tuple_new(3, _ta1241)); if (!_call1242.ok) { _fbe1227 = _call1242; goto _fbfail1236; }
+    WVal _eqr1243 = _call1242.val;
+    WRes _pt1244 = w_tuple_get(_eqr1243, 0); if (!_pt1244.ok) { _fbe1227 = _pt1244; goto _fbfail1236; }
+    WVal _pOk1245 = _pt1244.val; (void)_pOk1245;
+    WRes _pt1246 = w_tuple_get(_eqr1243, 1); if (!_pt1246.ok) { _fbe1227 = _pt1246; goto _fbfail1236; }
+    WVal _ast1247 = _pt1246.val; (void)_ast1247;
+    WVal _fba1248 = w_unit(); (void)_fba1248;
+    WVal _fbr1249 = w_unit();
+    WRes _fbe1250 = w_fail("fallback exhausted");
+    bool _fbo1251 = false;
+    if (!_fbo1251) {
+    size_t _fbtx1254 = w_tx_begin();
+    WRes _eq1255 = w_eq_or_fail(_pOk1245, w_bool(true)); if (!_eq1255.ok) { _fbe1250 = _eq1255; goto _fbfail1252; }
+    WVal _ta1256[3] = {_ast1247, _abs1224, _src1240};
+    WRes _call1257 = w_call(g_lintAst, w_tuple_new(3, _ta1256)); if (!_call1257.ok) { _fbe1250 = _call1257; goto _fbfail1252; }
+    WVal _diags1258 = _call1257.val; (void)_diags1258;
+    WVal _fba1259 = w_unit(); (void)_fba1259;
+    WVal _fbr1260 = w_unit();
+    WRes _fbe1261 = w_fail("fallback exhausted");
+    bool _fbo1262 = false;
+    if (!_fbo1262) {
+    size_t _fbtx1265 = w_tx_begin();
+    WRes _fld1266 = w_field_get(_diags1258, ".length"); if (!_fld1266.ok) { _fbe1261 = _fld1266; goto _fbfail1263; }
+    WRes _eq1267 = w_eq_or_fail(_fld1266.val, w_int(0LL)); if (!_eq1267.ok) { _fbe1261 = _eq1267; goto _fbfail1263; }
+    WRes _bi1268 = w_io_print(w_str_new("[lint] OK (0 precedence/bracketing warnings)", 44)); if (!_bi1268.ok) { _fbe1261 = _bi1268; goto _fbfail1263; }
+    w_tx_commit(_fbtx1265);
+    _fbr1260 = w_bool(true);
+    _fbo1262 = true;
+    goto _fbdone1264;
+    _fbfail1263: ;
+    w_tx_rollback(_fbtx1265);
+    _fbdone1264: ;
     }
-    if (!_fbo1186) {
-    WRes _fdi1196 = w_deref(_diags1182); if (!_fdi1196.ok) { _fbe1185 = _fdi1196; goto _fbfail1193; }
-    if (_fdi1196.val.tag == W_LIST) {
-    WList *_fl1197 = _fdi1196.val.as.list;
-    for (size_t _fi1198 = 0; _fi1198 < _fl1197->len; _fi1198++) {
-    WVal _fit1199 = w_list_get_unchecked(_fl1197, _fi1198); (void)_fit1199;
-    WVal _d1200 = _fit1199; (void)_d1200;
-    WRes _call1201 = w_call(g_lintDiagDisplay, _d1200); if (!_call1201.ok) { _fbe1185 = _call1201; goto _fbfail1193; }
-    WRes _bi1202 = w_io_print(_call1201.val); if (!_bi1202.ok) { _fbe1185 = _bi1202; goto _fbfail1193; }
-    }
-    } else {
-    WVal _cl1203 = w_closure_new(w_for_body_932, 0, NULL, "for_body");
-    WRes _for1204 = w_for_each(_fdi1196.val, _cl1203); if (!_for1204.ok) { _fbe1185 = _for1204; goto _fbfail1193; }
-    }
-    _fbr1184 = w_bool(false);
-    _fbo1186 = true;
-    goto _fbdone1194;
-    _fbfail1193: ;
-    _fbdone1194: ;
-    }
-    if (!_fbo1186) { _fbe1174 = _fbe1185; goto _fbfail1176; }
-    (void)_fbr1184;
-    w_tx_commit(_fbtx1178);
-    _fbr1173 = _fbr1184;
-    _fbo1175 = true;
-    goto _fbdone1177;
-    _fbfail1176: ;
-    w_tx_rollback(_fbtx1178);
-    _fbdone1177: ;
-    }
-    if (!_fbo1175) {
-    _fbr1173 = w_bool(false);
-    _fbo1175 = true;
-    }
-    if (!_fbo1175) { _fbe1151 = _fbe1174; goto _fbfail1160; }
-    (void)_fbr1173;
-    _fbr1150 = _fbr1173;
-    _fbo1152 = true;
-    goto _fbdone1161;
-    _fbfail1160: ;
-    _fbdone1161: ;
-    }
-    if (!_fbo1152) { _fbe1050 = _fbe1151; goto _fbfail1137; }
-    (void)_fbr1150;
-    w_tx_commit(_fbtx1139);
-    _fbr1049 = _fbr1150;
-    _fbo1051 = true;
-    goto _fbdone1138;
-    _fbfail1137: ;
-    w_tx_rollback(_fbtx1139);
-    _fbdone1138: ;
-    }
-    if (!_fbo1051) {
-    size_t _fbtx1210 = w_tx_begin();
-    WVal _fba1211 = w_unit(); (void)_fba1211;
-    WVal _fbr1212 = w_unit();
-    WRes _fbe1213 = w_fail("fallback exhausted");
-    bool _fbo1214 = false;
-    if (!_fbo1214) {
-    size_t _fbtx1217 = w_tx_begin();
-    WRes _eq1218 = w_eq_or_fail(g_mode, w_str_new("check-proofs", 12)); if (!_eq1218.ok) { _fbe1213 = _eq1218; goto _fbfail1215; }
-    w_tx_commit(_fbtx1217);
-    _fbr1212 = w_bool(true);
-    _fbo1214 = true;
-    goto _fbdone1216;
-    _fbfail1215: ;
-    w_tx_rollback(_fbtx1217);
-    _fbdone1216: ;
-    }
-    if (!_fbo1214) {
-    size_t _fbtx1221 = w_tx_begin();
-    WRes _eq1222 = w_eq_or_fail(g_mode, w_str_new("strict-proofs", 13)); if (!_eq1222.ok) { _fbe1213 = _eq1222; goto _fbfail1219; }
-    w_tx_commit(_fbtx1221);
-    _fbr1212 = w_bool(true);
-    _fbo1214 = true;
-    goto _fbdone1220;
-    _fbfail1219: ;
-    w_tx_rollback(_fbtx1221);
-    _fbdone1220: ;
-    }
-    if (!_fbo1214) {
-    _fbr1212 = w_bool(false);
-    _fbo1214 = true;
-    }
-    if (!_fbo1214) { _fbe1050 = _fbe1213; goto _fbfail1208; }
-    (void)_fbr1212;
-    WRes _eq1226 = w_eq_or_fail(_fbr1212, w_bool(true)); if (!_eq1226.ok) { _fbe1050 = _eq1226; goto _fbfail1208; }
-    WRes _fld1227 = w_field_get(g_args, ".length"); if (!_fld1227.ok) { _fbe1050 = _fld1227; goto _fbfail1208; }
-    WRes _cmp1228 = w_cmp_op(">=", _fld1227.val, w_int(3LL), false); if (!_cmp1228.ok) { _fbe1050 = _cmp1228; goto _fbfail1208; }
-    WRes _mat1229 = w_list_at(g_args, w_int(1LL)); if (!_mat1229.ok) { _fbe1050 = _mat1229; goto _fbfail1208; }
-    WVal _wlibDir1230 = _mat1229.val; (void)_wlibDir1230;
-    WRes _mat1231 = w_list_at(g_args, w_int(2LL)); if (!_mat1231.ok) { _fbe1050 = _mat1231; goto _fbfail1208; }
-    WVal _inFile1232 = _mat1231.val; (void)_inFile1232;
-    WVal _ta1233[2] = {_wlibDir1230, _inFile1232};
-    WRes _call1234 = w_call(g_parseCliFile, w_tuple_new(2, _ta1233)); if (!_call1234.ok) { _fbe1050 = _call1234; goto _fbfail1208; }
-    WVal _eqr1235 = _call1234.val;
-    WRes _pt1236 = w_tuple_get(_eqr1235, 0); if (!_pt1236.ok) { _fbe1050 = _pt1236; goto _fbfail1208; }
-    WVal _pOk1237 = _pt1236.val; (void)_pOk1237;
-    WRes _pt1238 = w_tuple_get(_eqr1235, 1); if (!_pt1238.ok) { _fbe1050 = _pt1238; goto _fbfail1208; }
-    WVal _ast1239 = _pt1238.val; (void)_ast1239;
-    WVal _fba1240 = w_unit(); (void)_fba1240;
-    WVal _fbr1241 = w_unit();
-    WRes _fbe1242 = w_fail("fallback exhausted");
-    bool _fbo1243 = false;
-    if (!_fbo1243) {
-    size_t _fbtx1246 = w_tx_begin();
-    uint32_t _fbown1247 = w_new_owner(0, false);
-    WRes _eq1248 = w_eq_or_fail(_pOk1237, w_bool(true)); if (!_eq1248.ok) { _fbe1242 = _eq1248; goto _fbfail1244; }
-    WRes _call1249 = w_call(g_checkAstProofs, _ast1239); if (!_call1249.ok) { _fbe1242 = _call1249; goto _fbfail1244; }
-    WVal _rep1250 = _call1249.val; (void)_rep1250;
-    WRes _fld1251 = w_field_get(_rep1250, ".theorems"); if (!_fld1251.ok) { _fbe1242 = _fld1251; goto _fbfail1244; }
-    WRes _fld1252 = w_field_get(_fld1251.val, ".length"); if (!_fld1252.ok) { _fbe1242 = _fld1252; goto _fbfail1244; }
-    WVal _nTotal1253 = _fld1252.val; (void)_nTotal1253;
-    WRes _al1254 = w_alloc(W_LT_LOCAL, _fbown1247, true, w_int(0LL), false); if (!_al1254.ok) { _fbe1242 = _al1254; goto _fbfail1244; }
-    WVal _nComp1255 = _al1254.val; (void)_nComp1255;
-    WRes _fld1256 = w_field_get(_rep1250, ".theorems"); if (!_fld1256.ok) { _fbe1242 = _fld1256; goto _fbfail1244; }
-    WRes _fdi1257 = w_deref(_fld1256.val); if (!_fdi1257.ok) { _fbe1242 = _fdi1257; goto _fbfail1244; }
-    if (_fdi1257.val.tag == W_LIST) {
-    WList *_fl1258 = _fdi1257.val.as.list;
-    for (size_t _fi1259 = 0; _fi1259 < _fl1258->len; _fi1259++) {
-    WVal _fit1260 = w_list_get_unchecked(_fl1258, _fi1259); (void)_fit1260;
-    WVal _t1261 = _fit1260; (void)_t1261;
-    WVal _fba1262 = w_unit(); (void)_fba1262;
-    WVal _fbr1263 = w_unit();
-    WRes _fbe1264 = w_fail("fallback exhausted");
-    bool _fbo1265 = false;
-    if (!_fbo1265) {
-    size_t _fbtx1268 = w_tx_begin();
-    WRes _fld1269 = w_field_get(_t1261, ".complete"); if (!_fld1269.ok) { _fbe1264 = _fld1269; goto _fbfail1266; }
-    WRes _eq1270 = w_eq_or_fail(_fld1269.val, w_bool(true)); if (!_eq1270.ok) { _fbe1264 = _eq1270; goto _fbfail1266; }
-    WRes _cwr1271 = w_compound_assign("+", _nComp1255, w_int(1LL)); if (!_cwr1271.ok) { _fbe1264 = _cwr1271; goto _fbfail1266; }
-    w_tx_commit(_fbtx1268);
-    _fbr1263 = _cwr1271.val;
-    _fbo1265 = true;
-    goto _fbdone1267;
-    _fbfail1266: ;
-    w_tx_rollback(_fbtx1268);
-    _fbdone1267: ;
-    }
-    if (!_fbo1265) {
-    _fbr1263 = w_unit();
-    _fbo1265 = true;
-    }
-    if (!_fbo1265) { _fbe1242 = _fbe1264; goto _fbfail1244; }
-    (void)_fbr1263;
+    if (!_fbo1262) {
+    WRes _fdi1272 = w_deref(_diags1258); if (!_fdi1272.ok) { _fbe1261 = _fdi1272; goto _fbfail1269; }
+    if (_fdi1272.val.tag == W_LIST) {
+    WList *_fl1273 = _fdi1272.val.as.list;
+    for (size_t _fi1274 = 0; _fi1274 < _fl1273->len; _fi1274++) {
+    WVal _fit1275 = w_list_get_unchecked(_fl1273, _fi1274); (void)_fit1275;
+    WVal _d1276 = _fit1275; (void)_d1276;
+    WRes _call1277 = w_call(g_lintDiagDisplay, _d1276); if (!_call1277.ok) { _fbe1261 = _call1277; goto _fbfail1269; }
+    WRes _bi1278 = w_io_print(_call1277.val); if (!_bi1278.ok) { _fbe1261 = _bi1278; goto _fbfail1269; }
     }
     } else {
-    WVal _cl1275 = w_closure_new_empty(w_for_body_933, 1, "for_body");
-    _cl1275.as.cl->env[0] = _nComp1255;
-    WRes _for1277 = w_for_each(_fdi1257.val, _cl1275); if (!_for1277.ok) { _fbe1242 = _for1277; goto _fbfail1244; }
+    WVal _cl1279 = w_closure_new(w_for_body_932, 0, NULL, "for_body");
+    WRes _for1280 = w_for_each(_fdi1272.val, _cl1279); if (!_for1280.ok) { _fbe1261 = _for1280; goto _fbfail1269; }
     }
-    WVal _fba1278 = w_unit(); (void)_fba1278;
-    WVal _fbr1279 = w_unit();
-    WRes _fbe1280 = w_fail("fallback exhausted");
-    bool _fbo1281 = false;
-    if (!_fbo1281) {
-    size_t _fbtx1284 = w_tx_begin();
-    WRes _fld1285 = w_field_get(_rep1250, ".ok"); if (!_fld1285.ok) { _fbe1280 = _fld1285; goto _fbfail1282; }
-    WRes _eq1286 = w_eq_or_fail(_fld1285.val, w_bool(false)); if (!_eq1286.ok) { _fbe1280 = _eq1286; goto _fbfail1282; }
-    WRes _fld1287 = w_field_get(_rep1250, ".errors"); if (!_fld1287.ok) { _fbe1280 = _fld1287; goto _fbfail1282; }
-    WRes _fdi1288 = w_deref(_fld1287.val); if (!_fdi1288.ok) { _fbe1280 = _fdi1288; goto _fbfail1282; }
-    if (_fdi1288.val.tag == W_LIST) {
-    WList *_fl1289 = _fdi1288.val.as.list;
-    for (size_t _fi1290 = 0; _fi1290 < _fl1289->len; _fi1290++) {
-    WVal _fit1291 = w_list_get_unchecked(_fl1289, _fi1290); (void)_fit1291;
-    WVal _e1292 = _fit1291; (void)_e1292;
-    WRes _add1293 = w_add(w_str_new("[proofs] ERROR: ", 16), _e1292); if (!_add1293.ok) { _fbe1280 = _add1293; goto _fbfail1282; }
-    WRes _bi1294 = w_io_eprint(_add1293.val); if (!_bi1294.ok) { _fbe1280 = _bi1294; goto _fbfail1282; }
+    _fbr1260 = w_bool(false);
+    _fbo1262 = true;
+    goto _fbdone1270;
+    _fbfail1269: ;
+    _fbdone1270: ;
     }
-    } else {
-    WVal _cl1295 = w_closure_new(w_for_body_934, 0, NULL, "for_body");
-    WRes _for1296 = w_for_each(_fdi1288.val, _cl1295); if (!_for1296.ok) { _fbe1280 = _for1296; goto _fbfail1282; }
+    if (!_fbo1262) { _fbe1250 = _fbe1261; goto _fbfail1252; }
+    (void)_fbr1260;
+    w_tx_commit(_fbtx1254);
+    _fbr1249 = _fbr1260;
+    _fbo1251 = true;
+    goto _fbdone1253;
+    _fbfail1252: ;
+    w_tx_rollback(_fbtx1254);
+    _fbdone1253: ;
     }
-    w_tx_commit(_fbtx1284);
-    _fbr1279 = w_bool(false);
-    _fbo1281 = true;
-    goto _fbdone1283;
-    _fbfail1282: ;
-    w_tx_rollback(_fbtx1284);
-    _fbdone1283: ;
+    if (!_fbo1251) {
+    _fbr1249 = w_bool(false);
+    _fbo1251 = true;
     }
-    if (!_fbo1281) {
-    WRes _fld1300 = w_field_get(_nComp1255, ".get"); if (!_fld1300.ok) { _fbe1280 = _fld1300; goto _fbfail1297; }
-    WRes _bi1301 = w_to_string(_fld1300.val); if (!_bi1301.ok) { _fbe1280 = _bi1301; goto _fbfail1297; }
-    WRes _bi1302 = w_to_string(_nTotal1253); if (!_bi1302.ok) { _fbe1280 = _bi1302; goto _fbfail1297; }
-    WRes _fld1303 = w_field_get(_rep1250, ".holes"); if (!_fld1303.ok) { _fbe1280 = _fld1303; goto _fbfail1297; }
-    WRes _fld1304 = w_field_get(_fld1303.val, ".length"); if (!_fld1304.ok) { _fbe1280 = _fld1304; goto _fbfail1297; }
-    WRes _bi1305 = w_to_string(_fld1304.val); if (!_bi1305.ok) { _fbe1280 = _bi1305; goto _fbfail1297; }
-    WRes _add1306 = w_add(_bi1305.val, w_str_new(" $TBS hole(s))", 14)); if (!_add1306.ok) { _fbe1280 = _add1306; goto _fbfail1297; }
-    WRes _add1307 = w_add(w_str_new(" theorems complete, ", 20), _add1306.val); if (!_add1307.ok) { _fbe1280 = _add1307; goto _fbfail1297; }
-    WRes _add1308 = w_add(_bi1302.val, _add1307.val); if (!_add1308.ok) { _fbe1280 = _add1308; goto _fbfail1297; }
-    WRes _add1309 = w_add(w_str_new("/", 1), _add1308.val); if (!_add1309.ok) { _fbe1280 = _add1309; goto _fbfail1297; }
-    WRes _add1310 = w_add(_bi1301.val, _add1309.val); if (!_add1310.ok) { _fbe1280 = _add1310; goto _fbfail1297; }
-    WRes _add1311 = w_add(w_str_new("[proofs] OK (", 13), _add1310.val); if (!_add1311.ok) { _fbe1280 = _add1311; goto _fbfail1297; }
-    WRes _bi1312 = w_io_print(_add1311.val); if (!_bi1312.ok) { _fbe1280 = _bi1312; goto _fbfail1297; }
-    WVal _fba1313 = w_unit(); (void)_fba1313;
-    WVal _fbr1314 = w_unit();
-    WRes _fbe1315 = w_fail("fallback exhausted");
-    bool _fbo1316 = false;
-    if (!_fbo1316) {
-    size_t _fbtx1319 = w_tx_begin();
-    WRes _eq1320 = w_eq_or_fail(g_mode, w_str_new("strict-proofs", 13)); if (!_eq1320.ok) { _fbe1315 = _eq1320; goto _fbfail1317; }
-    WRes _fld1321 = w_field_get(_rep1250, ".holes"); if (!_fld1321.ok) { _fbe1315 = _fld1321; goto _fbfail1317; }
-    WRes _fld1322 = w_field_get(_fld1321.val, ".length"); if (!_fld1322.ok) { _fbe1315 = _fld1322; goto _fbfail1317; }
-    WRes _cmp1323 = w_cmp_op(">", _fld1322.val, w_int(0LL), false); if (!_cmp1323.ok) { _fbe1315 = _cmp1323; goto _fbfail1317; }
-    WRes _fld1324 = w_field_get(_rep1250, ".holes"); if (!_fld1324.ok) { _fbe1315 = _fld1324; goto _fbfail1317; }
-    WRes _fdi1325 = w_deref(_fld1324.val); if (!_fdi1325.ok) { _fbe1315 = _fdi1325; goto _fbfail1317; }
-    if (_fdi1325.val.tag == W_LIST) {
-    WList *_fl1326 = _fdi1325.val.as.list;
-    for (size_t _fi1327 = 0; _fi1327 < _fl1326->len; _fi1327++) {
-    WVal _fit1328 = w_list_get_unchecked(_fl1326, _fi1327); (void)_fit1328;
-    WVal _h1329 = _fit1328; (void)_h1329;
-    WRes _fld1330 = w_field_get(_h1329, ".theorem"); if (!_fld1330.ok) { _fbe1315 = _fld1330; goto _fbfail1317; }
-    WRes _fld1331 = w_field_get(_h1329, ".location"); if (!_fld1331.ok) { _fbe1315 = _fld1331; goto _fbfail1317; }
-    WRes _fld1332 = w_field_get(_h1329, ".expected"); if (!_fld1332.ok) { _fbe1315 = _fld1332; goto _fbfail1317; }
-    WRes _add1333 = w_add(w_str_new("): ", 3), _fld1332.val); if (!_add1333.ok) { _fbe1315 = _add1333; goto _fbfail1317; }
-    WRes _add1334 = w_add(_fld1331.val, _add1333.val); if (!_add1334.ok) { _fbe1315 = _add1334; goto _fbfail1317; }
-    WRes _add1335 = w_add(w_str_new(" (", 2), _add1334.val); if (!_add1335.ok) { _fbe1315 = _add1335; goto _fbfail1317; }
-    WRes _add1336 = w_add(_fld1330.val, _add1335.val); if (!_add1336.ok) { _fbe1315 = _add1336; goto _fbfail1317; }
-    WRes _add1337 = w_add(w_str_new("[proofs] HOLE in ", 17), _add1336.val); if (!_add1337.ok) { _fbe1315 = _add1337; goto _fbfail1317; }
-    WRes _bi1338 = w_io_eprint(_add1337.val); if (!_bi1338.ok) { _fbe1315 = _bi1338; goto _fbfail1317; }
+    if (!_fbo1251) { _fbe1227 = _fbe1250; goto _fbfail1236; }
+    (void)_fbr1249;
+    _fbr1226 = _fbr1249;
+    _fbo1228 = true;
+    goto _fbdone1237;
+    _fbfail1236: ;
+    _fbdone1237: ;
     }
-    } else {
-    WVal _cl1339 = w_closure_new(w_for_body_935, 0, NULL, "for_body");
-    WRes _for1340 = w_for_each(_fdi1325.val, _cl1339); if (!_for1340.ok) { _fbe1315 = _for1340; goto _fbfail1317; }
+    if (!_fbo1228) { _fbe1126 = _fbe1227; goto _fbfail1213; }
+    (void)_fbr1226;
+    w_tx_commit(_fbtx1215);
+    _fbr1125 = _fbr1226;
+    _fbo1127 = true;
+    goto _fbdone1214;
+    _fbfail1213: ;
+    w_tx_rollback(_fbtx1215);
+    _fbdone1214: ;
     }
-    w_tx_commit(_fbtx1319);
-    _fbr1314 = w_bool(false);
-    _fbo1316 = true;
-    goto _fbdone1318;
-    _fbfail1317: ;
-    w_tx_rollback(_fbtx1319);
-    _fbdone1318: ;
+    if (!_fbo1127) {
+    size_t _fbtx1286 = w_tx_begin();
+    WVal _fba1287 = w_unit(); (void)_fba1287;
+    WVal _fbr1288 = w_unit();
+    WRes _fbe1289 = w_fail("fallback exhausted");
+    bool _fbo1290 = false;
+    if (!_fbo1290) {
+    size_t _fbtx1293 = w_tx_begin();
+    WRes _eq1294 = w_eq_or_fail(g_mode, w_str_new("check-proofs", 12)); if (!_eq1294.ok) { _fbe1289 = _eq1294; goto _fbfail1291; }
+    w_tx_commit(_fbtx1293);
+    _fbr1288 = w_bool(true);
+    _fbo1290 = true;
+    goto _fbdone1292;
+    _fbfail1291: ;
+    w_tx_rollback(_fbtx1293);
+    _fbdone1292: ;
     }
-    if (!_fbo1316) {
-    _fbr1314 = w_bool(true);
-    _fbo1316 = true;
+    if (!_fbo1290) {
+    size_t _fbtx1297 = w_tx_begin();
+    WRes _eq1298 = w_eq_or_fail(g_mode, w_str_new("strict-proofs", 13)); if (!_eq1298.ok) { _fbe1289 = _eq1298; goto _fbfail1295; }
+    w_tx_commit(_fbtx1297);
+    _fbr1288 = w_bool(true);
+    _fbo1290 = true;
+    goto _fbdone1296;
+    _fbfail1295: ;
+    w_tx_rollback(_fbtx1297);
+    _fbdone1296: ;
     }
-    if (!_fbo1316) { _fbe1280 = _fbe1315; goto _fbfail1297; }
-    (void)_fbr1314;
-    _fbr1279 = _fbr1314;
-    _fbo1281 = true;
-    goto _fbdone1298;
-    _fbfail1297: ;
-    _fbdone1298: ;
+    if (!_fbo1290) {
+    _fbr1288 = w_bool(false);
+    _fbo1290 = true;
     }
-    if (!_fbo1281) { _fbe1242 = _fbe1280; goto _fbfail1244; }
-    (void)_fbr1279;
-    WRes _esc1344 = w_check_no_escape_from_owner(_fbr1279, _fbown1247);
-    if (!_esc1344.ok) { _fbe1242 = _esc1344; goto _fbfail1244; }
-    w_close_owner(_fbown1247);
-    w_tx_commit(_fbtx1246);
-    _fbr1241 = _fbr1279;
-    _fbo1243 = true;
-    goto _fbdone1245;
-    _fbfail1244: ;
-    w_close_owner(_fbown1247);
-    w_tx_rollback(_fbtx1246);
-    _fbdone1245: ;
+    if (!_fbo1290) { _fbe1126 = _fbe1289; goto _fbfail1284; }
+    (void)_fbr1288;
+    WRes _eq1302 = w_eq_or_fail(_fbr1288, w_bool(true)); if (!_eq1302.ok) { _fbe1126 = _eq1302; goto _fbfail1284; }
+    WRes _fld1303 = w_field_get(g_args, ".length"); if (!_fld1303.ok) { _fbe1126 = _fld1303; goto _fbfail1284; }
+    WRes _cmp1304 = w_cmp_op(">=", _fld1303.val, w_int(3LL), false); if (!_cmp1304.ok) { _fbe1126 = _cmp1304; goto _fbfail1284; }
+    WRes _mat1305 = w_list_at(g_args, w_int(1LL)); if (!_mat1305.ok) { _fbe1126 = _mat1305; goto _fbfail1284; }
+    WVal _wlibDir1306 = _mat1305.val; (void)_wlibDir1306;
+    WRes _mat1307 = w_list_at(g_args, w_int(2LL)); if (!_mat1307.ok) { _fbe1126 = _mat1307; goto _fbfail1284; }
+    WVal _inFile1308 = _mat1307.val; (void)_inFile1308;
+    WVal _ta1309[2] = {_wlibDir1306, _inFile1308};
+    WRes _call1310 = w_call(g_parseCliFile, w_tuple_new(2, _ta1309)); if (!_call1310.ok) { _fbe1126 = _call1310; goto _fbfail1284; }
+    WVal _eqr1311 = _call1310.val;
+    WRes _pt1312 = w_tuple_get(_eqr1311, 0); if (!_pt1312.ok) { _fbe1126 = _pt1312; goto _fbfail1284; }
+    WVal _pOk1313 = _pt1312.val; (void)_pOk1313;
+    WRes _pt1314 = w_tuple_get(_eqr1311, 1); if (!_pt1314.ok) { _fbe1126 = _pt1314; goto _fbfail1284; }
+    WVal _ast1315 = _pt1314.val; (void)_ast1315;
+    WVal _fba1316 = w_unit(); (void)_fba1316;
+    WVal _fbr1317 = w_unit();
+    WRes _fbe1318 = w_fail("fallback exhausted");
+    bool _fbo1319 = false;
+    if (!_fbo1319) {
+    size_t _fbtx1322 = w_tx_begin();
+    uint32_t _fbown1323 = w_new_owner(0, false);
+    WRes _eq1324 = w_eq_or_fail(_pOk1313, w_bool(true)); if (!_eq1324.ok) { _fbe1318 = _eq1324; goto _fbfail1320; }
+    WRes _call1325 = w_call(g_checkAstProofs, _ast1315); if (!_call1325.ok) { _fbe1318 = _call1325; goto _fbfail1320; }
+    WVal _rep1326 = _call1325.val; (void)_rep1326;
+    WRes _fld1327 = w_field_get(_rep1326, ".theorems"); if (!_fld1327.ok) { _fbe1318 = _fld1327; goto _fbfail1320; }
+    WRes _fld1328 = w_field_get(_fld1327.val, ".length"); if (!_fld1328.ok) { _fbe1318 = _fld1328; goto _fbfail1320; }
+    WVal _nTotal1329 = _fld1328.val; (void)_nTotal1329;
+    WRes _al1330 = w_alloc(W_LT_LOCAL, _fbown1323, true, w_int(0LL), false); if (!_al1330.ok) { _fbe1318 = _al1330; goto _fbfail1320; }
+    WVal _nComp1331 = _al1330.val; (void)_nComp1331;
+    WRes _fld1332 = w_field_get(_rep1326, ".theorems"); if (!_fld1332.ok) { _fbe1318 = _fld1332; goto _fbfail1320; }
+    WRes _fdi1333 = w_deref(_fld1332.val); if (!_fdi1333.ok) { _fbe1318 = _fdi1333; goto _fbfail1320; }
+    if (_fdi1333.val.tag == W_LIST) {
+    WList *_fl1334 = _fdi1333.val.as.list;
+    for (size_t _fi1335 = 0; _fi1335 < _fl1334->len; _fi1335++) {
+    WVal _fit1336 = w_list_get_unchecked(_fl1334, _fi1335); (void)_fit1336;
+    WVal _t1337 = _fit1336; (void)_t1337;
+    WVal _fba1338 = w_unit(); (void)_fba1338;
+    WVal _fbr1339 = w_unit();
+    WRes _fbe1340 = w_fail("fallback exhausted");
+    bool _fbo1341 = false;
+    if (!_fbo1341) {
+    size_t _fbtx1344 = w_tx_begin();
+    WRes _fld1345 = w_field_get(_t1337, ".complete"); if (!_fld1345.ok) { _fbe1340 = _fld1345; goto _fbfail1342; }
+    WRes _eq1346 = w_eq_or_fail(_fld1345.val, w_bool(true)); if (!_eq1346.ok) { _fbe1340 = _eq1346; goto _fbfail1342; }
+    WRes _cwr1347 = w_compound_assign("+", _nComp1331, w_int(1LL)); if (!_cwr1347.ok) { _fbe1340 = _cwr1347; goto _fbfail1342; }
+    w_tx_commit(_fbtx1344);
+    _fbr1339 = _cwr1347.val;
+    _fbo1341 = true;
+    goto _fbdone1343;
+    _fbfail1342: ;
+    w_tx_rollback(_fbtx1344);
+    _fbdone1343: ;
     }
-    if (!_fbo1243) {
-    _fbr1241 = w_bool(false);
-    _fbo1243 = true;
+    if (!_fbo1341) {
+    _fbr1339 = w_unit();
+    _fbo1341 = true;
     }
-    if (!_fbo1243) { _fbe1050 = _fbe1242; goto _fbfail1208; }
-    (void)_fbr1241;
-    w_tx_commit(_fbtx1210);
-    _fbr1049 = _fbr1241;
-    _fbo1051 = true;
-    goto _fbdone1209;
-    _fbfail1208: ;
-    w_tx_rollback(_fbtx1210);
-    _fbdone1209: ;
-    }
-    if (!_fbo1051) {
-    size_t _fbtx1350 = w_tx_begin();
-    WRes _eq1351 = w_eq_or_fail(g_mode, w_str_new("check-tla", 9)); if (!_eq1351.ok) { _fbe1050 = _eq1351; goto _fbfail1348; }
-    WRes _fld1352 = w_field_get(g_args, ".length"); if (!_fld1352.ok) { _fbe1050 = _fld1352; goto _fbfail1348; }
-    WRes _cmp1353 = w_cmp_op(">=", _fld1352.val, w_int(3LL), false); if (!_cmp1353.ok) { _fbe1050 = _cmp1353; goto _fbfail1348; }
-    WRes _mat1354 = w_list_at(g_args, w_int(1LL)); if (!_mat1354.ok) { _fbe1050 = _mat1354; goto _fbfail1348; }
-    WVal _wlibDir1355 = _mat1354.val; (void)_wlibDir1355;
-    WRes _mat1356 = w_list_at(g_args, w_int(2LL)); if (!_mat1356.ok) { _fbe1050 = _mat1356; goto _fbfail1348; }
-    WVal _inFile1357 = _mat1356.val; (void)_inFile1357;
-    WVal _ta1358[2] = {_wlibDir1355, _inFile1357};
-    WRes _call1359 = w_call(g_parseCliFile, w_tuple_new(2, _ta1358)); if (!_call1359.ok) { _fbe1050 = _call1359; goto _fbfail1348; }
-    WVal _eqr1360 = _call1359.val;
-    WRes _pt1361 = w_tuple_get(_eqr1360, 0); if (!_pt1361.ok) { _fbe1050 = _pt1361; goto _fbfail1348; }
-    WVal _pOk1362 = _pt1361.val; (void)_pOk1362;
-    WRes _pt1363 = w_tuple_get(_eqr1360, 1); if (!_pt1363.ok) { _fbe1050 = _pt1363; goto _fbfail1348; }
-    WVal _ast1364 = _pt1363.val; (void)_ast1364;
-    WVal _fba1365 = w_unit(); (void)_fba1365;
-    WVal _fbr1366 = w_unit();
-    WRes _fbe1367 = w_fail("fallback exhausted");
-    bool _fbo1368 = false;
-    if (!_fbo1368) {
-    size_t _fbtx1371 = w_tx_begin();
-    WRes _eq1372 = w_eq_or_fail(_pOk1362, w_bool(true)); if (!_eq1372.ok) { _fbe1367 = _eq1372; goto _fbfail1369; }
-    WVal _ta1373[2] = {_ast1364, w_int(20000LL)};
-    WRes _call1374 = w_call(g_checkTlaAst, w_tuple_new(2, _ta1373)); if (!_call1374.ok) { _fbe1367 = _call1374; goto _fbfail1369; }
-    WVal _rep1375 = _call1374.val; (void)_rep1375;
-    WRes _fld1376 = w_field_get(_rep1375, ".errors"); if (!_fld1376.ok) { _fbe1367 = _fld1376; goto _fbfail1369; }
-    WRes _fdi1377 = w_deref(_fld1376.val); if (!_fdi1377.ok) { _fbe1367 = _fdi1377; goto _fbfail1369; }
-    if (_fdi1377.val.tag == W_LIST) {
-    WList *_fl1378 = _fdi1377.val.as.list;
-    for (size_t _fi1379 = 0; _fi1379 < _fl1378->len; _fi1379++) {
-    WVal _fit1380 = w_list_get_unchecked(_fl1378, _fi1379); (void)_fit1380;
-    WVal _e1381 = _fit1380; (void)_e1381;
-    WRes _add1382 = w_add(w_str_new("[tla] ERROR: ", 13), _e1381); if (!_add1382.ok) { _fbe1367 = _add1382; goto _fbfail1369; }
-    WRes _bi1383 = w_io_eprint(_add1382.val); if (!_bi1383.ok) { _fbe1367 = _bi1383; goto _fbfail1369; }
+    if (!_fbo1341) { _fbe1318 = _fbe1340; goto _fbfail1320; }
+    (void)_fbr1339;
     }
     } else {
-    WVal _cl1384 = w_closure_new(w_for_body_936, 0, NULL, "for_body");
-    WRes _for1385 = w_for_each(_fdi1377.val, _cl1384); if (!_for1385.ok) { _fbe1367 = _for1385; goto _fbfail1369; }
+    WVal _cl1351 = w_closure_new_empty(w_for_body_933, 1, "for_body");
+    _cl1351.as.cl->env[0] = _nComp1331;
+    WRes _for1353 = w_for_each(_fdi1333.val, _cl1351); if (!_for1353.ok) { _fbe1318 = _for1353; goto _fbfail1320; }
     }
-    WRes _fld1386 = w_field_get(_rep1375, ".results"); if (!_fld1386.ok) { _fbe1367 = _fld1386; goto _fbfail1369; }
-    WRes _fdi1387 = w_deref(_fld1386.val); if (!_fdi1387.ok) { _fbe1367 = _fdi1387; goto _fbfail1369; }
-    if (_fdi1387.val.tag == W_LIST) {
-    WList *_fl1388 = _fdi1387.val.as.list;
-    for (size_t _fi1389 = 0; _fi1389 < _fl1388->len; _fi1389++) {
-    WVal _fit1390 = w_list_get_unchecked(_fl1388, _fi1389); (void)_fit1390;
-    WVal _r1391 = _fit1390; (void)_r1391;
-    WVal _fba1392 = w_unit(); (void)_fba1392;
-    WVal _fbr1393 = w_unit();
-    WRes _fbe1394 = w_fail("fallback exhausted");
-    bool _fbo1395 = false;
-    if (!_fbo1395) {
-    size_t _fbtx1398 = w_tx_begin();
-    WRes _fld1399 = w_field_get(_r1391, ".ok"); if (!_fld1399.ok) { _fbe1394 = _fld1399; goto _fbfail1396; }
-    WRes _eq1400 = w_eq_or_fail(_fld1399.val, w_bool(true)); if (!_eq1400.ok) { _fbe1394 = _eq1400; goto _fbfail1396; }
-    WRes _fld1401 = w_field_get(_r1391, ".propertyName"); if (!_fld1401.ok) { _fbe1394 = _fld1401; goto _fbfail1396; }
-    WRes _fld1402 = w_field_get(_r1391, ".formula"); if (!_fld1402.ok) { _fbe1394 = _fld1402; goto _fbfail1396; }
-    WRes _fld1403 = w_field_get(_r1391, ".message"); if (!_fld1403.ok) { _fbe1394 = _fld1403; goto _fbfail1396; }
-    WRes _add1404 = w_add(w_str_new(" — ", 5), _fld1403.val); if (!_add1404.ok) { _fbe1394 = _add1404; goto _fbfail1396; }
-    WRes _add1405 = w_add(_fld1402.val, _add1404.val); if (!_add1405.ok) { _fbe1394 = _add1405; goto _fbfail1396; }
-    WRes _add1406 = w_add(w_str_new(" : ", 3), _add1405.val); if (!_add1406.ok) { _fbe1394 = _add1406; goto _fbfail1396; }
-    WRes _add1407 = w_add(_fld1401.val, _add1406.val); if (!_add1407.ok) { _fbe1394 = _add1407; goto _fbfail1396; }
-    WRes _add1408 = w_add(w_str_new("[tla] OK ", 9), _add1407.val); if (!_add1408.ok) { _fbe1394 = _add1408; goto _fbfail1396; }
-    WRes _bi1409 = w_io_print(_add1408.val); if (!_bi1409.ok) { _fbe1394 = _bi1409; goto _fbfail1396; }
-    w_tx_commit(_fbtx1398);
-    _fbr1393 = _bi1409.val;
-    _fbo1395 = true;
-    goto _fbdone1397;
-    _fbfail1396: ;
-    w_tx_rollback(_fbtx1398);
-    _fbdone1397: ;
-    }
-    if (!_fbo1395) {
-    WRes _fld1413 = w_field_get(_r1391, ".propertyName"); if (!_fld1413.ok) { _fbe1394 = _fld1413; goto _fbfail1410; }
-    WRes _fld1414 = w_field_get(_r1391, ".formula"); if (!_fld1414.ok) { _fbe1394 = _fld1414; goto _fbfail1410; }
-    WRes _fld1415 = w_field_get(_r1391, ".message"); if (!_fld1415.ok) { _fbe1394 = _fld1415; goto _fbfail1410; }
-    WRes _add1416 = w_add(w_str_new(" — ", 5), _fld1415.val); if (!_add1416.ok) { _fbe1394 = _add1416; goto _fbfail1410; }
-    WRes _add1417 = w_add(_fld1414.val, _add1416.val); if (!_add1417.ok) { _fbe1394 = _add1417; goto _fbfail1410; }
-    WRes _add1418 = w_add(w_str_new(" : ", 3), _add1417.val); if (!_add1418.ok) { _fbe1394 = _add1418; goto _fbfail1410; }
-    WRes _add1419 = w_add(_fld1413.val, _add1418.val); if (!_add1419.ok) { _fbe1394 = _add1419; goto _fbfail1410; }
-    WRes _add1420 = w_add(w_str_new("[tla] FAIL ", 11), _add1419.val); if (!_add1420.ok) { _fbe1394 = _add1420; goto _fbfail1410; }
-    WRes _bi1421 = w_io_eprint(_add1420.val); if (!_bi1421.ok) { _fbe1394 = _bi1421; goto _fbfail1410; }
-    WVal _fba1422 = w_unit(); (void)_fba1422;
-    WVal _fbr1423 = w_unit();
-    WRes _fbe1424 = w_fail("fallback exhausted");
-    bool _fbo1425 = false;
-    if (!_fbo1425) {
-    size_t _fbtx1428 = w_tx_begin();
-    uint32_t _fbown1429 = w_new_owner(0, false);
-    WRes _fld1430 = w_field_get(_r1391, ".counterexampleStem"); if (!_fld1430.ok) { _fbe1424 = _fld1430; goto _fbfail1426; }
-    WRes _fld1431 = w_field_get(_fld1430.val, ".length"); if (!_fld1431.ok) { _fbe1424 = _fld1431; goto _fbfail1426; }
-    WRes _cmp1432 = w_cmp_op(">", _fld1431.val, w_int(0LL), false); if (!_cmp1432.ok) { _fbe1424 = _cmp1432; goto _fbfail1426; }
-    WRes _al1433 = w_alloc(W_LT_LOCAL, _fbown1429, true, w_list_empty(), false); if (!_al1433.ok) { _fbe1424 = _al1433; goto _fbfail1426; }
-    WVal _stemParts1434 = _al1433.val; (void)_stemParts1434;
-    WRes _fld1435 = w_field_get(_r1391, ".counterexampleStem"); if (!_fld1435.ok) { _fbe1424 = _fld1435; goto _fbfail1426; }
-    WRes _fdi1436 = w_deref(_fld1435.val); if (!_fdi1436.ok) { _fbe1424 = _fdi1436; goto _fbfail1426; }
-    if (_fdi1436.val.tag == W_LIST) {
-    WList *_fl1437 = _fdi1436.val.as.list;
-    for (size_t _fi1438 = 0; _fi1438 < _fl1437->len; _fi1438++) {
-    WVal _fit1439 = w_list_get_unchecked(_fl1437, _fi1438); (void)_fit1439;
-    WVal _st1440 = _fit1439; (void)_st1440;
-    WRes _fld1441 = w_field_get(_stemParts1434, ".get"); if (!_fld1441.ok) { _fbe1424 = _fld1441; goto _fbfail1426; }
-    WRes _call1442 = w_call(g_tlaStateDisplay, _st1440); if (!_call1442.ok) { _fbe1424 = _call1442; goto _fbfail1426; }
-    WRes _bi1443 = w_list_append(_fld1441.val, _call1442.val); if (!_bi1443.ok) { _fbe1424 = _bi1443; goto _fbfail1426; }
-    WRes _wr1444 = w_write_ref(_stemParts1434, _bi1443.val); if (!_wr1444.ok) { _fbe1424 = _wr1444; goto _fbfail1426; }
+    WVal _fba1354 = w_unit(); (void)_fba1354;
+    WVal _fbr1355 = w_unit();
+    WRes _fbe1356 = w_fail("fallback exhausted");
+    bool _fbo1357 = false;
+    if (!_fbo1357) {
+    size_t _fbtx1360 = w_tx_begin();
+    WRes _fld1361 = w_field_get(_rep1326, ".ok"); if (!_fld1361.ok) { _fbe1356 = _fld1361; goto _fbfail1358; }
+    WRes _eq1362 = w_eq_or_fail(_fld1361.val, w_bool(false)); if (!_eq1362.ok) { _fbe1356 = _eq1362; goto _fbfail1358; }
+    WRes _fld1363 = w_field_get(_rep1326, ".errors"); if (!_fld1363.ok) { _fbe1356 = _fld1363; goto _fbfail1358; }
+    WRes _fdi1364 = w_deref(_fld1363.val); if (!_fdi1364.ok) { _fbe1356 = _fdi1364; goto _fbfail1358; }
+    if (_fdi1364.val.tag == W_LIST) {
+    WList *_fl1365 = _fdi1364.val.as.list;
+    for (size_t _fi1366 = 0; _fi1366 < _fl1365->len; _fi1366++) {
+    WVal _fit1367 = w_list_get_unchecked(_fl1365, _fi1366); (void)_fit1367;
+    WVal _e1368 = _fit1367; (void)_e1368;
+    WRes _add1369 = w_add(w_str_new("[proofs] ERROR: ", 16), _e1368); if (!_add1369.ok) { _fbe1356 = _add1369; goto _fbfail1358; }
+    WRes _bi1370 = w_io_eprint(_add1369.val); if (!_bi1370.ok) { _fbe1356 = _bi1370; goto _fbfail1358; }
     }
     } else {
-    WVal _cl1445 = w_closure_new_empty(w_for_body_937, 1, "for_body");
-    _cl1445.as.cl->env[0] = _stemParts1434;
-    WRes _for1447 = w_for_each(_fdi1436.val, _cl1445); if (!_for1447.ok) { _fbe1424 = _for1447; goto _fbfail1426; }
+    WVal _cl1371 = w_closure_new(w_for_body_934, 0, NULL, "for_body");
+    WRes _for1372 = w_for_each(_fdi1364.val, _cl1371); if (!_for1372.ok) { _fbe1356 = _for1372; goto _fbfail1358; }
     }
-    WRes _fld1448 = w_field_get(_stemParts1434, ".get"); if (!_fld1448.ok) { _fbe1424 = _fld1448; goto _fbfail1426; }
-    WRes _bi1449 = w_str_join(w_str_new(" -> ", 4), _fld1448.val); if (!_bi1449.ok) { _fbe1424 = _bi1449; goto _fbfail1426; }
-    WRes _add1450 = w_add(w_str_new("  stem:  ", 9), _bi1449.val); if (!_add1450.ok) { _fbe1424 = _add1450; goto _fbfail1426; }
-    WRes _bi1451 = w_io_eprint(_add1450.val); if (!_bi1451.ok) { _fbe1424 = _bi1451; goto _fbfail1426; }
-    WRes _esc1452 = w_check_no_escape_from_owner(_bi1451.val, _fbown1429);
-    if (!_esc1452.ok) { _fbe1424 = _esc1452; goto _fbfail1426; }
-    w_close_owner(_fbown1429);
-    w_tx_commit(_fbtx1428);
-    _fbr1423 = _bi1451.val;
-    _fbo1425 = true;
-    goto _fbdone1427;
-    _fbfail1426: ;
-    w_close_owner(_fbown1429);
-    w_tx_rollback(_fbtx1428);
-    _fbdone1427: ;
+    w_tx_commit(_fbtx1360);
+    _fbr1355 = w_bool(false);
+    _fbo1357 = true;
+    goto _fbdone1359;
+    _fbfail1358: ;
+    w_tx_rollback(_fbtx1360);
+    _fbdone1359: ;
     }
-    if (!_fbo1425) {
-    _fbr1423 = w_unit();
-    _fbo1425 = true;
-    }
-    if (!_fbo1425) { _fbe1394 = _fbe1424; goto _fbfail1410; }
-    (void)_fbr1423;
-    WVal _fba1456 = w_unit(); (void)_fba1456;
-    WVal _fbr1457 = w_unit();
-    WRes _fbe1458 = w_fail("fallback exhausted");
-    bool _fbo1459 = false;
-    if (!_fbo1459) {
-    size_t _fbtx1462 = w_tx_begin();
-    uint32_t _fbown1463 = w_new_owner(0, false);
-    WRes _fld1464 = w_field_get(_r1391, ".counterexampleCycle"); if (!_fld1464.ok) { _fbe1458 = _fld1464; goto _fbfail1460; }
-    WRes _fld1465 = w_field_get(_fld1464.val, ".length"); if (!_fld1465.ok) { _fbe1458 = _fld1465; goto _fbfail1460; }
-    WRes _cmp1466 = w_cmp_op(">", _fld1465.val, w_int(0LL), false); if (!_cmp1466.ok) { _fbe1458 = _cmp1466; goto _fbfail1460; }
-    WRes _al1467 = w_alloc(W_LT_LOCAL, _fbown1463, true, w_list_empty(), false); if (!_al1467.ok) { _fbe1458 = _al1467; goto _fbfail1460; }
-    WVal _cycParts1468 = _al1467.val; (void)_cycParts1468;
-    WRes _fld1469 = w_field_get(_r1391, ".counterexampleCycle"); if (!_fld1469.ok) { _fbe1458 = _fld1469; goto _fbfail1460; }
-    WRes _fdi1470 = w_deref(_fld1469.val); if (!_fdi1470.ok) { _fbe1458 = _fdi1470; goto _fbfail1460; }
-    if (_fdi1470.val.tag == W_LIST) {
-    WList *_fl1471 = _fdi1470.val.as.list;
-    for (size_t _fi1472 = 0; _fi1472 < _fl1471->len; _fi1472++) {
-    WVal _fit1473 = w_list_get_unchecked(_fl1471, _fi1472); (void)_fit1473;
-    WVal _st1474 = _fit1473; (void)_st1474;
-    WRes _fld1475 = w_field_get(_cycParts1468, ".get"); if (!_fld1475.ok) { _fbe1458 = _fld1475; goto _fbfail1460; }
-    WRes _call1476 = w_call(g_tlaStateDisplay, _st1474); if (!_call1476.ok) { _fbe1458 = _call1476; goto _fbfail1460; }
-    WRes _bi1477 = w_list_append(_fld1475.val, _call1476.val); if (!_bi1477.ok) { _fbe1458 = _bi1477; goto _fbfail1460; }
-    WRes _wr1478 = w_write_ref(_cycParts1468, _bi1477.val); if (!_wr1478.ok) { _fbe1458 = _wr1478; goto _fbfail1460; }
-    }
-    } else {
-    WVal _cl1479 = w_closure_new_empty(w_for_body_938, 1, "for_body");
-    _cl1479.as.cl->env[0] = _cycParts1468;
-    WRes _for1481 = w_for_each(_fdi1470.val, _cl1479); if (!_for1481.ok) { _fbe1458 = _for1481; goto _fbfail1460; }
-    }
-    WRes _fld1482 = w_field_get(_cycParts1468, ".get"); if (!_fld1482.ok) { _fbe1458 = _fld1482; goto _fbfail1460; }
-    WRes _bi1483 = w_str_join(w_str_new(" -> ", 4), _fld1482.val); if (!_bi1483.ok) { _fbe1458 = _bi1483; goto _fbfail1460; }
-    WRes _add1484 = w_add(w_str_new("  cycle: ", 9), _bi1483.val); if (!_add1484.ok) { _fbe1458 = _add1484; goto _fbfail1460; }
-    WRes _bi1485 = w_io_eprint(_add1484.val); if (!_bi1485.ok) { _fbe1458 = _bi1485; goto _fbfail1460; }
-    WRes _esc1486 = w_check_no_escape_from_owner(_bi1485.val, _fbown1463);
-    if (!_esc1486.ok) { _fbe1458 = _esc1486; goto _fbfail1460; }
-    w_close_owner(_fbown1463);
-    w_tx_commit(_fbtx1462);
-    _fbr1457 = _bi1485.val;
-    _fbo1459 = true;
-    goto _fbdone1461;
-    _fbfail1460: ;
-    w_close_owner(_fbown1463);
-    w_tx_rollback(_fbtx1462);
-    _fbdone1461: ;
-    }
-    if (!_fbo1459) {
-    _fbr1457 = w_unit();
-    _fbo1459 = true;
-    }
-    if (!_fbo1459) { _fbe1394 = _fbe1458; goto _fbfail1410; }
-    (void)_fbr1457;
-    _fbr1393 = _fbr1457;
-    _fbo1395 = true;
-    goto _fbdone1411;
-    _fbfail1410: ;
-    _fbdone1411: ;
-    }
-    if (!_fbo1395) { _fbe1367 = _fbe1394; goto _fbfail1369; }
-    (void)_fbr1393;
+    if (!_fbo1357) {
+    WRes _fld1376 = w_field_get(_nComp1331, ".get"); if (!_fld1376.ok) { _fbe1356 = _fld1376; goto _fbfail1373; }
+    WRes _bi1377 = w_to_string(_fld1376.val); if (!_bi1377.ok) { _fbe1356 = _bi1377; goto _fbfail1373; }
+    WRes _bi1378 = w_to_string(_nTotal1329); if (!_bi1378.ok) { _fbe1356 = _bi1378; goto _fbfail1373; }
+    WRes _fld1379 = w_field_get(_rep1326, ".holes"); if (!_fld1379.ok) { _fbe1356 = _fld1379; goto _fbfail1373; }
+    WRes _fld1380 = w_field_get(_fld1379.val, ".length"); if (!_fld1380.ok) { _fbe1356 = _fld1380; goto _fbfail1373; }
+    WRes _bi1381 = w_to_string(_fld1380.val); if (!_bi1381.ok) { _fbe1356 = _bi1381; goto _fbfail1373; }
+    WRes _add1382 = w_add(_bi1381.val, w_str_new(" $TBS hole(s))", 14)); if (!_add1382.ok) { _fbe1356 = _add1382; goto _fbfail1373; }
+    WRes _add1383 = w_add(w_str_new(" theorems complete, ", 20), _add1382.val); if (!_add1383.ok) { _fbe1356 = _add1383; goto _fbfail1373; }
+    WRes _add1384 = w_add(_bi1378.val, _add1383.val); if (!_add1384.ok) { _fbe1356 = _add1384; goto _fbfail1373; }
+    WRes _add1385 = w_add(w_str_new("/", 1), _add1384.val); if (!_add1385.ok) { _fbe1356 = _add1385; goto _fbfail1373; }
+    WRes _add1386 = w_add(_bi1377.val, _add1385.val); if (!_add1386.ok) { _fbe1356 = _add1386; goto _fbfail1373; }
+    WRes _add1387 = w_add(w_str_new("[proofs] OK (", 13), _add1386.val); if (!_add1387.ok) { _fbe1356 = _add1387; goto _fbfail1373; }
+    WRes _bi1388 = w_io_print(_add1387.val); if (!_bi1388.ok) { _fbe1356 = _bi1388; goto _fbfail1373; }
+    WVal _fba1389 = w_unit(); (void)_fba1389;
+    WVal _fbr1390 = w_unit();
+    WRes _fbe1391 = w_fail("fallback exhausted");
+    bool _fbo1392 = false;
+    if (!_fbo1392) {
+    size_t _fbtx1395 = w_tx_begin();
+    WRes _eq1396 = w_eq_or_fail(g_mode, w_str_new("strict-proofs", 13)); if (!_eq1396.ok) { _fbe1391 = _eq1396; goto _fbfail1393; }
+    WRes _fld1397 = w_field_get(_rep1326, ".holes"); if (!_fld1397.ok) { _fbe1391 = _fld1397; goto _fbfail1393; }
+    WRes _fld1398 = w_field_get(_fld1397.val, ".length"); if (!_fld1398.ok) { _fbe1391 = _fld1398; goto _fbfail1393; }
+    WRes _cmp1399 = w_cmp_op(">", _fld1398.val, w_int(0LL), false); if (!_cmp1399.ok) { _fbe1391 = _cmp1399; goto _fbfail1393; }
+    WRes _fld1400 = w_field_get(_rep1326, ".holes"); if (!_fld1400.ok) { _fbe1391 = _fld1400; goto _fbfail1393; }
+    WRes _fdi1401 = w_deref(_fld1400.val); if (!_fdi1401.ok) { _fbe1391 = _fdi1401; goto _fbfail1393; }
+    if (_fdi1401.val.tag == W_LIST) {
+    WList *_fl1402 = _fdi1401.val.as.list;
+    for (size_t _fi1403 = 0; _fi1403 < _fl1402->len; _fi1403++) {
+    WVal _fit1404 = w_list_get_unchecked(_fl1402, _fi1403); (void)_fit1404;
+    WVal _h1405 = _fit1404; (void)_h1405;
+    WRes _fld1406 = w_field_get(_h1405, ".theorem"); if (!_fld1406.ok) { _fbe1391 = _fld1406; goto _fbfail1393; }
+    WRes _fld1407 = w_field_get(_h1405, ".location"); if (!_fld1407.ok) { _fbe1391 = _fld1407; goto _fbfail1393; }
+    WRes _fld1408 = w_field_get(_h1405, ".expected"); if (!_fld1408.ok) { _fbe1391 = _fld1408; goto _fbfail1393; }
+    WRes _add1409 = w_add(w_str_new("): ", 3), _fld1408.val); if (!_add1409.ok) { _fbe1391 = _add1409; goto _fbfail1393; }
+    WRes _add1410 = w_add(_fld1407.val, _add1409.val); if (!_add1410.ok) { _fbe1391 = _add1410; goto _fbfail1393; }
+    WRes _add1411 = w_add(w_str_new(" (", 2), _add1410.val); if (!_add1411.ok) { _fbe1391 = _add1411; goto _fbfail1393; }
+    WRes _add1412 = w_add(_fld1406.val, _add1411.val); if (!_add1412.ok) { _fbe1391 = _add1412; goto _fbfail1393; }
+    WRes _add1413 = w_add(w_str_new("[proofs] HOLE in ", 17), _add1412.val); if (!_add1413.ok) { _fbe1391 = _add1413; goto _fbfail1393; }
+    WRes _bi1414 = w_io_eprint(_add1413.val); if (!_bi1414.ok) { _fbe1391 = _bi1414; goto _fbfail1393; }
     }
     } else {
-    WVal _cl1490 = w_closure_new(w_for_body_939, 0, NULL, "for_body");
-    WRes _for1491 = w_for_each(_fdi1387.val, _cl1490); if (!_for1491.ok) { _fbe1367 = _for1491; goto _fbfail1369; }
+    WVal _cl1415 = w_closure_new(w_for_body_935, 0, NULL, "for_body");
+    WRes _for1416 = w_for_each(_fdi1401.val, _cl1415); if (!_for1416.ok) { _fbe1391 = _for1416; goto _fbfail1393; }
     }
-    WRes _fld1492 = w_field_get(_rep1375, ".ok"); if (!_fld1492.ok) { _fbe1367 = _fld1492; goto _fbfail1369; }
-    w_tx_commit(_fbtx1371);
-    _fbr1366 = _fld1492.val;
-    _fbo1368 = true;
-    goto _fbdone1370;
-    _fbfail1369: ;
-    w_tx_rollback(_fbtx1371);
-    _fbdone1370: ;
+    w_tx_commit(_fbtx1395);
+    _fbr1390 = w_bool(false);
+    _fbo1392 = true;
+    goto _fbdone1394;
+    _fbfail1393: ;
+    w_tx_rollback(_fbtx1395);
+    _fbdone1394: ;
     }
-    if (!_fbo1368) {
-    _fbr1366 = w_bool(false);
-    _fbo1368 = true;
+    if (!_fbo1392) {
+    _fbr1390 = w_bool(true);
+    _fbo1392 = true;
     }
-    if (!_fbo1368) { _fbe1050 = _fbe1367; goto _fbfail1348; }
-    (void)_fbr1366;
-    w_tx_commit(_fbtx1350);
-    _fbr1049 = _fbr1366;
-    _fbo1051 = true;
-    goto _fbdone1349;
-    _fbfail1348: ;
-    w_tx_rollback(_fbtx1350);
-    _fbdone1349: ;
+    if (!_fbo1392) { _fbe1356 = _fbe1391; goto _fbfail1373; }
+    (void)_fbr1390;
+    _fbr1355 = _fbr1390;
+    _fbo1357 = true;
+    goto _fbdone1374;
+    _fbfail1373: ;
+    _fbdone1374: ;
     }
-    if (!_fbo1051) {
-    size_t _fbtx1498 = w_tx_begin();
-    WRes _eq1499 = w_eq_or_fail(g_mode, w_str_new("verify-laws", 11)); if (!_eq1499.ok) { _fbe1050 = _eq1499; goto _fbfail1496; }
-    WRes _fld1500 = w_field_get(g_args, ".length"); if (!_fld1500.ok) { _fbe1050 = _fld1500; goto _fbfail1496; }
-    WRes _cmp1501 = w_cmp_op(">=", _fld1500.val, w_int(3LL), false); if (!_cmp1501.ok) { _fbe1050 = _cmp1501; goto _fbfail1496; }
-    WRes _mat1502 = w_list_at(g_args, w_int(1LL)); if (!_mat1502.ok) { _fbe1050 = _mat1502; goto _fbfail1496; }
-    WVal _wlibDir1503 = _mat1502.val; (void)_wlibDir1503;
-    WVal _fba1504 = w_unit(); (void)_fba1504;
-    WVal _fbr1505 = w_unit();
-    WRes _fbe1506 = w_fail("fallback exhausted");
-    bool _fbo1507 = false;
-    if (!_fbo1507) {
-    size_t _fbtx1510 = w_tx_begin();
-    WRes _fld1511 = w_field_get(g_args, ".length"); if (!_fld1511.ok) { _fbe1506 = _fld1511; goto _fbfail1508; }
-    WRes _cmp1512 = w_cmp_op(">=", _fld1511.val, w_int(4LL), false); if (!_cmp1512.ok) { _fbe1506 = _cmp1512; goto _fbfail1508; }
-    WRes _mat1513 = w_list_at(g_args, w_int(2LL)); if (!_mat1513.ok) { _fbe1506 = _mat1513; goto _fbfail1508; }
-    WRes _mat1514 = w_list_at(g_args, w_int(3LL)); if (!_mat1514.ok) { _fbe1506 = _mat1514; goto _fbfail1508; }
-    WVal _ta1515[4] = {w_bool(true), _mat1513.val, _mat1514.val, w_str_new("", 0)};
-    w_tx_commit(_fbtx1510);
-    _fbr1505 = w_tuple_new(4, _ta1515);
-    _fbo1507 = true;
-    goto _fbdone1509;
-    _fbfail1508: ;
-    w_tx_rollback(_fbtx1510);
-    _fbdone1509: ;
+    if (!_fbo1357) { _fbe1318 = _fbe1356; goto _fbfail1320; }
+    (void)_fbr1355;
+    WRes _esc1420 = w_check_no_escape_from_owner(_fbr1355, _fbown1323);
+    if (!_esc1420.ok) { _fbe1318 = _esc1420; goto _fbfail1320; }
+    w_close_owner(_fbown1323);
+    w_tx_commit(_fbtx1322);
+    _fbr1317 = _fbr1355;
+    _fbo1319 = true;
+    goto _fbdone1321;
+    _fbfail1320: ;
+    w_close_owner(_fbown1323);
+    w_tx_rollback(_fbtx1322);
+    _fbdone1321: ;
     }
-    if (!_fbo1507) {
-    WRes _mat1519 = w_list_at(g_args, w_int(2LL)); if (!_mat1519.ok) { _fbe1506 = _mat1519; goto _fbfail1516; }
-    WRes _call1520 = w_call(g_resolveLawsDir, _mat1519.val); if (!_call1520.ok) { _fbe1506 = _call1520; goto _fbfail1516; }
-    _fbr1505 = _call1520.val;
-    _fbo1507 = true;
-    goto _fbdone1517;
-    _fbfail1516: ;
-    _fbdone1517: ;
+    if (!_fbo1319) {
+    _fbr1317 = w_bool(false);
+    _fbo1319 = true;
     }
-    if (!_fbo1507) { _fbe1050 = _fbe1506; goto _fbfail1496; }
-    (void)_fbr1505;
-    WVal _eqr1521 = _fbr1505;
-    WRes _pt1522 = w_tuple_get(_eqr1521, 0); if (!_pt1522.ok) { _fbe1050 = _pt1522; goto _fbfail1496; }
-    WVal _rOk1523 = _pt1522.val; (void)_rOk1523;
-    WRes _pt1524 = w_tuple_get(_eqr1521, 1); if (!_pt1524.ok) { _fbe1050 = _pt1524; goto _fbfail1496; }
-    WVal _lf1525 = _pt1524.val; (void)_lf1525;
-    WRes _pt1526 = w_tuple_get(_eqr1521, 2); if (!_pt1526.ok) { _fbe1050 = _pt1526; goto _fbfail1496; }
-    WVal _pf1527 = _pt1526.val; (void)_pf1527;
-    WRes _pt1528 = w_tuple_get(_eqr1521, 3); if (!_pt1528.ok) { _fbe1050 = _pt1528; goto _fbfail1496; }
-    WVal _rErr1529 = _pt1528.val; (void)_rErr1529;
-    WVal _fba1530 = w_unit(); (void)_fba1530;
-    WVal _fbr1531 = w_unit();
-    WRes _fbe1532 = w_fail("fallback exhausted");
-    bool _fbo1533 = false;
-    if (!_fbo1533) {
-    size_t _fbtx1536 = w_tx_begin();
-    WRes _eq1537 = w_eq_or_fail(_rOk1523, w_bool(false)); if (!_eq1537.ok) { _fbe1532 = _eq1537; goto _fbfail1534; }
-    WRes _add1538 = w_add(w_str_new("[laws] ERROR: ", 14), _rErr1529); if (!_add1538.ok) { _fbe1532 = _add1538; goto _fbfail1534; }
-    WRes _bi1539 = w_io_eprint(_add1538.val); if (!_bi1539.ok) { _fbe1532 = _bi1539; goto _fbfail1534; }
-    w_tx_commit(_fbtx1536);
-    _fbr1531 = w_bool(false);
-    _fbo1533 = true;
-    goto _fbdone1535;
-    _fbfail1534: ;
-    w_tx_rollback(_fbtx1536);
-    _fbdone1535: ;
+    if (!_fbo1319) { _fbe1126 = _fbe1318; goto _fbfail1284; }
+    (void)_fbr1317;
+    w_tx_commit(_fbtx1286);
+    _fbr1125 = _fbr1317;
+    _fbo1127 = true;
+    goto _fbdone1285;
+    _fbfail1284: ;
+    w_tx_rollback(_fbtx1286);
+    _fbdone1285: ;
     }
-    if (!_fbo1533) {
-    WVal _ta1543[3] = {_wlibDir1503, _lf1525, _pf1527};
-    WRes _call1544 = w_call(g_verifyLawsFiles, w_tuple_new(3, _ta1543)); if (!_call1544.ok) { _fbe1532 = _call1544; goto _fbfail1540; }
-    WVal _rep1545 = _call1544.val; (void)_rep1545;
-    WRes _fld1546 = w_field_get(_rep1545, ".items"); if (!_fld1546.ok) { _fbe1532 = _fld1546; goto _fbfail1540; }
-    WRes _fdi1547 = w_deref(_fld1546.val); if (!_fdi1547.ok) { _fbe1532 = _fdi1547; goto _fbfail1540; }
-    if (_fdi1547.val.tag == W_LIST) {
-    WList *_fl1548 = _fdi1547.val.as.list;
-    for (size_t _fi1549 = 0; _fi1549 < _fl1548->len; _fi1549++) {
-    WVal _fit1550 = w_list_get_unchecked(_fl1548, _fi1549); (void)_fit1550;
-    WVal _it1551 = _fit1550; (void)_it1551;
-    WVal _fba1552 = w_unit(); (void)_fba1552;
-    WVal _fbr1553 = w_unit();
-    WRes _fbe1554 = w_fail("fallback exhausted");
-    bool _fbo1555 = false;
-    if (!_fbo1555) {
-    size_t _fbtx1558 = w_tx_begin();
-    WRes _fld1559 = w_field_get(_it1551, ".status"); if (!_fld1559.ok) { _fbe1554 = _fld1559; goto _fbfail1556; }
-    WRes _eq1560 = w_eq_or_fail(_fld1559.val, w_str_new("PASS", 4)); if (!_eq1560.ok) { _fbe1554 = _eq1560; goto _fbfail1556; }
-    WRes _fld1561 = w_field_get(_it1551, ".kind"); if (!_fld1561.ok) { _fbe1554 = _fld1561; goto _fbfail1556; }
-    WRes _fld1562 = w_field_get(_it1551, ".name"); if (!_fld1562.ok) { _fbe1554 = _fld1562; goto _fbfail1556; }
-    WRes _fld1563 = w_field_get(_it1551, ".detail"); if (!_fld1563.ok) { _fbe1554 = _fld1563; goto _fbfail1556; }
-    WRes _add1564 = w_add(w_str_new(" — ", 5), _fld1563.val); if (!_add1564.ok) { _fbe1554 = _add1564; goto _fbfail1556; }
-    WRes _add1565 = w_add(_fld1562.val, _add1564.val); if (!_add1565.ok) { _fbe1554 = _add1565; goto _fbfail1556; }
-    WRes _add1566 = w_add(w_str_new("] ", 2), _add1565.val); if (!_add1566.ok) { _fbe1554 = _add1566; goto _fbfail1556; }
-    WRes _add1567 = w_add(_fld1561.val, _add1566.val); if (!_add1567.ok) { _fbe1554 = _add1567; goto _fbfail1556; }
-    WRes _add1568 = w_add(w_str_new("[laws] PASS [", 13), _add1567.val); if (!_add1568.ok) { _fbe1554 = _add1568; goto _fbfail1556; }
-    WRes _bi1569 = w_io_print(_add1568.val); if (!_bi1569.ok) { _fbe1554 = _bi1569; goto _fbfail1556; }
-    w_tx_commit(_fbtx1558);
-    _fbr1553 = _bi1569.val;
-    _fbo1555 = true;
-    goto _fbdone1557;
-    _fbfail1556: ;
-    w_tx_rollback(_fbtx1558);
-    _fbdone1557: ;
-    }
-    if (!_fbo1555) {
-    WRes _fld1573 = w_field_get(_it1551, ".status"); if (!_fld1573.ok) { _fbe1554 = _fld1573; goto _fbfail1570; }
-    WRes _fld1574 = w_field_get(_it1551, ".kind"); if (!_fld1574.ok) { _fbe1554 = _fld1574; goto _fbfail1570; }
-    WRes _fld1575 = w_field_get(_it1551, ".name"); if (!_fld1575.ok) { _fbe1554 = _fld1575; goto _fbfail1570; }
-    WRes _fld1576 = w_field_get(_it1551, ".detail"); if (!_fld1576.ok) { _fbe1554 = _fld1576; goto _fbfail1570; }
-    WRes _add1577 = w_add(w_str_new(" — ", 5), _fld1576.val); if (!_add1577.ok) { _fbe1554 = _add1577; goto _fbfail1570; }
-    WRes _add1578 = w_add(_fld1575.val, _add1577.val); if (!_add1578.ok) { _fbe1554 = _add1578; goto _fbfail1570; }
-    WRes _add1579 = w_add(w_str_new("] ", 2), _add1578.val); if (!_add1579.ok) { _fbe1554 = _add1579; goto _fbfail1570; }
-    WRes _add1580 = w_add(_fld1574.val, _add1579.val); if (!_add1580.ok) { _fbe1554 = _add1580; goto _fbfail1570; }
-    WRes _add1581 = w_add(w_str_new(" [", 2), _add1580.val); if (!_add1581.ok) { _fbe1554 = _add1581; goto _fbfail1570; }
-    WRes _add1582 = w_add(_fld1573.val, _add1581.val); if (!_add1582.ok) { _fbe1554 = _add1582; goto _fbfail1570; }
-    WRes _add1583 = w_add(w_str_new("[laws] ", 7), _add1582.val); if (!_add1583.ok) { _fbe1554 = _add1583; goto _fbfail1570; }
-    WRes _bi1584 = w_io_eprint(_add1583.val); if (!_bi1584.ok) { _fbe1554 = _bi1584; goto _fbfail1570; }
-    _fbr1553 = _bi1584.val;
-    _fbo1555 = true;
-    goto _fbdone1571;
-    _fbfail1570: ;
-    _fbdone1571: ;
-    }
-    if (!_fbo1555) { _fbe1532 = _fbe1554; goto _fbfail1540; }
-    (void)_fbr1553;
+    if (!_fbo1127) {
+    size_t _fbtx1426 = w_tx_begin();
+    WRes _eq1427 = w_eq_or_fail(g_mode, w_str_new("check-tla", 9)); if (!_eq1427.ok) { _fbe1126 = _eq1427; goto _fbfail1424; }
+    WRes _fld1428 = w_field_get(g_args, ".length"); if (!_fld1428.ok) { _fbe1126 = _fld1428; goto _fbfail1424; }
+    WRes _cmp1429 = w_cmp_op(">=", _fld1428.val, w_int(3LL), false); if (!_cmp1429.ok) { _fbe1126 = _cmp1429; goto _fbfail1424; }
+    WRes _mat1430 = w_list_at(g_args, w_int(1LL)); if (!_mat1430.ok) { _fbe1126 = _mat1430; goto _fbfail1424; }
+    WVal _wlibDir1431 = _mat1430.val; (void)_wlibDir1431;
+    WRes _mat1432 = w_list_at(g_args, w_int(2LL)); if (!_mat1432.ok) { _fbe1126 = _mat1432; goto _fbfail1424; }
+    WVal _inFile1433 = _mat1432.val; (void)_inFile1433;
+    WVal _ta1434[2] = {_wlibDir1431, _inFile1433};
+    WRes _call1435 = w_call(g_parseCliFile, w_tuple_new(2, _ta1434)); if (!_call1435.ok) { _fbe1126 = _call1435; goto _fbfail1424; }
+    WVal _eqr1436 = _call1435.val;
+    WRes _pt1437 = w_tuple_get(_eqr1436, 0); if (!_pt1437.ok) { _fbe1126 = _pt1437; goto _fbfail1424; }
+    WVal _pOk1438 = _pt1437.val; (void)_pOk1438;
+    WRes _pt1439 = w_tuple_get(_eqr1436, 1); if (!_pt1439.ok) { _fbe1126 = _pt1439; goto _fbfail1424; }
+    WVal _ast1440 = _pt1439.val; (void)_ast1440;
+    WVal _fba1441 = w_unit(); (void)_fba1441;
+    WVal _fbr1442 = w_unit();
+    WRes _fbe1443 = w_fail("fallback exhausted");
+    bool _fbo1444 = false;
+    if (!_fbo1444) {
+    size_t _fbtx1447 = w_tx_begin();
+    WRes _eq1448 = w_eq_or_fail(_pOk1438, w_bool(true)); if (!_eq1448.ok) { _fbe1443 = _eq1448; goto _fbfail1445; }
+    WVal _ta1449[2] = {_ast1440, w_int(20000LL)};
+    WRes _call1450 = w_call(g_checkTlaAst, w_tuple_new(2, _ta1449)); if (!_call1450.ok) { _fbe1443 = _call1450; goto _fbfail1445; }
+    WVal _rep1451 = _call1450.val; (void)_rep1451;
+    WRes _fld1452 = w_field_get(_rep1451, ".errors"); if (!_fld1452.ok) { _fbe1443 = _fld1452; goto _fbfail1445; }
+    WRes _fdi1453 = w_deref(_fld1452.val); if (!_fdi1453.ok) { _fbe1443 = _fdi1453; goto _fbfail1445; }
+    if (_fdi1453.val.tag == W_LIST) {
+    WList *_fl1454 = _fdi1453.val.as.list;
+    for (size_t _fi1455 = 0; _fi1455 < _fl1454->len; _fi1455++) {
+    WVal _fit1456 = w_list_get_unchecked(_fl1454, _fi1455); (void)_fit1456;
+    WVal _e1457 = _fit1456; (void)_e1457;
+    WRes _add1458 = w_add(w_str_new("[tla] ERROR: ", 13), _e1457); if (!_add1458.ok) { _fbe1443 = _add1458; goto _fbfail1445; }
+    WRes _bi1459 = w_io_eprint(_add1458.val); if (!_bi1459.ok) { _fbe1443 = _bi1459; goto _fbfail1445; }
     }
     } else {
-    WVal _cl1585 = w_closure_new(w_for_body_942, 0, NULL, "for_body");
-    WRes _for1586 = w_for_each(_fdi1547.val, _cl1585); if (!_for1586.ok) { _fbe1532 = _for1586; goto _fbfail1540; }
+    WVal _cl1460 = w_closure_new(w_for_body_936, 0, NULL, "for_body");
+    WRes _for1461 = w_for_each(_fdi1453.val, _cl1460); if (!_for1461.ok) { _fbe1443 = _for1461; goto _fbfail1445; }
     }
-    WRes _fld1587 = w_field_get(_rep1545, ".errors"); if (!_fld1587.ok) { _fbe1532 = _fld1587; goto _fbfail1540; }
-    WRes _fdi1588 = w_deref(_fld1587.val); if (!_fdi1588.ok) { _fbe1532 = _fdi1588; goto _fbfail1540; }
-    if (_fdi1588.val.tag == W_LIST) {
-    WList *_fl1589 = _fdi1588.val.as.list;
-    for (size_t _fi1590 = 0; _fi1590 < _fl1589->len; _fi1590++) {
-    WVal _fit1591 = w_list_get_unchecked(_fl1589, _fi1590); (void)_fit1591;
-    WVal _e1592 = _fit1591; (void)_e1592;
-    WRes _add1593 = w_add(w_str_new("[laws] ERROR: ", 14), _e1592); if (!_add1593.ok) { _fbe1532 = _add1593; goto _fbfail1540; }
-    WRes _bi1594 = w_io_eprint(_add1593.val); if (!_bi1594.ok) { _fbe1532 = _bi1594; goto _fbfail1540; }
+    WRes _fld1462 = w_field_get(_rep1451, ".results"); if (!_fld1462.ok) { _fbe1443 = _fld1462; goto _fbfail1445; }
+    WRes _fdi1463 = w_deref(_fld1462.val); if (!_fdi1463.ok) { _fbe1443 = _fdi1463; goto _fbfail1445; }
+    if (_fdi1463.val.tag == W_LIST) {
+    WList *_fl1464 = _fdi1463.val.as.list;
+    for (size_t _fi1465 = 0; _fi1465 < _fl1464->len; _fi1465++) {
+    WVal _fit1466 = w_list_get_unchecked(_fl1464, _fi1465); (void)_fit1466;
+    WVal _r1467 = _fit1466; (void)_r1467;
+    WVal _fba1468 = w_unit(); (void)_fba1468;
+    WVal _fbr1469 = w_unit();
+    WRes _fbe1470 = w_fail("fallback exhausted");
+    bool _fbo1471 = false;
+    if (!_fbo1471) {
+    size_t _fbtx1474 = w_tx_begin();
+    WRes _fld1475 = w_field_get(_r1467, ".ok"); if (!_fld1475.ok) { _fbe1470 = _fld1475; goto _fbfail1472; }
+    WRes _eq1476 = w_eq_or_fail(_fld1475.val, w_bool(true)); if (!_eq1476.ok) { _fbe1470 = _eq1476; goto _fbfail1472; }
+    WRes _fld1477 = w_field_get(_r1467, ".propertyName"); if (!_fld1477.ok) { _fbe1470 = _fld1477; goto _fbfail1472; }
+    WRes _fld1478 = w_field_get(_r1467, ".formula"); if (!_fld1478.ok) { _fbe1470 = _fld1478; goto _fbfail1472; }
+    WRes _fld1479 = w_field_get(_r1467, ".message"); if (!_fld1479.ok) { _fbe1470 = _fld1479; goto _fbfail1472; }
+    WRes _add1480 = w_add(w_str_new(" — ", 5), _fld1479.val); if (!_add1480.ok) { _fbe1470 = _add1480; goto _fbfail1472; }
+    WRes _add1481 = w_add(_fld1478.val, _add1480.val); if (!_add1481.ok) { _fbe1470 = _add1481; goto _fbfail1472; }
+    WRes _add1482 = w_add(w_str_new(" : ", 3), _add1481.val); if (!_add1482.ok) { _fbe1470 = _add1482; goto _fbfail1472; }
+    WRes _add1483 = w_add(_fld1477.val, _add1482.val); if (!_add1483.ok) { _fbe1470 = _add1483; goto _fbfail1472; }
+    WRes _add1484 = w_add(w_str_new("[tla] OK ", 9), _add1483.val); if (!_add1484.ok) { _fbe1470 = _add1484; goto _fbfail1472; }
+    WRes _bi1485 = w_io_print(_add1484.val); if (!_bi1485.ok) { _fbe1470 = _bi1485; goto _fbfail1472; }
+    w_tx_commit(_fbtx1474);
+    _fbr1469 = _bi1485.val;
+    _fbo1471 = true;
+    goto _fbdone1473;
+    _fbfail1472: ;
+    w_tx_rollback(_fbtx1474);
+    _fbdone1473: ;
+    }
+    if (!_fbo1471) {
+    WRes _fld1489 = w_field_get(_r1467, ".propertyName"); if (!_fld1489.ok) { _fbe1470 = _fld1489; goto _fbfail1486; }
+    WRes _fld1490 = w_field_get(_r1467, ".formula"); if (!_fld1490.ok) { _fbe1470 = _fld1490; goto _fbfail1486; }
+    WRes _fld1491 = w_field_get(_r1467, ".message"); if (!_fld1491.ok) { _fbe1470 = _fld1491; goto _fbfail1486; }
+    WRes _add1492 = w_add(w_str_new(" — ", 5), _fld1491.val); if (!_add1492.ok) { _fbe1470 = _add1492; goto _fbfail1486; }
+    WRes _add1493 = w_add(_fld1490.val, _add1492.val); if (!_add1493.ok) { _fbe1470 = _add1493; goto _fbfail1486; }
+    WRes _add1494 = w_add(w_str_new(" : ", 3), _add1493.val); if (!_add1494.ok) { _fbe1470 = _add1494; goto _fbfail1486; }
+    WRes _add1495 = w_add(_fld1489.val, _add1494.val); if (!_add1495.ok) { _fbe1470 = _add1495; goto _fbfail1486; }
+    WRes _add1496 = w_add(w_str_new("[tla] FAIL ", 11), _add1495.val); if (!_add1496.ok) { _fbe1470 = _add1496; goto _fbfail1486; }
+    WRes _bi1497 = w_io_eprint(_add1496.val); if (!_bi1497.ok) { _fbe1470 = _bi1497; goto _fbfail1486; }
+    WVal _fba1498 = w_unit(); (void)_fba1498;
+    WVal _fbr1499 = w_unit();
+    WRes _fbe1500 = w_fail("fallback exhausted");
+    bool _fbo1501 = false;
+    if (!_fbo1501) {
+    size_t _fbtx1504 = w_tx_begin();
+    uint32_t _fbown1505 = w_new_owner(0, false);
+    WRes _fld1506 = w_field_get(_r1467, ".counterexampleStem"); if (!_fld1506.ok) { _fbe1500 = _fld1506; goto _fbfail1502; }
+    WRes _fld1507 = w_field_get(_fld1506.val, ".length"); if (!_fld1507.ok) { _fbe1500 = _fld1507; goto _fbfail1502; }
+    WRes _cmp1508 = w_cmp_op(">", _fld1507.val, w_int(0LL), false); if (!_cmp1508.ok) { _fbe1500 = _cmp1508; goto _fbfail1502; }
+    WRes _al1509 = w_alloc(W_LT_LOCAL, _fbown1505, true, w_list_empty(), false); if (!_al1509.ok) { _fbe1500 = _al1509; goto _fbfail1502; }
+    WVal _stemParts1510 = _al1509.val; (void)_stemParts1510;
+    WRes _fld1511 = w_field_get(_r1467, ".counterexampleStem"); if (!_fld1511.ok) { _fbe1500 = _fld1511; goto _fbfail1502; }
+    WRes _fdi1512 = w_deref(_fld1511.val); if (!_fdi1512.ok) { _fbe1500 = _fdi1512; goto _fbfail1502; }
+    if (_fdi1512.val.tag == W_LIST) {
+    WList *_fl1513 = _fdi1512.val.as.list;
+    for (size_t _fi1514 = 0; _fi1514 < _fl1513->len; _fi1514++) {
+    WVal _fit1515 = w_list_get_unchecked(_fl1513, _fi1514); (void)_fit1515;
+    WVal _st1516 = _fit1515; (void)_st1516;
+    WRes _fld1517 = w_field_get(_stemParts1510, ".get"); if (!_fld1517.ok) { _fbe1500 = _fld1517; goto _fbfail1502; }
+    WRes _call1518 = w_call(g_tlaStateDisplay, _st1516); if (!_call1518.ok) { _fbe1500 = _call1518; goto _fbfail1502; }
+    WRes _bi1519 = w_list_append(_fld1517.val, _call1518.val); if (!_bi1519.ok) { _fbe1500 = _bi1519; goto _fbfail1502; }
+    WRes _wr1520 = w_write_ref(_stemParts1510, _bi1519.val); if (!_wr1520.ok) { _fbe1500 = _wr1520; goto _fbfail1502; }
     }
     } else {
-    WVal _cl1595 = w_closure_new(w_for_body_943, 0, NULL, "for_body");
-    WRes _for1596 = w_for_each(_fdi1588.val, _cl1595); if (!_for1596.ok) { _fbe1532 = _for1596; goto _fbfail1540; }
+    WVal _cl1521 = w_closure_new_empty(w_for_body_937, 1, "for_body");
+    _cl1521.as.cl->env[0] = _stemParts1510;
+    WRes _for1523 = w_for_each(_fdi1512.val, _cl1521); if (!_for1523.ok) { _fbe1500 = _for1523; goto _fbfail1502; }
     }
-    WVal _fba1597 = w_unit(); (void)_fba1597;
-    WVal _fbr1598 = w_unit();
-    WRes _fbe1599 = w_fail("fallback exhausted");
-    bool _fbo1600 = false;
-    if (!_fbo1600) {
-    size_t _fbtx1603 = w_tx_begin();
-    WRes _fld1604 = w_field_get(_rep1545, ".ok"); if (!_fld1604.ok) { _fbe1599 = _fld1604; goto _fbfail1601; }
-    WRes _eq1605 = w_eq_or_fail(_fld1604.val, w_bool(true)); if (!_eq1605.ok) { _fbe1599 = _eq1605; goto _fbfail1601; }
-    WRes _fld1606 = w_field_get(_rep1545, ".items"); if (!_fld1606.ok) { _fbe1599 = _fld1606; goto _fbfail1601; }
-    WRes _fld1607 = w_field_get(_fld1606.val, ".length"); if (!_fld1607.ok) { _fbe1599 = _fld1607; goto _fbfail1601; }
-    WRes _bi1608 = w_to_string(_fld1607.val); if (!_bi1608.ok) { _fbe1599 = _bi1608; goto _fbfail1601; }
-    WRes _fld1609 = w_field_get(_rep1545, ".items"); if (!_fld1609.ok) { _fbe1599 = _fld1609; goto _fbfail1601; }
-    WRes _fld1610 = w_field_get(_fld1609.val, ".length"); if (!_fld1610.ok) { _fbe1599 = _fld1610; goto _fbfail1601; }
-    WRes _bi1611 = w_to_string(_fld1610.val); if (!_bi1611.ok) { _fbe1599 = _bi1611; goto _fbfail1601; }
-    WRes _add1612 = w_add(_bi1611.val, w_str_new(" laws verified, 0 $TBS holes)", 29)); if (!_add1612.ok) { _fbe1599 = _add1612; goto _fbfail1601; }
-    WRes _add1613 = w_add(w_str_new("/", 1), _add1612.val); if (!_add1613.ok) { _fbe1599 = _add1613; goto _fbfail1601; }
-    WRes _add1614 = w_add(_bi1608.val, _add1613.val); if (!_add1614.ok) { _fbe1599 = _add1614; goto _fbfail1601; }
-    WRes _add1615 = w_add(w_str_new("[laws] OK (", 11), _add1614.val); if (!_add1615.ok) { _fbe1599 = _add1615; goto _fbfail1601; }
-    WRes _bi1616 = w_io_print(_add1615.val); if (!_bi1616.ok) { _fbe1599 = _bi1616; goto _fbfail1601; }
-    w_tx_commit(_fbtx1603);
-    _fbr1598 = w_bool(true);
-    _fbo1600 = true;
-    goto _fbdone1602;
-    _fbfail1601: ;
-    w_tx_rollback(_fbtx1603);
-    _fbdone1602: ;
+    WRes _fld1524 = w_field_get(_stemParts1510, ".get"); if (!_fld1524.ok) { _fbe1500 = _fld1524; goto _fbfail1502; }
+    WRes _bi1525 = w_str_join(w_str_new(" -> ", 4), _fld1524.val); if (!_bi1525.ok) { _fbe1500 = _bi1525; goto _fbfail1502; }
+    WRes _add1526 = w_add(w_str_new("  stem:  ", 9), _bi1525.val); if (!_add1526.ok) { _fbe1500 = _add1526; goto _fbfail1502; }
+    WRes _bi1527 = w_io_eprint(_add1526.val); if (!_bi1527.ok) { _fbe1500 = _bi1527; goto _fbfail1502; }
+    WRes _esc1528 = w_check_no_escape_from_owner(_bi1527.val, _fbown1505);
+    if (!_esc1528.ok) { _fbe1500 = _esc1528; goto _fbfail1502; }
+    w_close_owner(_fbown1505);
+    w_tx_commit(_fbtx1504);
+    _fbr1499 = _bi1527.val;
+    _fbo1501 = true;
+    goto _fbdone1503;
+    _fbfail1502: ;
+    w_close_owner(_fbown1505);
+    w_tx_rollback(_fbtx1504);
+    _fbdone1503: ;
     }
-    if (!_fbo1600) {
-    _fbr1598 = w_bool(false);
-    _fbo1600 = true;
+    if (!_fbo1501) {
+    _fbr1499 = w_unit();
+    _fbo1501 = true;
     }
-    if (!_fbo1600) { _fbe1532 = _fbe1599; goto _fbfail1540; }
-    (void)_fbr1598;
-    _fbr1531 = _fbr1598;
-    _fbo1533 = true;
-    goto _fbdone1541;
-    _fbfail1540: ;
-    _fbdone1541: ;
+    if (!_fbo1501) { _fbe1470 = _fbe1500; goto _fbfail1486; }
+    (void)_fbr1499;
+    WVal _fba1532 = w_unit(); (void)_fba1532;
+    WVal _fbr1533 = w_unit();
+    WRes _fbe1534 = w_fail("fallback exhausted");
+    bool _fbo1535 = false;
+    if (!_fbo1535) {
+    size_t _fbtx1538 = w_tx_begin();
+    uint32_t _fbown1539 = w_new_owner(0, false);
+    WRes _fld1540 = w_field_get(_r1467, ".counterexampleCycle"); if (!_fld1540.ok) { _fbe1534 = _fld1540; goto _fbfail1536; }
+    WRes _fld1541 = w_field_get(_fld1540.val, ".length"); if (!_fld1541.ok) { _fbe1534 = _fld1541; goto _fbfail1536; }
+    WRes _cmp1542 = w_cmp_op(">", _fld1541.val, w_int(0LL), false); if (!_cmp1542.ok) { _fbe1534 = _cmp1542; goto _fbfail1536; }
+    WRes _al1543 = w_alloc(W_LT_LOCAL, _fbown1539, true, w_list_empty(), false); if (!_al1543.ok) { _fbe1534 = _al1543; goto _fbfail1536; }
+    WVal _cycParts1544 = _al1543.val; (void)_cycParts1544;
+    WRes _fld1545 = w_field_get(_r1467, ".counterexampleCycle"); if (!_fld1545.ok) { _fbe1534 = _fld1545; goto _fbfail1536; }
+    WRes _fdi1546 = w_deref(_fld1545.val); if (!_fdi1546.ok) { _fbe1534 = _fdi1546; goto _fbfail1536; }
+    if (_fdi1546.val.tag == W_LIST) {
+    WList *_fl1547 = _fdi1546.val.as.list;
+    for (size_t _fi1548 = 0; _fi1548 < _fl1547->len; _fi1548++) {
+    WVal _fit1549 = w_list_get_unchecked(_fl1547, _fi1548); (void)_fit1549;
+    WVal _st1550 = _fit1549; (void)_st1550;
+    WRes _fld1551 = w_field_get(_cycParts1544, ".get"); if (!_fld1551.ok) { _fbe1534 = _fld1551; goto _fbfail1536; }
+    WRes _call1552 = w_call(g_tlaStateDisplay, _st1550); if (!_call1552.ok) { _fbe1534 = _call1552; goto _fbfail1536; }
+    WRes _bi1553 = w_list_append(_fld1551.val, _call1552.val); if (!_bi1553.ok) { _fbe1534 = _bi1553; goto _fbfail1536; }
+    WRes _wr1554 = w_write_ref(_cycParts1544, _bi1553.val); if (!_wr1554.ok) { _fbe1534 = _wr1554; goto _fbfail1536; }
     }
-    if (!_fbo1533) { _fbe1050 = _fbe1532; goto _fbfail1496; }
-    (void)_fbr1531;
-    w_tx_commit(_fbtx1498);
-    _fbr1049 = _fbr1531;
-    _fbo1051 = true;
-    goto _fbdone1497;
-    _fbfail1496: ;
-    w_tx_rollback(_fbtx1498);
-    _fbdone1497: ;
+    } else {
+    WVal _cl1555 = w_closure_new_empty(w_for_body_938, 1, "for_body");
+    _cl1555.as.cl->env[0] = _cycParts1544;
+    WRes _for1557 = w_for_each(_fdi1546.val, _cl1555); if (!_for1557.ok) { _fbe1534 = _for1557; goto _fbfail1536; }
     }
-    if (!_fbo1051) {
-    size_t _fbtx1622 = w_tx_begin();
-    WRes _eq1623 = w_eq_or_fail(g_mode, w_str_new("lsp", 3)); if (!_eq1623.ok) { _fbe1050 = _eq1623; goto _fbfail1620; }
-    WVal _fba1624 = w_unit(); (void)_fba1624;
-    WVal _fbr1625 = w_unit();
-    WRes _fbe1626 = w_fail("fallback exhausted");
-    bool _fbo1627 = false;
-    if (!_fbo1627) {
-    size_t _fbtx1630 = w_tx_begin();
-    WRes _fld1631 = w_field_get(g_args, ".length"); if (!_fld1631.ok) { _fbe1626 = _fld1631; goto _fbfail1628; }
-    WRes _cmp1632 = w_cmp_op(">=", _fld1631.val, w_int(2LL), false); if (!_cmp1632.ok) { _fbe1626 = _cmp1632; goto _fbfail1628; }
-    WRes _mat1633 = w_list_at(g_args, w_int(1LL)); if (!_mat1633.ok) { _fbe1626 = _mat1633; goto _fbfail1628; }
-    w_tx_commit(_fbtx1630);
-    _fbr1625 = _mat1633.val;
-    _fbo1627 = true;
-    goto _fbdone1629;
-    _fbfail1628: ;
-    w_tx_rollback(_fbtx1630);
-    _fbdone1629: ;
+    WRes _fld1558 = w_field_get(_cycParts1544, ".get"); if (!_fld1558.ok) { _fbe1534 = _fld1558; goto _fbfail1536; }
+    WRes _bi1559 = w_str_join(w_str_new(" -> ", 4), _fld1558.val); if (!_bi1559.ok) { _fbe1534 = _bi1559; goto _fbfail1536; }
+    WRes _add1560 = w_add(w_str_new("  cycle: ", 9), _bi1559.val); if (!_add1560.ok) { _fbe1534 = _add1560; goto _fbfail1536; }
+    WRes _bi1561 = w_io_eprint(_add1560.val); if (!_bi1561.ok) { _fbe1534 = _bi1561; goto _fbfail1536; }
+    WRes _esc1562 = w_check_no_escape_from_owner(_bi1561.val, _fbown1539);
+    if (!_esc1562.ok) { _fbe1534 = _esc1562; goto _fbfail1536; }
+    w_close_owner(_fbown1539);
+    w_tx_commit(_fbtx1538);
+    _fbr1533 = _bi1561.val;
+    _fbo1535 = true;
+    goto _fbdone1537;
+    _fbfail1536: ;
+    w_close_owner(_fbown1539);
+    w_tx_rollback(_fbtx1538);
+    _fbdone1537: ;
     }
-    if (!_fbo1627) {
-    _fbr1625 = w_str_new("wlib", 4);
-    _fbo1627 = true;
+    if (!_fbo1535) {
+    _fbr1533 = w_unit();
+    _fbo1535 = true;
     }
-    if (!_fbo1627) { _fbe1050 = _fbe1626; goto _fbfail1620; }
-    (void)_fbr1625;
-    WVal _wlibDir1637 = _fbr1625; (void)_wlibDir1637;
-    WRes _call1638 = w_call(g_runLspServer, _wlibDir1637); if (!_call1638.ok) { _fbe1050 = _call1638; goto _fbfail1620; }
-    w_tx_commit(_fbtx1622);
-    _fbr1049 = w_bool(true);
-    _fbo1051 = true;
-    goto _fbdone1621;
-    _fbfail1620: ;
-    w_tx_rollback(_fbtx1622);
-    _fbdone1621: ;
+    if (!_fbo1535) { _fbe1470 = _fbe1534; goto _fbfail1486; }
+    (void)_fbr1533;
+    _fbr1469 = _fbr1533;
+    _fbo1471 = true;
+    goto _fbdone1487;
+    _fbfail1486: ;
+    _fbdone1487: ;
     }
-    if (!_fbo1051) {
-    size_t _fbtx1641 = w_tx_begin();
-    WRes _eq1642 = w_eq_or_fail(g_mode, w_str_new("tex", 3)); if (!_eq1642.ok) { _fbe1050 = _eq1642; goto _fbfail1639; }
-    WRes _fld1643 = w_field_get(g_args, ".length"); if (!_fld1643.ok) { _fbe1050 = _fld1643; goto _fbfail1639; }
-    WRes _cmp1644 = w_cmp_op(">=", _fld1643.val, w_int(5LL), false); if (!_cmp1644.ok) { _fbe1050 = _cmp1644; goto _fbfail1639; }
-    WRes _mat1645 = w_list_at(g_args, w_int(1LL)); if (!_mat1645.ok) { _fbe1050 = _mat1645; goto _fbfail1639; }
-    WVal _wlibDir1646 = _mat1645.val; (void)_wlibDir1646;
-    WRes _mat1647 = w_list_at(g_args, w_int(2LL)); if (!_mat1647.ok) { _fbe1050 = _mat1647; goto _fbfail1639; }
-    WVal _rtDir1648 = _mat1647.val; (void)_rtDir1648;
-    WRes _mat1649 = w_list_at(g_args, w_int(3LL)); if (!_mat1649.ok) { _fbe1050 = _mat1649; goto _fbfail1639; }
-    WVal _inFile1650 = _mat1649.val; (void)_inFile1650;
-    WRes _mat1651 = w_list_at(g_args, w_int(4LL)); if (!_mat1651.ok) { _fbe1050 = _mat1651; goto _fbfail1639; }
-    WVal _outTex1652 = _mat1651.val; (void)_outTex1652;
-    WVal _ta1653[5] = {_wlibDir1646, _rtDir1648, _inFile1650, _outTex1652, w_str_new("", 0)};
-    WRes _call1654 = w_call(g_renderLiterateFile, w_tuple_new(5, _ta1653)); if (!_call1654.ok) { _fbe1050 = _call1654; goto _fbfail1639; }
-    w_tx_commit(_fbtx1641);
-    _fbr1049 = _call1654.val;
-    _fbo1051 = true;
-    goto _fbdone1640;
-    _fbfail1639: ;
-    w_tx_rollback(_fbtx1641);
-    _fbdone1640: ;
+    if (!_fbo1471) { _fbe1443 = _fbe1470; goto _fbfail1445; }
+    (void)_fbr1469;
     }
-    if (!_fbo1051) {
-    size_t _fbtx1657 = w_tx_begin();
-    WRes _eq1658 = w_eq_or_fail(g_mode, w_str_new("literate", 8)); if (!_eq1658.ok) { _fbe1050 = _eq1658; goto _fbfail1655; }
-    WRes _fld1659 = w_field_get(g_args, ".length"); if (!_fld1659.ok) { _fbe1050 = _fld1659; goto _fbfail1655; }
-    WRes _cmp1660 = w_cmp_op(">=", _fld1659.val, w_int(5LL), false); if (!_cmp1660.ok) { _fbe1050 = _cmp1660; goto _fbfail1655; }
-    WRes _mat1661 = w_list_at(g_args, w_int(1LL)); if (!_mat1661.ok) { _fbe1050 = _mat1661; goto _fbfail1655; }
-    WVal _wlibDir1662 = _mat1661.val; (void)_wlibDir1662;
-    WRes _mat1663 = w_list_at(g_args, w_int(2LL)); if (!_mat1663.ok) { _fbe1050 = _mat1663; goto _fbfail1655; }
-    WVal _rtDir1664 = _mat1663.val; (void)_rtDir1664;
-    WRes _mat1665 = w_list_at(g_args, w_int(3LL)); if (!_mat1665.ok) { _fbe1050 = _mat1665; goto _fbfail1655; }
-    WVal _inFile1666 = _mat1665.val; (void)_inFile1666;
-    WRes _mat1667 = w_list_at(g_args, w_int(4LL)); if (!_mat1667.ok) { _fbe1050 = _mat1667; goto _fbfail1655; }
-    WVal _outPdf1668 = _mat1667.val; (void)_outPdf1668;
-    WVal _fba1669 = w_unit(); (void)_fba1669;
-    WVal _fbr1670 = w_unit();
-    WRes _fbe1671 = w_fail("fallback exhausted");
-    bool _fbo1672 = false;
-    if (!_fbo1672) {
-    size_t _fbtx1675 = w_tx_begin();
-    WRes _fld1676 = w_field_get(g_args, ".length"); if (!_fld1676.ok) { _fbe1671 = _fld1676; goto _fbfail1673; }
-    WRes _cmp1677 = w_cmp_op(">=", _fld1676.val, w_int(6LL), false); if (!_cmp1677.ok) { _fbe1671 = _cmp1677; goto _fbfail1673; }
-    WRes _mat1678 = w_list_at(g_args, w_int(5LL)); if (!_mat1678.ok) { _fbe1671 = _mat1678; goto _fbfail1673; }
-    w_tx_commit(_fbtx1675);
-    _fbr1670 = _mat1678.val;
-    _fbo1672 = true;
-    goto _fbdone1674;
-    _fbfail1673: ;
-    w_tx_rollback(_fbtx1675);
-    _fbdone1674: ;
+    } else {
+    WVal _cl1566 = w_closure_new(w_for_body_939, 0, NULL, "for_body");
+    WRes _for1567 = w_for_each(_fdi1463.val, _cl1566); if (!_for1567.ok) { _fbe1443 = _for1567; goto _fbfail1445; }
     }
-    if (!_fbo1672) {
-    _fbr1670 = w_str_new("", 0);
-    _fbo1672 = true;
+    WRes _fld1568 = w_field_get(_rep1451, ".ok"); if (!_fld1568.ok) { _fbe1443 = _fld1568; goto _fbfail1445; }
+    w_tx_commit(_fbtx1447);
+    _fbr1442 = _fld1568.val;
+    _fbo1444 = true;
+    goto _fbdone1446;
+    _fbfail1445: ;
+    w_tx_rollback(_fbtx1447);
+    _fbdone1446: ;
     }
-    if (!_fbo1672) { _fbe1050 = _fbe1671; goto _fbfail1655; }
-    (void)_fbr1670;
-    WVal _outTex1682 = _fbr1670; (void)_outTex1682;
-    WVal _ta1683[5] = {_wlibDir1662, _rtDir1664, _inFile1666, _outTex1682, _outPdf1668};
-    WRes _call1684 = w_call(g_renderLiterateFile, w_tuple_new(5, _ta1683)); if (!_call1684.ok) { _fbe1050 = _call1684; goto _fbfail1655; }
-    w_tx_commit(_fbtx1657);
-    _fbr1049 = _call1684.val;
-    _fbo1051 = true;
-    goto _fbdone1656;
-    _fbfail1655: ;
-    w_tx_rollback(_fbtx1657);
-    _fbdone1656: ;
+    if (!_fbo1444) {
+    _fbr1442 = w_bool(false);
+    _fbo1444 = true;
     }
-    if (!_fbo1051) {
-    size_t _fbtx1687 = w_tx_begin();
-    WRes _eq1688 = w_eq_or_fail(g_mode, w_str_new("emit-c", 6)); if (!_eq1688.ok) { _fbe1050 = _eq1688; goto _fbfail1685; }
-    WRes _fld1689 = w_field_get(g_args, ".length"); if (!_fld1689.ok) { _fbe1050 = _fld1689; goto _fbfail1685; }
-    WRes _cmp1690 = w_cmp_op(">=", _fld1689.val, w_int(4LL), false); if (!_cmp1690.ok) { _fbe1050 = _cmp1690; goto _fbfail1685; }
-    WRes _mat1691 = w_list_at(g_args, w_int(1LL)); if (!_mat1691.ok) { _fbe1050 = _mat1691; goto _fbfail1685; }
-    WVal _wlibDir1692 = _mat1691.val; (void)_wlibDir1692;
-    WRes _mat1693 = w_list_at(g_args, w_int(2LL)); if (!_mat1693.ok) { _fbe1050 = _mat1693; goto _fbfail1685; }
-    WVal _inFile1694 = _mat1693.val; (void)_inFile1694;
-    WRes _mat1695 = w_list_at(g_args, w_int(3LL)); if (!_mat1695.ok) { _fbe1050 = _mat1695; goto _fbfail1685; }
-    WVal _outC1696 = _mat1695.val; (void)_outC1696;
-    WRes _wr1697 = w_write_ref(g_LEX_AUTO_SCIW, w_bool(true)); if (!_wr1697.ok) { _fbe1050 = _wr1697; goto _fbfail1685; }
-    WVal _ta1698[2] = {_wlibDir1692, _inFile1694};
-    WRes _call1699 = w_call(g_parseCliFile, w_tuple_new(2, _ta1698)); if (!_call1699.ok) { _fbe1050 = _call1699; goto _fbfail1685; }
-    WVal _eqr1700 = _call1699.val;
-    WRes _pt1701 = w_tuple_get(_eqr1700, 0); if (!_pt1701.ok) { _fbe1050 = _pt1701; goto _fbfail1685; }
-    WVal _pOk1702 = _pt1701.val; (void)_pOk1702;
-    WRes _pt1703 = w_tuple_get(_eqr1700, 1); if (!_pt1703.ok) { _fbe1050 = _pt1703; goto _fbfail1685; }
-    WVal _ast1704 = _pt1703.val; (void)_ast1704;
-    WVal _fba1705 = w_unit(); (void)_fba1705;
-    WVal _fbr1706 = w_unit();
-    WRes _fbe1707 = w_fail("fallback exhausted");
-    bool _fbo1708 = false;
-    if (!_fbo1708) {
-    size_t _fbtx1711 = w_tx_begin();
-    WRes _eq1712 = w_eq_or_fail(_pOk1702, w_bool(true)); if (!_eq1712.ok) { _fbe1707 = _eq1712; goto _fbfail1709; }
-    WRes _call1713 = w_call(g_runStaticCheck, _ast1704); if (!_call1713.ok) { _fbe1707 = _call1713; goto _fbfail1709; }
-    WVal _rep1714 = _call1713.val; (void)_rep1714;
-    WVal _fba1715 = w_unit(); (void)_fba1715;
-    WVal _fbr1716 = w_unit();
-    WRes _fbe1717 = w_fail("fallback exhausted");
-    bool _fbo1718 = false;
-    if (!_fbo1718) {
-    size_t _fbtx1721 = w_tx_begin();
-    WRes _fld1722 = w_field_get(_rep1714, ".ok"); if (!_fld1722.ok) { _fbe1717 = _fld1722; goto _fbfail1719; }
-    WRes _eq1723 = w_eq_or_fail(_fld1722.val, w_bool(true)); if (!_eq1723.ok) { _fbe1717 = _eq1723; goto _fbfail1719; }
-    WRes _call1724 = w_call(g_emitProgram, _ast1704); if (!_call1724.ok) { _fbe1717 = _call1724; goto _fbfail1719; }
-    WVal _cSrc1725 = _call1724.val; (void)_cSrc1725;
-    WRes _bi1726 = w_io_write_file(_outC1696, _cSrc1725); if (!_bi1726.ok) { _fbe1717 = _bi1726; goto _fbfail1719; }
-    w_tx_commit(_fbtx1721);
-    _fbr1716 = w_bool(true);
-    _fbo1718 = true;
-    goto _fbdone1720;
-    _fbfail1719: ;
-    w_tx_rollback(_fbtx1721);
-    _fbdone1720: ;
+    if (!_fbo1444) { _fbe1126 = _fbe1443; goto _fbfail1424; }
+    (void)_fbr1442;
+    w_tx_commit(_fbtx1426);
+    _fbr1125 = _fbr1442;
+    _fbo1127 = true;
+    goto _fbdone1425;
+    _fbfail1424: ;
+    w_tx_rollback(_fbtx1426);
+    _fbdone1425: ;
     }
-    if (!_fbo1718) {
-    _fbr1716 = w_bool(false);
-    _fbo1718 = true;
+    if (!_fbo1127) {
+    size_t _fbtx1574 = w_tx_begin();
+    WRes _eq1575 = w_eq_or_fail(g_mode, w_str_new("verify-laws", 11)); if (!_eq1575.ok) { _fbe1126 = _eq1575; goto _fbfail1572; }
+    WRes _fld1576 = w_field_get(g_args, ".length"); if (!_fld1576.ok) { _fbe1126 = _fld1576; goto _fbfail1572; }
+    WRes _cmp1577 = w_cmp_op(">=", _fld1576.val, w_int(3LL), false); if (!_cmp1577.ok) { _fbe1126 = _cmp1577; goto _fbfail1572; }
+    WRes _mat1578 = w_list_at(g_args, w_int(1LL)); if (!_mat1578.ok) { _fbe1126 = _mat1578; goto _fbfail1572; }
+    WVal _wlibDir1579 = _mat1578.val; (void)_wlibDir1579;
+    WVal _fba1580 = w_unit(); (void)_fba1580;
+    WVal _fbr1581 = w_unit();
+    WRes _fbe1582 = w_fail("fallback exhausted");
+    bool _fbo1583 = false;
+    if (!_fbo1583) {
+    size_t _fbtx1586 = w_tx_begin();
+    WRes _fld1587 = w_field_get(g_args, ".length"); if (!_fld1587.ok) { _fbe1582 = _fld1587; goto _fbfail1584; }
+    WRes _cmp1588 = w_cmp_op(">=", _fld1587.val, w_int(4LL), false); if (!_cmp1588.ok) { _fbe1582 = _cmp1588; goto _fbfail1584; }
+    WRes _mat1589 = w_list_at(g_args, w_int(2LL)); if (!_mat1589.ok) { _fbe1582 = _mat1589; goto _fbfail1584; }
+    WRes _mat1590 = w_list_at(g_args, w_int(3LL)); if (!_mat1590.ok) { _fbe1582 = _mat1590; goto _fbfail1584; }
+    WVal _ta1591[4] = {w_bool(true), _mat1589.val, _mat1590.val, w_str_new("", 0)};
+    w_tx_commit(_fbtx1586);
+    _fbr1581 = w_tuple_new(4, _ta1591);
+    _fbo1583 = true;
+    goto _fbdone1585;
+    _fbfail1584: ;
+    w_tx_rollback(_fbtx1586);
+    _fbdone1585: ;
     }
-    if (!_fbo1718) { _fbe1707 = _fbe1717; goto _fbfail1709; }
-    (void)_fbr1716;
-    w_tx_commit(_fbtx1711);
-    _fbr1706 = _fbr1716;
-    _fbo1708 = true;
-    goto _fbdone1710;
-    _fbfail1709: ;
-    w_tx_rollback(_fbtx1711);
-    _fbdone1710: ;
+    if (!_fbo1583) {
+    WRes _mat1595 = w_list_at(g_args, w_int(2LL)); if (!_mat1595.ok) { _fbe1582 = _mat1595; goto _fbfail1592; }
+    WRes _call1596 = w_call(g_resolveLawsDir, _mat1595.val); if (!_call1596.ok) { _fbe1582 = _call1596; goto _fbfail1592; }
+    _fbr1581 = _call1596.val;
+    _fbo1583 = true;
+    goto _fbdone1593;
+    _fbfail1592: ;
+    _fbdone1593: ;
     }
-    if (!_fbo1708) {
-    _fbr1706 = w_bool(false);
-    _fbo1708 = true;
+    if (!_fbo1583) { _fbe1126 = _fbe1582; goto _fbfail1572; }
+    (void)_fbr1581;
+    WVal _eqr1597 = _fbr1581;
+    WRes _pt1598 = w_tuple_get(_eqr1597, 0); if (!_pt1598.ok) { _fbe1126 = _pt1598; goto _fbfail1572; }
+    WVal _rOk1599 = _pt1598.val; (void)_rOk1599;
+    WRes _pt1600 = w_tuple_get(_eqr1597, 1); if (!_pt1600.ok) { _fbe1126 = _pt1600; goto _fbfail1572; }
+    WVal _lf1601 = _pt1600.val; (void)_lf1601;
+    WRes _pt1602 = w_tuple_get(_eqr1597, 2); if (!_pt1602.ok) { _fbe1126 = _pt1602; goto _fbfail1572; }
+    WVal _pf1603 = _pt1602.val; (void)_pf1603;
+    WRes _pt1604 = w_tuple_get(_eqr1597, 3); if (!_pt1604.ok) { _fbe1126 = _pt1604; goto _fbfail1572; }
+    WVal _rErr1605 = _pt1604.val; (void)_rErr1605;
+    WVal _fba1606 = w_unit(); (void)_fba1606;
+    WVal _fbr1607 = w_unit();
+    WRes _fbe1608 = w_fail("fallback exhausted");
+    bool _fbo1609 = false;
+    if (!_fbo1609) {
+    size_t _fbtx1612 = w_tx_begin();
+    WRes _eq1613 = w_eq_or_fail(_rOk1599, w_bool(false)); if (!_eq1613.ok) { _fbe1608 = _eq1613; goto _fbfail1610; }
+    WRes _add1614 = w_add(w_str_new("[laws] ERROR: ", 14), _rErr1605); if (!_add1614.ok) { _fbe1608 = _add1614; goto _fbfail1610; }
+    WRes _bi1615 = w_io_eprint(_add1614.val); if (!_bi1615.ok) { _fbe1608 = _bi1615; goto _fbfail1610; }
+    w_tx_commit(_fbtx1612);
+    _fbr1607 = w_bool(false);
+    _fbo1609 = true;
+    goto _fbdone1611;
+    _fbfail1610: ;
+    w_tx_rollback(_fbtx1612);
+    _fbdone1611: ;
     }
-    if (!_fbo1708) { _fbe1050 = _fbe1707; goto _fbfail1685; }
-    (void)_fbr1706;
-    w_tx_commit(_fbtx1687);
-    _fbr1049 = _fbr1706;
-    _fbo1051 = true;
-    goto _fbdone1686;
-    _fbfail1685: ;
-    w_tx_rollback(_fbtx1687);
-    _fbdone1686: ;
+    if (!_fbo1609) {
+    WVal _ta1619[3] = {_wlibDir1579, _lf1601, _pf1603};
+    WRes _call1620 = w_call(g_verifyLawsFiles, w_tuple_new(3, _ta1619)); if (!_call1620.ok) { _fbe1608 = _call1620; goto _fbfail1616; }
+    WVal _rep1621 = _call1620.val; (void)_rep1621;
+    WRes _fld1622 = w_field_get(_rep1621, ".items"); if (!_fld1622.ok) { _fbe1608 = _fld1622; goto _fbfail1616; }
+    WRes _fdi1623 = w_deref(_fld1622.val); if (!_fdi1623.ok) { _fbe1608 = _fdi1623; goto _fbfail1616; }
+    if (_fdi1623.val.tag == W_LIST) {
+    WList *_fl1624 = _fdi1623.val.as.list;
+    for (size_t _fi1625 = 0; _fi1625 < _fl1624->len; _fi1625++) {
+    WVal _fit1626 = w_list_get_unchecked(_fl1624, _fi1625); (void)_fit1626;
+    WVal _it1627 = _fit1626; (void)_it1627;
+    WVal _fba1628 = w_unit(); (void)_fba1628;
+    WVal _fbr1629 = w_unit();
+    WRes _fbe1630 = w_fail("fallback exhausted");
+    bool _fbo1631 = false;
+    if (!_fbo1631) {
+    size_t _fbtx1634 = w_tx_begin();
+    WRes _fld1635 = w_field_get(_it1627, ".status"); if (!_fld1635.ok) { _fbe1630 = _fld1635; goto _fbfail1632; }
+    WRes _eq1636 = w_eq_or_fail(_fld1635.val, w_str_new("PASS", 4)); if (!_eq1636.ok) { _fbe1630 = _eq1636; goto _fbfail1632; }
+    WRes _fld1637 = w_field_get(_it1627, ".kind"); if (!_fld1637.ok) { _fbe1630 = _fld1637; goto _fbfail1632; }
+    WRes _fld1638 = w_field_get(_it1627, ".name"); if (!_fld1638.ok) { _fbe1630 = _fld1638; goto _fbfail1632; }
+    WRes _fld1639 = w_field_get(_it1627, ".detail"); if (!_fld1639.ok) { _fbe1630 = _fld1639; goto _fbfail1632; }
+    WRes _add1640 = w_add(w_str_new(" — ", 5), _fld1639.val); if (!_add1640.ok) { _fbe1630 = _add1640; goto _fbfail1632; }
+    WRes _add1641 = w_add(_fld1638.val, _add1640.val); if (!_add1641.ok) { _fbe1630 = _add1641; goto _fbfail1632; }
+    WRes _add1642 = w_add(w_str_new("] ", 2), _add1641.val); if (!_add1642.ok) { _fbe1630 = _add1642; goto _fbfail1632; }
+    WRes _add1643 = w_add(_fld1637.val, _add1642.val); if (!_add1643.ok) { _fbe1630 = _add1643; goto _fbfail1632; }
+    WRes _add1644 = w_add(w_str_new("[laws] PASS [", 13), _add1643.val); if (!_add1644.ok) { _fbe1630 = _add1644; goto _fbfail1632; }
+    WRes _bi1645 = w_io_print(_add1644.val); if (!_bi1645.ok) { _fbe1630 = _bi1645; goto _fbfail1632; }
+    w_tx_commit(_fbtx1634);
+    _fbr1629 = _bi1645.val;
+    _fbo1631 = true;
+    goto _fbdone1633;
+    _fbfail1632: ;
+    w_tx_rollback(_fbtx1634);
+    _fbdone1633: ;
     }
-    if (!_fbo1051) {
-    size_t _fbtx1735 = w_tx_begin();
-    WRes _eq1736 = w_eq_or_fail(g_mode, w_str_new("build-c", 7)); if (!_eq1736.ok) { _fbe1050 = _eq1736; goto _fbfail1733; }
-    WRes _fld1737 = w_field_get(g_args, ".length"); if (!_fld1737.ok) { _fbe1050 = _fld1737; goto _fbfail1733; }
-    WRes _cmp1738 = w_cmp_op(">=", _fld1737.val, w_int(5LL), false); if (!_cmp1738.ok) { _fbe1050 = _cmp1738; goto _fbfail1733; }
-    WRes _mat1739 = w_list_at(g_args, w_int(1LL)); if (!_mat1739.ok) { _fbe1050 = _mat1739; goto _fbfail1733; }
-    WVal _wlibDir1740 = _mat1739.val; (void)_wlibDir1740;
-    WRes _mat1741 = w_list_at(g_args, w_int(2LL)); if (!_mat1741.ok) { _fbe1050 = _mat1741; goto _fbfail1733; }
-    WVal _rtDir1742 = _mat1741.val; (void)_rtDir1742;
-    WRes _mat1743 = w_list_at(g_args, w_int(3LL)); if (!_mat1743.ok) { _fbe1050 = _mat1743; goto _fbfail1733; }
-    WVal _inFile1744 = _mat1743.val; (void)_inFile1744;
-    WRes _mat1745 = w_list_at(g_args, w_int(4LL)); if (!_mat1745.ok) { _fbe1050 = _mat1745; goto _fbfail1733; }
-    WVal _outBin1746 = _mat1745.val; (void)_outBin1746;
-    WRes _add1747 = w_add(_outBin1746, w_str_new(".c", 2)); if (!_add1747.ok) { _fbe1050 = _add1747; goto _fbfail1733; }
-    WVal _outC1748 = _add1747.val; (void)_outC1748;
-    WRes _wr1749 = w_write_ref(g_LEX_AUTO_SCIW, w_bool(true)); if (!_wr1749.ok) { _fbe1050 = _wr1749; goto _fbfail1733; }
-    WVal _ta1750[2] = {_wlibDir1740, _inFile1744};
-    WRes _call1751 = w_call(g_parseCliFile, w_tuple_new(2, _ta1750)); if (!_call1751.ok) { _fbe1050 = _call1751; goto _fbfail1733; }
-    WVal _eqr1752 = _call1751.val;
-    WRes _pt1753 = w_tuple_get(_eqr1752, 0); if (!_pt1753.ok) { _fbe1050 = _pt1753; goto _fbfail1733; }
-    WVal _pOk1754 = _pt1753.val; (void)_pOk1754;
-    WRes _pt1755 = w_tuple_get(_eqr1752, 1); if (!_pt1755.ok) { _fbe1050 = _pt1755; goto _fbfail1733; }
-    WVal _ast1756 = _pt1755.val; (void)_ast1756;
-    WVal _fba1757 = w_unit(); (void)_fba1757;
-    WVal _fbr1758 = w_unit();
-    WRes _fbe1759 = w_fail("fallback exhausted");
-    bool _fbo1760 = false;
-    if (!_fbo1760) {
+    if (!_fbo1631) {
+    WRes _fld1649 = w_field_get(_it1627, ".status"); if (!_fld1649.ok) { _fbe1630 = _fld1649; goto _fbfail1646; }
+    WRes _fld1650 = w_field_get(_it1627, ".kind"); if (!_fld1650.ok) { _fbe1630 = _fld1650; goto _fbfail1646; }
+    WRes _fld1651 = w_field_get(_it1627, ".name"); if (!_fld1651.ok) { _fbe1630 = _fld1651; goto _fbfail1646; }
+    WRes _fld1652 = w_field_get(_it1627, ".detail"); if (!_fld1652.ok) { _fbe1630 = _fld1652; goto _fbfail1646; }
+    WRes _add1653 = w_add(w_str_new(" — ", 5), _fld1652.val); if (!_add1653.ok) { _fbe1630 = _add1653; goto _fbfail1646; }
+    WRes _add1654 = w_add(_fld1651.val, _add1653.val); if (!_add1654.ok) { _fbe1630 = _add1654; goto _fbfail1646; }
+    WRes _add1655 = w_add(w_str_new("] ", 2), _add1654.val); if (!_add1655.ok) { _fbe1630 = _add1655; goto _fbfail1646; }
+    WRes _add1656 = w_add(_fld1650.val, _add1655.val); if (!_add1656.ok) { _fbe1630 = _add1656; goto _fbfail1646; }
+    WRes _add1657 = w_add(w_str_new(" [", 2), _add1656.val); if (!_add1657.ok) { _fbe1630 = _add1657; goto _fbfail1646; }
+    WRes _add1658 = w_add(_fld1649.val, _add1657.val); if (!_add1658.ok) { _fbe1630 = _add1658; goto _fbfail1646; }
+    WRes _add1659 = w_add(w_str_new("[laws] ", 7), _add1658.val); if (!_add1659.ok) { _fbe1630 = _add1659; goto _fbfail1646; }
+    WRes _bi1660 = w_io_eprint(_add1659.val); if (!_bi1660.ok) { _fbe1630 = _bi1660; goto _fbfail1646; }
+    _fbr1629 = _bi1660.val;
+    _fbo1631 = true;
+    goto _fbdone1647;
+    _fbfail1646: ;
+    _fbdone1647: ;
+    }
+    if (!_fbo1631) { _fbe1608 = _fbe1630; goto _fbfail1616; }
+    (void)_fbr1629;
+    }
+    } else {
+    WVal _cl1661 = w_closure_new(w_for_body_942, 0, NULL, "for_body");
+    WRes _for1662 = w_for_each(_fdi1623.val, _cl1661); if (!_for1662.ok) { _fbe1608 = _for1662; goto _fbfail1616; }
+    }
+    WRes _fld1663 = w_field_get(_rep1621, ".errors"); if (!_fld1663.ok) { _fbe1608 = _fld1663; goto _fbfail1616; }
+    WRes _fdi1664 = w_deref(_fld1663.val); if (!_fdi1664.ok) { _fbe1608 = _fdi1664; goto _fbfail1616; }
+    if (_fdi1664.val.tag == W_LIST) {
+    WList *_fl1665 = _fdi1664.val.as.list;
+    for (size_t _fi1666 = 0; _fi1666 < _fl1665->len; _fi1666++) {
+    WVal _fit1667 = w_list_get_unchecked(_fl1665, _fi1666); (void)_fit1667;
+    WVal _e1668 = _fit1667; (void)_e1668;
+    WRes _add1669 = w_add(w_str_new("[laws] ERROR: ", 14), _e1668); if (!_add1669.ok) { _fbe1608 = _add1669; goto _fbfail1616; }
+    WRes _bi1670 = w_io_eprint(_add1669.val); if (!_bi1670.ok) { _fbe1608 = _bi1670; goto _fbfail1616; }
+    }
+    } else {
+    WVal _cl1671 = w_closure_new(w_for_body_943, 0, NULL, "for_body");
+    WRes _for1672 = w_for_each(_fdi1664.val, _cl1671); if (!_for1672.ok) { _fbe1608 = _for1672; goto _fbfail1616; }
+    }
+    WVal _fba1673 = w_unit(); (void)_fba1673;
+    WVal _fbr1674 = w_unit();
+    WRes _fbe1675 = w_fail("fallback exhausted");
+    bool _fbo1676 = false;
+    if (!_fbo1676) {
+    size_t _fbtx1679 = w_tx_begin();
+    WRes _fld1680 = w_field_get(_rep1621, ".ok"); if (!_fld1680.ok) { _fbe1675 = _fld1680; goto _fbfail1677; }
+    WRes _eq1681 = w_eq_or_fail(_fld1680.val, w_bool(true)); if (!_eq1681.ok) { _fbe1675 = _eq1681; goto _fbfail1677; }
+    WRes _fld1682 = w_field_get(_rep1621, ".items"); if (!_fld1682.ok) { _fbe1675 = _fld1682; goto _fbfail1677; }
+    WRes _fld1683 = w_field_get(_fld1682.val, ".length"); if (!_fld1683.ok) { _fbe1675 = _fld1683; goto _fbfail1677; }
+    WRes _bi1684 = w_to_string(_fld1683.val); if (!_bi1684.ok) { _fbe1675 = _bi1684; goto _fbfail1677; }
+    WRes _fld1685 = w_field_get(_rep1621, ".items"); if (!_fld1685.ok) { _fbe1675 = _fld1685; goto _fbfail1677; }
+    WRes _fld1686 = w_field_get(_fld1685.val, ".length"); if (!_fld1686.ok) { _fbe1675 = _fld1686; goto _fbfail1677; }
+    WRes _bi1687 = w_to_string(_fld1686.val); if (!_bi1687.ok) { _fbe1675 = _bi1687; goto _fbfail1677; }
+    WRes _add1688 = w_add(_bi1687.val, w_str_new(" laws verified, 0 $TBS holes)", 29)); if (!_add1688.ok) { _fbe1675 = _add1688; goto _fbfail1677; }
+    WRes _add1689 = w_add(w_str_new("/", 1), _add1688.val); if (!_add1689.ok) { _fbe1675 = _add1689; goto _fbfail1677; }
+    WRes _add1690 = w_add(_bi1684.val, _add1689.val); if (!_add1690.ok) { _fbe1675 = _add1690; goto _fbfail1677; }
+    WRes _add1691 = w_add(w_str_new("[laws] OK (", 11), _add1690.val); if (!_add1691.ok) { _fbe1675 = _add1691; goto _fbfail1677; }
+    WRes _bi1692 = w_io_print(_add1691.val); if (!_bi1692.ok) { _fbe1675 = _bi1692; goto _fbfail1677; }
+    w_tx_commit(_fbtx1679);
+    _fbr1674 = w_bool(true);
+    _fbo1676 = true;
+    goto _fbdone1678;
+    _fbfail1677: ;
+    w_tx_rollback(_fbtx1679);
+    _fbdone1678: ;
+    }
+    if (!_fbo1676) {
+    _fbr1674 = w_bool(false);
+    _fbo1676 = true;
+    }
+    if (!_fbo1676) { _fbe1608 = _fbe1675; goto _fbfail1616; }
+    (void)_fbr1674;
+    _fbr1607 = _fbr1674;
+    _fbo1609 = true;
+    goto _fbdone1617;
+    _fbfail1616: ;
+    _fbdone1617: ;
+    }
+    if (!_fbo1609) { _fbe1126 = _fbe1608; goto _fbfail1572; }
+    (void)_fbr1607;
+    w_tx_commit(_fbtx1574);
+    _fbr1125 = _fbr1607;
+    _fbo1127 = true;
+    goto _fbdone1573;
+    _fbfail1572: ;
+    w_tx_rollback(_fbtx1574);
+    _fbdone1573: ;
+    }
+    if (!_fbo1127) {
+    size_t _fbtx1698 = w_tx_begin();
+    WRes _eq1699 = w_eq_or_fail(g_mode, w_str_new("lsp", 3)); if (!_eq1699.ok) { _fbe1126 = _eq1699; goto _fbfail1696; }
+    WVal _fba1700 = w_unit(); (void)_fba1700;
+    WVal _fbr1701 = w_unit();
+    WRes _fbe1702 = w_fail("fallback exhausted");
+    bool _fbo1703 = false;
+    if (!_fbo1703) {
+    size_t _fbtx1706 = w_tx_begin();
+    WRes _fld1707 = w_field_get(g_args, ".length"); if (!_fld1707.ok) { _fbe1702 = _fld1707; goto _fbfail1704; }
+    WRes _cmp1708 = w_cmp_op(">=", _fld1707.val, w_int(2LL), false); if (!_cmp1708.ok) { _fbe1702 = _cmp1708; goto _fbfail1704; }
+    WRes _mat1709 = w_list_at(g_args, w_int(1LL)); if (!_mat1709.ok) { _fbe1702 = _mat1709; goto _fbfail1704; }
+    w_tx_commit(_fbtx1706);
+    _fbr1701 = _mat1709.val;
+    _fbo1703 = true;
+    goto _fbdone1705;
+    _fbfail1704: ;
+    w_tx_rollback(_fbtx1706);
+    _fbdone1705: ;
+    }
+    if (!_fbo1703) {
+    _fbr1701 = w_str_new("wlib", 4);
+    _fbo1703 = true;
+    }
+    if (!_fbo1703) { _fbe1126 = _fbe1702; goto _fbfail1696; }
+    (void)_fbr1701;
+    WVal _wlibDir1713 = _fbr1701; (void)_wlibDir1713;
+    WRes _call1714 = w_call(g_runLspServer, _wlibDir1713); if (!_call1714.ok) { _fbe1126 = _call1714; goto _fbfail1696; }
+    w_tx_commit(_fbtx1698);
+    _fbr1125 = w_bool(true);
+    _fbo1127 = true;
+    goto _fbdone1697;
+    _fbfail1696: ;
+    w_tx_rollback(_fbtx1698);
+    _fbdone1697: ;
+    }
+    if (!_fbo1127) {
+    size_t _fbtx1717 = w_tx_begin();
+    WRes _eq1718 = w_eq_or_fail(g_mode, w_str_new("tex", 3)); if (!_eq1718.ok) { _fbe1126 = _eq1718; goto _fbfail1715; }
+    WRes _fld1719 = w_field_get(g_args, ".length"); if (!_fld1719.ok) { _fbe1126 = _fld1719; goto _fbfail1715; }
+    WRes _cmp1720 = w_cmp_op(">=", _fld1719.val, w_int(5LL), false); if (!_cmp1720.ok) { _fbe1126 = _cmp1720; goto _fbfail1715; }
+    WRes _mat1721 = w_list_at(g_args, w_int(1LL)); if (!_mat1721.ok) { _fbe1126 = _mat1721; goto _fbfail1715; }
+    WVal _wlibDir1722 = _mat1721.val; (void)_wlibDir1722;
+    WRes _mat1723 = w_list_at(g_args, w_int(2LL)); if (!_mat1723.ok) { _fbe1126 = _mat1723; goto _fbfail1715; }
+    WVal _rtDir1724 = _mat1723.val; (void)_rtDir1724;
+    WRes _mat1725 = w_list_at(g_args, w_int(3LL)); if (!_mat1725.ok) { _fbe1126 = _mat1725; goto _fbfail1715; }
+    WVal _inFile1726 = _mat1725.val; (void)_inFile1726;
+    WRes _mat1727 = w_list_at(g_args, w_int(4LL)); if (!_mat1727.ok) { _fbe1126 = _mat1727; goto _fbfail1715; }
+    WVal _outTex1728 = _mat1727.val; (void)_outTex1728;
+    WVal _ta1729[5] = {_wlibDir1722, _rtDir1724, _inFile1726, _outTex1728, w_str_new("", 0)};
+    WRes _call1730 = w_call(g_renderLiterateFile, w_tuple_new(5, _ta1729)); if (!_call1730.ok) { _fbe1126 = _call1730; goto _fbfail1715; }
+    w_tx_commit(_fbtx1717);
+    _fbr1125 = _call1730.val;
+    _fbo1127 = true;
+    goto _fbdone1716;
+    _fbfail1715: ;
+    w_tx_rollback(_fbtx1717);
+    _fbdone1716: ;
+    }
+    if (!_fbo1127) {
+    size_t _fbtx1733 = w_tx_begin();
+    WRes _eq1734 = w_eq_or_fail(g_mode, w_str_new("literate", 8)); if (!_eq1734.ok) { _fbe1126 = _eq1734; goto _fbfail1731; }
+    WRes _fld1735 = w_field_get(g_args, ".length"); if (!_fld1735.ok) { _fbe1126 = _fld1735; goto _fbfail1731; }
+    WRes _cmp1736 = w_cmp_op(">=", _fld1735.val, w_int(5LL), false); if (!_cmp1736.ok) { _fbe1126 = _cmp1736; goto _fbfail1731; }
+    WRes _mat1737 = w_list_at(g_args, w_int(1LL)); if (!_mat1737.ok) { _fbe1126 = _mat1737; goto _fbfail1731; }
+    WVal _wlibDir1738 = _mat1737.val; (void)_wlibDir1738;
+    WRes _mat1739 = w_list_at(g_args, w_int(2LL)); if (!_mat1739.ok) { _fbe1126 = _mat1739; goto _fbfail1731; }
+    WVal _rtDir1740 = _mat1739.val; (void)_rtDir1740;
+    WRes _mat1741 = w_list_at(g_args, w_int(3LL)); if (!_mat1741.ok) { _fbe1126 = _mat1741; goto _fbfail1731; }
+    WVal _inFile1742 = _mat1741.val; (void)_inFile1742;
+    WRes _mat1743 = w_list_at(g_args, w_int(4LL)); if (!_mat1743.ok) { _fbe1126 = _mat1743; goto _fbfail1731; }
+    WVal _outPdf1744 = _mat1743.val; (void)_outPdf1744;
+    WVal _fba1745 = w_unit(); (void)_fba1745;
+    WVal _fbr1746 = w_unit();
+    WRes _fbe1747 = w_fail("fallback exhausted");
+    bool _fbo1748 = false;
+    if (!_fbo1748) {
+    size_t _fbtx1751 = w_tx_begin();
+    WRes _fld1752 = w_field_get(g_args, ".length"); if (!_fld1752.ok) { _fbe1747 = _fld1752; goto _fbfail1749; }
+    WRes _cmp1753 = w_cmp_op(">=", _fld1752.val, w_int(6LL), false); if (!_cmp1753.ok) { _fbe1747 = _cmp1753; goto _fbfail1749; }
+    WRes _mat1754 = w_list_at(g_args, w_int(5LL)); if (!_mat1754.ok) { _fbe1747 = _mat1754; goto _fbfail1749; }
+    w_tx_commit(_fbtx1751);
+    _fbr1746 = _mat1754.val;
+    _fbo1748 = true;
+    goto _fbdone1750;
+    _fbfail1749: ;
+    w_tx_rollback(_fbtx1751);
+    _fbdone1750: ;
+    }
+    if (!_fbo1748) {
+    _fbr1746 = w_str_new("", 0);
+    _fbo1748 = true;
+    }
+    if (!_fbo1748) { _fbe1126 = _fbe1747; goto _fbfail1731; }
+    (void)_fbr1746;
+    WVal _outTex1758 = _fbr1746; (void)_outTex1758;
+    WVal _ta1759[5] = {_wlibDir1738, _rtDir1740, _inFile1742, _outTex1758, _outPdf1744};
+    WRes _call1760 = w_call(g_renderLiterateFile, w_tuple_new(5, _ta1759)); if (!_call1760.ok) { _fbe1126 = _call1760; goto _fbfail1731; }
+    w_tx_commit(_fbtx1733);
+    _fbr1125 = _call1760.val;
+    _fbo1127 = true;
+    goto _fbdone1732;
+    _fbfail1731: ;
+    w_tx_rollback(_fbtx1733);
+    _fbdone1732: ;
+    }
+    if (!_fbo1127) {
     size_t _fbtx1763 = w_tx_begin();
-    WRes _eq1764 = w_eq_or_fail(_pOk1754, w_bool(true)); if (!_eq1764.ok) { _fbe1759 = _eq1764; goto _fbfail1761; }
-    WRes _call1765 = w_call(g_runStaticCheck, _ast1756); if (!_call1765.ok) { _fbe1759 = _call1765; goto _fbfail1761; }
-    WVal _rep1766 = _call1765.val; (void)_rep1766;
-    WVal _fba1767 = w_unit(); (void)_fba1767;
-    WVal _fbr1768 = w_unit();
-    WRes _fbe1769 = w_fail("fallback exhausted");
-    bool _fbo1770 = false;
-    if (!_fbo1770) {
-    size_t _fbtx1773 = w_tx_begin();
-    WRes _fld1774 = w_field_get(_rep1766, ".ok"); if (!_fld1774.ok) { _fbe1769 = _fld1774; goto _fbfail1771; }
-    WRes _eq1775 = w_eq_or_fail(_fld1774.val, w_bool(true)); if (!_eq1775.ok) { _fbe1769 = _eq1775; goto _fbfail1771; }
-    WRes _call1776 = w_call(g_emitProgram, _ast1756); if (!_call1776.ok) { _fbe1769 = _call1776; goto _fbfail1771; }
-    WVal _cSrc1777 = _call1776.val; (void)_cSrc1777;
-    WRes _bi1778 = w_io_write_file(_outC1748, _cSrc1777); if (!_bi1778.ok) { _fbe1769 = _bi1778; goto _fbfail1771; }
-    WRes _add1779 = w_add(w_str_new("-I", 2), _rtDir1742); if (!_add1779.ok) { _fbe1769 = _add1779; goto _fbfail1771; }
-    WRes _bi1780 = w_io_path_join(_rtDir1742, w_str_new("wombat_rt.c", 11)); if (!_bi1780.ok) { _fbe1769 = _bi1780; goto _fbfail1771; }
-    WVal _la1781[13] = {w_str_new("cc", 2), w_str_new("-std=c99", 8), w_str_new("-O2", 3), w_str_new("-Wall", 5), w_str_new("-Wextra", 7), w_str_new("-Werror", 7), w_str_new("-pthread", 8), _add1779.val, _outC1748, _bi1780.val, w_str_new("-lm", 3), w_str_new("-o", 2), _outBin1746};
-    WRes _bi1782 = w_io_run_cmd(w_list_new(13, _la1781)); if (!_bi1782.ok) { _fbe1769 = _bi1782; goto _fbfail1771; }
-    WVal _rc1783 = _bi1782.val; (void)_rc1783;
-    WVal _fba1784 = w_unit(); (void)_fba1784;
-    WVal _fbr1785 = w_unit();
-    WRes _fbe1786 = w_fail("fallback exhausted");
-    bool _fbo1787 = false;
-    if (!_fbo1787) {
-    size_t _fbtx1790 = w_tx_begin();
-    WRes _eq1791 = w_eq_or_fail(_rc1783, w_int(0LL)); if (!_eq1791.ok) { _fbe1786 = _eq1791; goto _fbfail1788; }
-    WRes _add1792 = w_add(w_str_new("[wombat-c] OK -> ", 17), _outBin1746); if (!_add1792.ok) { _fbe1786 = _add1792; goto _fbfail1788; }
-    WRes _bi1793 = w_io_print(_add1792.val); if (!_bi1793.ok) { _fbe1786 = _bi1793; goto _fbfail1788; }
-    w_tx_commit(_fbtx1790);
-    _fbr1785 = w_bool(true);
-    _fbo1787 = true;
-    goto _fbdone1789;
-    _fbfail1788: ;
-    w_tx_rollback(_fbtx1790);
-    _fbdone1789: ;
+    WRes _eq1764 = w_eq_or_fail(g_mode, w_str_new("emit-c", 6)); if (!_eq1764.ok) { _fbe1126 = _eq1764; goto _fbfail1761; }
+    WRes _fld1765 = w_field_get(g_args, ".length"); if (!_fld1765.ok) { _fbe1126 = _fld1765; goto _fbfail1761; }
+    WRes _cmp1766 = w_cmp_op(">=", _fld1765.val, w_int(4LL), false); if (!_cmp1766.ok) { _fbe1126 = _cmp1766; goto _fbfail1761; }
+    WRes _mat1767 = w_list_at(g_args, w_int(1LL)); if (!_mat1767.ok) { _fbe1126 = _mat1767; goto _fbfail1761; }
+    WVal _wlibDir1768 = _mat1767.val; (void)_wlibDir1768;
+    WRes _mat1769 = w_list_at(g_args, w_int(2LL)); if (!_mat1769.ok) { _fbe1126 = _mat1769; goto _fbfail1761; }
+    WVal _inFile1770 = _mat1769.val; (void)_inFile1770;
+    WRes _mat1771 = w_list_at(g_args, w_int(3LL)); if (!_mat1771.ok) { _fbe1126 = _mat1771; goto _fbfail1761; }
+    WVal _outC1772 = _mat1771.val; (void)_outC1772;
+    WRes _wr1773 = w_write_ref(g_LEX_AUTO_SCIW, w_bool(true)); if (!_wr1773.ok) { _fbe1126 = _wr1773; goto _fbfail1761; }
+    WVal _ta1774[2] = {_wlibDir1768, _inFile1770};
+    WRes _call1775 = w_call(g_parseCliFile, w_tuple_new(2, _ta1774)); if (!_call1775.ok) { _fbe1126 = _call1775; goto _fbfail1761; }
+    WVal _eqr1776 = _call1775.val;
+    WRes _pt1777 = w_tuple_get(_eqr1776, 0); if (!_pt1777.ok) { _fbe1126 = _pt1777; goto _fbfail1761; }
+    WVal _pOk1778 = _pt1777.val; (void)_pOk1778;
+    WRes _pt1779 = w_tuple_get(_eqr1776, 1); if (!_pt1779.ok) { _fbe1126 = _pt1779; goto _fbfail1761; }
+    WVal _ast1780 = _pt1779.val; (void)_ast1780;
+    WVal _fba1781 = w_unit(); (void)_fba1781;
+    WVal _fbr1782 = w_unit();
+    WRes _fbe1783 = w_fail("fallback exhausted");
+    bool _fbo1784 = false;
+    if (!_fbo1784) {
+    size_t _fbtx1787 = w_tx_begin();
+    WRes _eq1788 = w_eq_or_fail(_pOk1778, w_bool(true)); if (!_eq1788.ok) { _fbe1783 = _eq1788; goto _fbfail1785; }
+    WRes _call1789 = w_call(g_runStaticCheck, _ast1780); if (!_call1789.ok) { _fbe1783 = _call1789; goto _fbfail1785; }
+    WVal _rep1790 = _call1789.val; (void)_rep1790;
+    WVal _fba1791 = w_unit(); (void)_fba1791;
+    WVal _fbr1792 = w_unit();
+    WRes _fbe1793 = w_fail("fallback exhausted");
+    bool _fbo1794 = false;
+    if (!_fbo1794) {
+    size_t _fbtx1797 = w_tx_begin();
+    WRes _fld1798 = w_field_get(_rep1790, ".ok"); if (!_fld1798.ok) { _fbe1793 = _fld1798; goto _fbfail1795; }
+    WRes _eq1799 = w_eq_or_fail(_fld1798.val, w_bool(true)); if (!_eq1799.ok) { _fbe1793 = _eq1799; goto _fbfail1795; }
+    WRes _call1800 = w_call(g_emitProgram, _ast1780); if (!_call1800.ok) { _fbe1793 = _call1800; goto _fbfail1795; }
+    WVal _cSrc1801 = _call1800.val; (void)_cSrc1801;
+    WRes _bi1802 = w_io_write_file(_outC1772, _cSrc1801); if (!_bi1802.ok) { _fbe1793 = _bi1802; goto _fbfail1795; }
+    w_tx_commit(_fbtx1797);
+    _fbr1792 = w_bool(true);
+    _fbo1794 = true;
+    goto _fbdone1796;
+    _fbfail1795: ;
+    w_tx_rollback(_fbtx1797);
+    _fbdone1796: ;
     }
-    if (!_fbo1787) {
-    WRes _bi1797 = w_to_string(_rc1783); if (!_bi1797.ok) { _fbe1786 = _bi1797; goto _fbfail1794; }
-    WRes _add1798 = w_add(w_str_new("[wombat-c] C compilation failed with exit code ", 47), _bi1797.val); if (!_add1798.ok) { _fbe1786 = _add1798; goto _fbfail1794; }
-    WRes _bi1799 = w_io_eprint(_add1798.val); if (!_bi1799.ok) { _fbe1786 = _bi1799; goto _fbfail1794; }
-    _fbr1785 = w_bool(false);
-    _fbo1787 = true;
-    goto _fbdone1795;
-    _fbfail1794: ;
-    _fbdone1795: ;
+    if (!_fbo1794) {
+    _fbr1792 = w_bool(false);
+    _fbo1794 = true;
     }
-    if (!_fbo1787) { _fbe1769 = _fbe1786; goto _fbfail1771; }
-    (void)_fbr1785;
-    w_tx_commit(_fbtx1773);
-    _fbr1768 = _fbr1785;
-    _fbo1770 = true;
-    goto _fbdone1772;
-    _fbfail1771: ;
-    w_tx_rollback(_fbtx1773);
-    _fbdone1772: ;
+    if (!_fbo1794) { _fbe1783 = _fbe1793; goto _fbfail1785; }
+    (void)_fbr1792;
+    w_tx_commit(_fbtx1787);
+    _fbr1782 = _fbr1792;
+    _fbo1784 = true;
+    goto _fbdone1786;
+    _fbfail1785: ;
+    w_tx_rollback(_fbtx1787);
+    _fbdone1786: ;
     }
-    if (!_fbo1770) {
-    _fbr1768 = w_bool(false);
-    _fbo1770 = true;
+    if (!_fbo1784) {
+    _fbr1782 = w_bool(false);
+    _fbo1784 = true;
     }
-    if (!_fbo1770) { _fbe1759 = _fbe1769; goto _fbfail1761; }
-    (void)_fbr1768;
+    if (!_fbo1784) { _fbe1126 = _fbe1783; goto _fbfail1761; }
+    (void)_fbr1782;
     w_tx_commit(_fbtx1763);
-    _fbr1758 = _fbr1768;
-    _fbo1760 = true;
+    _fbr1125 = _fbr1782;
+    _fbo1127 = true;
     goto _fbdone1762;
     _fbfail1761: ;
     w_tx_rollback(_fbtx1763);
     _fbdone1762: ;
     }
-    if (!_fbo1760) {
-    _fbr1758 = w_bool(false);
-    _fbo1760 = true;
+    if (!_fbo1127) {
+    size_t _fbtx1811 = w_tx_begin();
+    WRes _eq1812 = w_eq_or_fail(g_mode, w_str_new("build-c", 7)); if (!_eq1812.ok) { _fbe1126 = _eq1812; goto _fbfail1809; }
+    WRes _fld1813 = w_field_get(g_args, ".length"); if (!_fld1813.ok) { _fbe1126 = _fld1813; goto _fbfail1809; }
+    WRes _cmp1814 = w_cmp_op(">=", _fld1813.val, w_int(5LL), false); if (!_cmp1814.ok) { _fbe1126 = _cmp1814; goto _fbfail1809; }
+    WRes _mat1815 = w_list_at(g_args, w_int(1LL)); if (!_mat1815.ok) { _fbe1126 = _mat1815; goto _fbfail1809; }
+    WVal _wlibDir1816 = _mat1815.val; (void)_wlibDir1816;
+    WRes _mat1817 = w_list_at(g_args, w_int(2LL)); if (!_mat1817.ok) { _fbe1126 = _mat1817; goto _fbfail1809; }
+    WVal _rtDir1818 = _mat1817.val; (void)_rtDir1818;
+    WRes _mat1819 = w_list_at(g_args, w_int(3LL)); if (!_mat1819.ok) { _fbe1126 = _mat1819; goto _fbfail1809; }
+    WVal _inFile1820 = _mat1819.val; (void)_inFile1820;
+    WRes _mat1821 = w_list_at(g_args, w_int(4LL)); if (!_mat1821.ok) { _fbe1126 = _mat1821; goto _fbfail1809; }
+    WVal _outBin1822 = _mat1821.val; (void)_outBin1822;
+    WRes _add1823 = w_add(_outBin1822, w_str_new(".c", 2)); if (!_add1823.ok) { _fbe1126 = _add1823; goto _fbfail1809; }
+    WVal _outC1824 = _add1823.val; (void)_outC1824;
+    WRes _wr1825 = w_write_ref(g_LEX_AUTO_SCIW, w_bool(true)); if (!_wr1825.ok) { _fbe1126 = _wr1825; goto _fbfail1809; }
+    WVal _ta1826[2] = {_wlibDir1816, _inFile1820};
+    WRes _call1827 = w_call(g_parseCliFile, w_tuple_new(2, _ta1826)); if (!_call1827.ok) { _fbe1126 = _call1827; goto _fbfail1809; }
+    WVal _eqr1828 = _call1827.val;
+    WRes _pt1829 = w_tuple_get(_eqr1828, 0); if (!_pt1829.ok) { _fbe1126 = _pt1829; goto _fbfail1809; }
+    WVal _pOk1830 = _pt1829.val; (void)_pOk1830;
+    WRes _pt1831 = w_tuple_get(_eqr1828, 1); if (!_pt1831.ok) { _fbe1126 = _pt1831; goto _fbfail1809; }
+    WVal _ast1832 = _pt1831.val; (void)_ast1832;
+    WVal _fba1833 = w_unit(); (void)_fba1833;
+    WVal _fbr1834 = w_unit();
+    WRes _fbe1835 = w_fail("fallback exhausted");
+    bool _fbo1836 = false;
+    if (!_fbo1836) {
+    size_t _fbtx1839 = w_tx_begin();
+    WRes _eq1840 = w_eq_or_fail(_pOk1830, w_bool(true)); if (!_eq1840.ok) { _fbe1835 = _eq1840; goto _fbfail1837; }
+    WRes _call1841 = w_call(g_runStaticCheck, _ast1832); if (!_call1841.ok) { _fbe1835 = _call1841; goto _fbfail1837; }
+    WVal _rep1842 = _call1841.val; (void)_rep1842;
+    WVal _fba1843 = w_unit(); (void)_fba1843;
+    WVal _fbr1844 = w_unit();
+    WRes _fbe1845 = w_fail("fallback exhausted");
+    bool _fbo1846 = false;
+    if (!_fbo1846) {
+    size_t _fbtx1849 = w_tx_begin();
+    WRes _fld1850 = w_field_get(_rep1842, ".ok"); if (!_fld1850.ok) { _fbe1845 = _fld1850; goto _fbfail1847; }
+    WRes _eq1851 = w_eq_or_fail(_fld1850.val, w_bool(true)); if (!_eq1851.ok) { _fbe1845 = _eq1851; goto _fbfail1847; }
+    WRes _call1852 = w_call(g_emitProgram, _ast1832); if (!_call1852.ok) { _fbe1845 = _call1852; goto _fbfail1847; }
+    WVal _cSrc1853 = _call1852.val; (void)_cSrc1853;
+    WRes _bi1854 = w_io_write_file(_outC1824, _cSrc1853); if (!_bi1854.ok) { _fbe1845 = _bi1854; goto _fbfail1847; }
+    WRes _add1855 = w_add(w_str_new("-I", 2), _rtDir1818); if (!_add1855.ok) { _fbe1845 = _add1855; goto _fbfail1847; }
+    WRes _bi1856 = w_io_path_join(_rtDir1818, w_str_new("wombat_rt.c", 11)); if (!_bi1856.ok) { _fbe1845 = _bi1856; goto _fbfail1847; }
+    WVal _la1857[13] = {w_str_new("cc", 2), w_str_new("-std=c99", 8), w_str_new("-O2", 3), w_str_new("-Wall", 5), w_str_new("-Wextra", 7), w_str_new("-Werror", 7), w_str_new("-pthread", 8), _add1855.val, _outC1824, _bi1856.val, w_str_new("-lm", 3), w_str_new("-o", 2), _outBin1822};
+    WRes _bi1858 = w_io_run_cmd(w_list_new(13, _la1857)); if (!_bi1858.ok) { _fbe1845 = _bi1858; goto _fbfail1847; }
+    WVal _rc1859 = _bi1858.val; (void)_rc1859;
+    WVal _fba1860 = w_unit(); (void)_fba1860;
+    WVal _fbr1861 = w_unit();
+    WRes _fbe1862 = w_fail("fallback exhausted");
+    bool _fbo1863 = false;
+    if (!_fbo1863) {
+    size_t _fbtx1866 = w_tx_begin();
+    WRes _eq1867 = w_eq_or_fail(_rc1859, w_int(0LL)); if (!_eq1867.ok) { _fbe1862 = _eq1867; goto _fbfail1864; }
+    WRes _add1868 = w_add(w_str_new("[wombat-c] OK -> ", 17), _outBin1822); if (!_add1868.ok) { _fbe1862 = _add1868; goto _fbfail1864; }
+    WRes _bi1869 = w_io_print(_add1868.val); if (!_bi1869.ok) { _fbe1862 = _bi1869; goto _fbfail1864; }
+    w_tx_commit(_fbtx1866);
+    _fbr1861 = w_bool(true);
+    _fbo1863 = true;
+    goto _fbdone1865;
+    _fbfail1864: ;
+    w_tx_rollback(_fbtx1866);
+    _fbdone1865: ;
     }
-    if (!_fbo1760) { _fbe1050 = _fbe1759; goto _fbfail1733; }
-    (void)_fbr1758;
-    w_tx_commit(_fbtx1735);
-    _fbr1049 = _fbr1758;
-    _fbo1051 = true;
-    goto _fbdone1734;
-    _fbfail1733: ;
-    w_tx_rollback(_fbtx1735);
-    _fbdone1734: ;
+    if (!_fbo1863) {
+    WRes _bi1873 = w_to_string(_rc1859); if (!_bi1873.ok) { _fbe1862 = _bi1873; goto _fbfail1870; }
+    WRes _add1874 = w_add(w_str_new("[wombat-c] C compilation failed with exit code ", 47), _bi1873.val); if (!_add1874.ok) { _fbe1862 = _add1874; goto _fbfail1870; }
+    WRes _bi1875 = w_io_eprint(_add1874.val); if (!_bi1875.ok) { _fbe1862 = _bi1875; goto _fbfail1870; }
+    _fbr1861 = w_bool(false);
+    _fbo1863 = true;
+    goto _fbdone1871;
+    _fbfail1870: ;
+    _fbdone1871: ;
     }
-    if (!_fbo1051) {
-    WRes _bi1809 = w_io_eprint(w_str_new("Usage (optional repeatable -I <dir> include paths):\n  wombat_c check         <wlib_dir> <input.w>\n  wombat_c lint          <wlib_dir> <input.w>\n  wombat_c check-proofs  <wlib_dir> <input.w>\n  wombat_c strict-proofs <wlib_dir> <input.w>\n  wombat_c check-tla     <wlib_dir> <input.w>\n  wombat_c verify-laws   <wlib_dir> <laws_dir | laws.wh proof.w>\n  wombat_c lsp           [wlib_dir]\n  wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>\n  wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]\n  wombat_c emit-c        <wlib_dir> <input.w> <output.c>\n  wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>", 671)); if (!_bi1809.ok) { _fbe1050 = _bi1809; goto _fbfail1806; }
-    _fbr1049 = w_bool(false);
-    _fbo1051 = true;
-    goto _fbdone1807;
-    _fbfail1806: ;
-    _fbdone1807: ;
+    if (!_fbo1863) { _fbe1845 = _fbe1862; goto _fbfail1847; }
+    (void)_fbr1861;
+    w_tx_commit(_fbtx1849);
+    _fbr1844 = _fbr1861;
+    _fbo1846 = true;
+    goto _fbdone1848;
+    _fbfail1847: ;
+    w_tx_rollback(_fbtx1849);
+    _fbdone1848: ;
     }
-    if (!_fbo1051) return _fbe1050;
-    (void)_fbr1049;
-    g_ok = _fbr1049; (void)g_ok;
-    WRes _eq1810 = w_eq_or_fail(g_ok, w_bool(true)); if (!_eq1810.ok) return _eq1810;
+    if (!_fbo1846) {
+    _fbr1844 = w_bool(false);
+    _fbo1846 = true;
+    }
+    if (!_fbo1846) { _fbe1835 = _fbe1845; goto _fbfail1837; }
+    (void)_fbr1844;
+    w_tx_commit(_fbtx1839);
+    _fbr1834 = _fbr1844;
+    _fbo1836 = true;
+    goto _fbdone1838;
+    _fbfail1837: ;
+    w_tx_rollback(_fbtx1839);
+    _fbdone1838: ;
+    }
+    if (!_fbo1836) {
+    _fbr1834 = w_bool(false);
+    _fbo1836 = true;
+    }
+    if (!_fbo1836) { _fbe1126 = _fbe1835; goto _fbfail1809; }
+    (void)_fbr1834;
+    w_tx_commit(_fbtx1811);
+    _fbr1125 = _fbr1834;
+    _fbo1127 = true;
+    goto _fbdone1810;
+    _fbfail1809: ;
+    w_tx_rollback(_fbtx1811);
+    _fbdone1810: ;
+    }
+    if (!_fbo1127) {
+    WRes _bi1885 = w_io_eprint(w_str_new("Usage (optional repeatable -I <dir> include paths):\n  wombat_c check         <wlib_dir> <input.w>\n  wombat_c lint          <wlib_dir> <input.w>\n  wombat_c check-proofs  <wlib_dir> <input.w>\n  wombat_c strict-proofs <wlib_dir> <input.w>\n  wombat_c check-tla     <wlib_dir> <input.w>\n  wombat_c verify-laws   <wlib_dir> <laws_dir | laws.wh proof.w>\n  wombat_c lsp           [wlib_dir]\n  wombat_c tex           <wlib_dir> <runtime_dir> <input.w> <output.tex>\n  wombat_c literate      <wlib_dir> <runtime_dir> <input.w> <output.pdf> [output.tex]\n  wombat_c emit-c        <wlib_dir> <input.w> <output.c>\n  wombat_c build-c       <wlib_dir> <runtime_dir> <input.w> <output_bin>", 671)); if (!_bi1885.ok) { _fbe1126 = _bi1885; goto _fbfail1882; }
+    _fbr1125 = w_bool(false);
+    _fbo1127 = true;
+    goto _fbdone1883;
+    _fbfail1882: ;
+    _fbdone1883: ;
+    }
+    if (!_fbo1127) return _fbe1126;
+    (void)_fbr1125;
+    g_ok = _fbr1125; (void)g_ok;
+    WRes _eq1886 = w_eq_or_fail(g_ok, w_bool(true)); if (!_eq1886.ok) return _eq1886;
     return w_ok(w_unit());
 }
 

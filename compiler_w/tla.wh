@@ -113,6 +113,7 @@
 `T_OP_LIST_LIT = "{[\"[\"] () [\",\" repeating0 prepend] () [\"]\"]}";
 `T_OP_ADD = "{(75)[\"+\"](75)}";
 `T_OP_SUB = "{(75)[\"-\"](76)}";
+`T_OP_NEG = "{[\"-\"](82)}";
 `T_OP_MUL = "{(80)[\"×\"](80)}";
 `T_OP_DIV = "{(80)[\"/\"](81)}";
 `T_OP_POW = "{(85)[\"^\"](84)}";
@@ -1144,6 +1145,14 @@ tlaStateDisplayRef := tlaStateDisplay;
               } ~ { : unit })(unit)
            od;
            ({ : okAll.get = Bool.true; @<TlaValRes : ok = Bool.true; val = TlaVal.vList(vs.get);> } ~ { : bad })(unit)
+         } ~
+         { : op = T_OP_NEG;
+           `ra = ev(cp.right, env);
+           ({ : ra.ok = Bool.false; bad } ~
+            { : ra.val | (
+                  { : $ = TlaVal.vInt `vi; @<TlaValRes : ok = Bool.true; val = TlaVal.vInt(0 - vi);> } ~
+                  { : bad }
+                ) })(unit)
          } ~
          { : ({ : op = T_OP_ADD; Bool.true } ~ { : op = T_OP_SUB; Bool.true } ~ { : op = T_OP_MUL; Bool.true } ~ { : op = T_OP_DIV; Bool.true } ~ { : op = T_OP_POW; Bool.true } ~ { : Bool.false })(unit) = Bool.true;
            `ms = tFlattenTuple(cp.right);

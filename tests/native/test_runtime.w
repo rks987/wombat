@@ -205,5 +205,26 @@ incNat(5 - 3) = 3;
 retNatFail(5, 3) = 2;
 ({ : retNatFail(3, 5); Bool.false } ~ { : Bool.true })(unit) = Bool.true;
 
+# 11. Prefix `-` (MonoidWithInv partial inverse: `$ + $out = zero`)
+`negZeroNat : Nat = -0;
+negZeroNat = 0;
+`negThreeInt : Int = -3;
+negThreeInt = 0 - 3;
+(-(-5)) = 5;
+({ : `negBadNat : Nat = -3; Bool.false } ~ { : Bool.true })(unit) = Bool.true;
+({ : incNat(-3); Bool.false } ~ { : Bool.true })(unit) = Bool.true;
+# Precedence 82 sits between ×/÷ (80) and ^ (85): -2 ^ 2 = -(2 ^ 2) = -4
+(-2 ^ 2) = -4;
+(-2 ^ 3) = -8;
+(-3 × 4) = -12;
+(3 × -4) = -12;
+(10 + -3) = 7;
+(10 - -3) = 13;
+`negFloat = -2.5;
+(negFloat + 2.5) = 0.0;
+`negCell = local(Int, 7);
+(-negCell) = -7;
+({ : $ = -1; 42 } ~ { : 0 })(-1) = 42;
+
 print("[native-runtime] ALL CHECKS PASSED");
 unit

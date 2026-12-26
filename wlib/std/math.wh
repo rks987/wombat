@@ -56,6 +56,33 @@
 `f64SymEig = $builtin.f64SymEig;
 `f64Svd = $builtin.f64Svd;
 
+`c64Gemm = $builtin.c64Gemm;
+`c64HermEig = $builtin.c64HermEig;
+`c64Svd = $builtin.c64Svd;
+
+`bfFromInt = $builtin.bfFromInt;
+`bfFromFloat = $builtin.bfFromFloat;
+`bfFromStr = $builtin.bfFromStr;
+`bfToFloat = $builtin.bfToFloat;
+`bfToStr = $builtin.bfToStr;
+`bfPrec = $builtin.bfPrec;
+`bfAdd = $builtin.bfAdd;
+`bfSub = $builtin.bfSub;
+`bfMul = $builtin.bfMul;
+`bfDiv = $builtin.bfDiv;
+`bfNeg = $builtin.bfNeg;
+`bfAbs = $builtin.bfAbs;
+`bfCmp = $builtin.bfCmp;
+`bfSqrt = $builtin.bfSqrt;
+`bfExp = $builtin.bfExp;
+`bfLog = $builtin.bfLog;
+`bfSin = $builtin.bfSin;
+`bfCos = $builtin.bfCos;
+`bfPow = $builtin.bfPow;
+`bfPi = $builtin.bfPi;
+`bfSymEig = $builtin.bfSymEig;
+`bfSolve = $builtin.bfSolve;
+
 `bitAnd = $builtin.bitAnd;
 `bitOr = $builtin.bitOr;
 `bitXor = $builtin.bitXor;

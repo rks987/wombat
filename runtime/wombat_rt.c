@@ -288,6 +288,7 @@ void w_rc_inc(WVal v) {
         case W_CLOSURE: w_slab_ptr_inc(v.as.cl); break;
         case W_STREAM:  w_slab_ptr_inc(v.as.stream); break;
         case W_F64ARR:  w_slab_ptr_inc(v.as.f64arr); break;
+        case W_BIGFLOAT: w_slab_ptr_inc(v.as.bf); break;
         default: break;
     }
 }
@@ -368,6 +369,13 @@ void w_rc_dec(WVal v) {
             w_slab_recycle(fa);
             return;
         }
+        case W_BIGFLOAT: {
+            WBigFloat *bf = v.as.bf;
+            if (!bf || !w_slab_ptr_dec_hit_zero(bf)) return;
+            if (bf->limbs) free(bf->limbs);
+            w_slab_recycle(bf);
+            return;
+        }
         default:
             return;
     }
@@ -385,6 +393,7 @@ static inline void *w_val_heap_ptr(WVal v) {
         case W_CLOSURE: return v.as.cl;
         case W_STREAM:  return v.as.stream;
         case W_F64ARR:  return v.as.f64arr;
+        case W_BIGFLOAT: return v.as.bf;
         default:        return NULL;
     }
 }
@@ -1086,6 +1095,9 @@ static bool w_unwrap_alg_scalar(WVal v, WVal *out) {
     return false;
 }
 
+static int w_bf_cmp_raw_ptr(const WBigFloat *a, const WBigFloat *b);
+static char *w_bf_format_cstr(const WBigFloat *a, int digits);
+
 bool w_eq(WVal a, WVal b) {
     if (a.tag == W_INT && b.tag == W_FLOAT) return (double)a.as.i == b.as.f;
     if (a.tag == W_FLOAT && b.tag == W_INT) return a.as.f == (double)b.as.i;
@@ -1152,6 +1164,8 @@ bool w_eq(WVal a, WVal b) {
                 if (a.as.f64arr->data[i] != b.as.f64arr->data[i]) return false;
             }
             return true;
+        case W_BIGFLOAT:
+            return w_bf_cmp_raw_ptr(a.as.bf, b.as.bf) == 0;
     }
     return false;
 }
@@ -1248,6 +1262,18 @@ WRes w_sub(WVal a, WVal b) {
         return w_ok(w_float(x - y));
     }
     return w_fail("unsupported operands for '-'");
+}
+
+WRes w_neg(WVal a) {
+    WRes da = w_deref(a);
+    if (!da.ok) return da;
+    a = da.val;
+    if (a.tag == W_INT) {
+        if (a.as.i == INT64_MIN) return w_fail("integer negation overflow");
+        return w_ok(w_int(-a.as.i));
+    }
+    if (a.tag == W_FLOAT) return w_ok(w_float(-a.as.f));
+    return w_fail("unsupported operand for prefix '-'");
 }
 
 WRes w_assert_nat(WVal v) {
@@ -1993,6 +2019,12 @@ WRes w_to_string(WVal v) {
         case W_BOOL: return w_ok(w_str_cstr(v.as.b ? "true" : "false"));
         case W_ATOM: return w_ok(w_str_cstr(v.as.atom));
         case W_UNIT: return w_ok(w_str_cstr("()"));
+        case W_BIGFLOAT: {
+            char *s = w_bf_format_cstr(v.as.bf, 24);
+            WVal out = w_str_cstr(s);
+            free(s);
+            return w_ok(out);
+        }
         default: return w_ok(w_str_cstr("<val>"));
     }
 }
@@ -3727,6 +3759,7 @@ WRes w_val_tag(WVal x) {
         case W_CLOSURE: return w_ok(w_str_cstr("closure"));
         case W_STREAM: return w_ok(w_str_cstr("stream"));
         case W_F64ARR: return w_ok(w_str_cstr("f64arr"));
+        case W_BIGFLOAT: return w_ok(w_str_cstr("bigfloat"));
         case W_STRUCT: {
             const char *tn = (v.as.st && v.as.st->type_name) ? v.as.st->type_name : "Record";
             size_t len = 7 + strlen(tn);
@@ -3880,6 +3913,12 @@ void w_fprint_val(FILE *fp, WVal v) {
             }
             fputc(']', fp);
             break;
+        case W_BIGFLOAT: {
+            char *s = w_bf_format_cstr(v.as.bf, 24);
+            fputs(s, fp);
+            free(s);
+            break;
+        }
     }
 }
 
@@ -4654,6 +4693,1639 @@ WRes w_f64_svd(WVal a, WVal m_val, WVal n_val) {
     }
     WVal items[3] = { Uout, Sout, Vtout };
     return w_ok(w_tuple_new(3, items));
+}
+
+/* -------------------------------------------------------------------------
+ * Complex Dense C99 Linear Algebra Kernels (paired Float64Array re, im)
+ * ------------------------------------------------------------------------- */
+
+WRes w_c64_gemm(WVal arg) {
+    WRes da = w_deref(arg);
+    if (!da.ok) return da;
+    if (da.val.tag != W_TUPLE || da.val.as.tup->len != 7) return w_fail("c64Gemm expects 7-tuple");
+    WVal *it = da.val.as.tup->items;
+    WRes r0 = w_deref(it[0]), r1 = w_deref(it[1]), r2 = w_deref(it[2]), r3 = w_deref(it[3]);
+    WRes r4 = w_deref(it[4]), r5 = w_deref(it[5]), r6 = w_deref(it[6]);
+    if (!r0.ok || !r1.ok || !r2.ok || !r3.ok || !r4.ok || !r5.ok || !r6.ok) return w_fail("c64Gemm arg error");
+    if (r0.val.tag != W_F64ARR || r1.val.tag != W_F64ARR || r2.val.tag != W_F64ARR || r3.val.tag != W_F64ARR ||
+        r4.val.tag != W_INT || r5.val.tag != W_INT || r6.val.tag != W_INT ||
+        r4.val.as.i < 0 || r5.val.as.i < 0 || r6.val.as.i < 0)
+        return w_fail("c64Gemm type error");
+    size_t m = (size_t)r4.val.as.i, k = (size_t)r5.val.as.i, n = (size_t)r6.val.as.i;
+    if (r0.val.as.f64arr->len != m * k || r1.val.as.f64arr->len != m * k ||
+        r2.val.as.f64arr->len != k * n || r3.val.as.f64arr->len != k * n)
+        return w_fail("c64Gemm size mismatch");
+    const double *ar = r0.val.as.f64arr->data, *ai = r1.val.as.f64arr->data;
+    const double *br = r2.val.as.f64arr->data, *bi = r3.val.as.f64arr->data;
+    WVal cr = w_f64arr_alloc(m * n), ci = w_f64arr_alloc(m * n);
+    double *crd = cr.as.f64arr->data, *cid = ci.as.f64arr->data;
+    for (size_t i = 0; i < m; i++) {
+        for (size_t j = 0; j < n; j++) {
+            double sr = 0.0, si = 0.0;
+            for (size_t p = 0; p < k; p++) {
+                double a_r = ar[i * k + p], a_i = ai[i * k + p];
+                double b_r = br[p * n + j], b_i = bi[p * n + j];
+                sr += a_r * b_r - a_i * b_i;
+                si += a_r * b_i + a_i * b_r;
+            }
+            crd[i * n + j] = sr;
+            cid[i * n + j] = si;
+        }
+    }
+    return w_ok(w_pair(cr, ci));
+}
+
+/* Native complex Hermitian Jacobi eigensolver: H = V * diag(vals) * V^* */
+static void w_c64_herm_jacobi_raw(double *Hr, double *Hi, double *Vr, double *Vi, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        Hi[i * n + i] = 0.0;
+        for (size_t j = i + 1; j < n; j++) {
+            double avg_r = 0.5 * (Hr[i * n + j] + Hr[j * n + i]);
+            double avg_i = 0.5 * (Hi[i * n + j] - Hi[j * n + i]);
+            Hr[i * n + j] = avg_r; Hi[i * n + j] = avg_i;
+            Hr[j * n + i] = avg_r; Hi[j * n + i] = -avg_i;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = 0; j < n; j++) {
+            Vr[i * n + j] = (i == j) ? 1.0 : 0.0;
+            Vi[i * n + j] = 0.0;
+        }
+    }
+    for (int sweep = 0; sweep < 100; sweep++) {
+        double max_off = 0.0;
+        for (size_t p = 0; p < n; p++) {
+            for (size_t q = p + 1; q < n; q++) {
+                double mag = hypot(Hr[p * n + q], Hi[p * n + q]);
+                if (mag > max_off) max_off = mag;
+            }
+        }
+        if (max_off < 1e-15) break;
+        for (size_t p = 0; p < n; p++) {
+            for (size_t q = p + 1; q < n; q++) {
+                double hpq_r = Hr[p * n + q], hpq_i = Hi[p * n + q];
+                double r = hypot(hpq_r, hpq_i);
+                if (r < 1e-16) continue;
+                double ur = hpq_r / r, ui = hpq_i / r; /* u = H_pq / |H_pq| */
+                double hpp = Hr[p * n + p], hqq = Hr[q * n + q];
+                double tau = (hqq - hpp) / (2.0 * r);
+                double t = (tau >= 0.0) ? (1.0 / (tau + sqrt(1.0 + tau * tau)))
+                                        : (-1.0 / (-tau + sqrt(1.0 + tau * tau)));
+                double c = 1.0 / sqrt(1.0 + t * t);
+                double s = t * c;
+                Hr[p * n + p] = hpp - t * r;
+                Hr[q * n + q] = hqq + t * r;
+                Hi[p * n + p] = 0.0;
+                Hi[q * n + q] = 0.0;
+                Hr[p * n + q] = 0.0; Hi[p * n + q] = 0.0;
+                Hr[q * n + p] = 0.0; Hi[q * n + p] = 0.0;
+                for (size_t k = 0; k < n; k++) {
+                    if (k == p || k == q) continue;
+                    double hkp_r = Hr[k * n + p], hkp_i = Hi[k * n + p];
+                    double hkq_r = Hr[k * n + q], hkq_i = Hi[k * n + q];
+                    /* H'_kp = c * H_kp - s * conj(u) * H_kq */
+                    double np_r = c * hkp_r - s * (ur * hkq_r + ui * hkq_i);
+                    double np_i = c * hkp_i - s * (ur * hkq_i - ui * hkq_r);
+                    /* H'_kq = s * u * H_kp + c * H_kq */
+                    double nq_r = s * (ur * hkp_r - ui * hkp_i) + c * hkq_r;
+                    double nq_i = s * (ur * hkp_i + ui * hkp_r) + c * hkq_i;
+                    Hr[k * n + p] = np_r; Hi[k * n + p] = np_i;
+                    Hr[p * n + k] = np_r; Hi[p * n + k] = -np_i;
+                    Hr[k * n + q] = nq_r; Hi[k * n + q] = nq_i;
+                    Hr[q * n + k] = nq_r; Hi[q * n + k] = -nq_i;
+                }
+                for (size_t k = 0; k < n; k++) {
+                    double vkp_r = Vr[k * n + p], vkp_i = Vi[k * n + p];
+                    double vkq_r = Vr[k * n + q], vkq_i = Vi[k * n + q];
+                    double np_r = c * vkp_r - s * (ur * vkq_r + ui * vkq_i);
+                    double np_i = c * vkp_i - s * (ur * vkq_i - ui * vkq_r);
+                    double nq_r = s * (ur * vkp_r - ui * vkp_i) + c * vkq_r;
+                    double nq_i = s * (ur * vkp_i + ui * vkp_r) + c * vkq_i;
+                    Vr[k * n + p] = np_r; Vi[k * n + p] = np_i;
+                    Vr[k * n + q] = nq_r; Vi[k * n + q] = nq_i;
+                }
+            }
+        }
+    }
+}
+
+WRes w_c64_herm_eig(WVal arg) {
+    WRes da = w_deref(arg);
+    if (!da.ok) return da;
+    if (da.val.tag != W_TUPLE || da.val.as.tup->len != 3) return w_fail("c64HermEig expects 3-tuple");
+    WVal *it = da.val.as.tup->items;
+    WRes r0 = w_deref(it[0]), r1 = w_deref(it[1]), r2 = w_deref(it[2]);
+    if (!r0.ok || !r1.ok || !r2.ok) return w_fail("c64HermEig arg error");
+    if (r0.val.tag != W_F64ARR || r1.val.tag != W_F64ARR || r2.val.tag != W_INT || r2.val.as.i < 0)
+        return w_fail("c64HermEig type error");
+    size_t n = (size_t)r2.val.as.i;
+    if (r0.val.as.f64arr->len != n * n || r1.val.as.f64arr->len != n * n)
+        return w_fail("c64HermEig size mismatch");
+    double *Hr = n ? (double *)w_xmalloc(n * n * sizeof(double)) : NULL;
+    double *Hi = n ? (double *)w_xmalloc(n * n * sizeof(double)) : NULL;
+    if (n) {
+        memcpy(Hr, r0.val.as.f64arr->data, n * n * sizeof(double));
+        memcpy(Hi, r1.val.as.f64arr->data, n * n * sizeof(double));
+    }
+    WVal vals = w_f64arr_alloc(n);
+    WVal vr = w_f64arr_alloc(n * n), vi = w_f64arr_alloc(n * n);
+    if (n) {
+        double *vrd = vr.as.f64arr->data, *vid = vi.as.f64arr->data;
+        double *wd = vals.as.f64arr->data;
+        w_c64_herm_jacobi_raw(Hr, Hi, vrd, vid, n);
+        for (size_t i = 0; i < n; i++) wd[i] = Hr[i * n + i];
+        for (size_t i = 0; i < n; i++) {
+            size_t mi = i;
+            for (size_t j = i + 1; j < n; j++) {
+                if (wd[j] < wd[mi]) mi = j;
+            }
+            if (mi != i) {
+                double tw = wd[i]; wd[i] = wd[mi]; wd[mi] = tw;
+                for (size_t k = 0; k < n; k++) {
+                    double tr = vrd[k * n + i]; vrd[k * n + i] = vrd[k * n + mi]; vrd[k * n + mi] = tr;
+                    double ti = vid[k * n + i]; vid[k * n + i] = vid[k * n + mi]; vid[k * n + mi] = ti;
+                }
+            }
+        }
+    }
+    free(Hr); free(Hi);
+    WVal items[3] = { vals, vr, vi };
+    return w_ok(w_tuple_new(3, items));
+}
+
+/* Complex one-sided Jacobi SVD for m >= n: A = U * diag(S) * V^* */
+static void w_c64_svd_tall_raw(const double *Ar, const double *Ai, size_t m, size_t n,
+                               double *Ur, double *Ui, double *S, double *Vr, double *Vi) {
+    memcpy(Ur, Ar, m * n * sizeof(double));
+    memcpy(Ui, Ai, m * n * sizeof(double));
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = 0; j < n; j++) {
+            Vr[i * n + j] = (i == j) ? 1.0 : 0.0;
+            Vi[i * n + j] = 0.0;
+        }
+    }
+    for (int sweep = 0; sweep < 80; sweep++) {
+        int rotated = 0;
+        for (size_t p = 0; p < n; p++) {
+            for (size_t q = p + 1; q < n; q++) {
+                double a = 0.0, b = 0.0, gr = 0.0, gi = 0.0;
+                for (size_t i = 0; i < m; i++) {
+                    double upr = Ur[i * n + p], upi = Ui[i * n + p];
+                    double uqr = Ur[i * n + q], uqi = Ui[i * n + q];
+                    a += upr * upr + upi * upi;
+                    b += uqr * uqr + uqi * uqi;
+                    /* conj(u_ip) * u_iq */
+                    gr += upr * uqr + upi * uqi;
+                    gi += upr * uqi - upi * uqr;
+                }
+                double r = hypot(gr, gi);
+                double tol = 1e-14 * sqrt(a * b);
+                if (r <= tol) continue;
+                rotated = 1;
+                double ur = gr / r, ui = gi / r;
+                double tau = (b - a) / (2.0 * r);
+                double t = (tau >= 0.0) ? (1.0 / (tau + sqrt(1.0 + tau * tau)))
+                                        : (-1.0 / (-tau + sqrt(1.0 + tau * tau)));
+                double c = 1.0 / sqrt(1.0 + t * t);
+                double s = c * t;
+                for (size_t i = 0; i < m; i++) {
+                    double upr = Ur[i * n + p], upi = Ui[i * n + p];
+                    double uqr = Ur[i * n + q], uqi = Ui[i * n + q];
+                    Ur[i * n + p] = c * upr - s * (ur * uqr + ui * uqi);
+                    Ui[i * n + p] = c * upi - s * (ur * uqi - ui * uqr);
+                    Ur[i * n + q] = s * (ur * upr - ui * upi) + c * uqr;
+                    Ui[i * n + q] = s * (ur * upi + ui * upr) + c * uqi;
+                }
+                for (size_t i = 0; i < n; i++) {
+                    double vpr = Vr[i * n + p], vpi = Vi[i * n + p];
+                    double vqr = Vr[i * n + q], vqi = Vi[i * n + q];
+                    Vr[i * n + p] = c * vpr - s * (ur * vqr + ui * vqi);
+                    Vi[i * n + p] = c * vpi - s * (ur * vqi - ui * vqr);
+                    Vr[i * n + q] = s * (ur * vpr - ui * vpi) + c * vqr;
+                    Vi[i * n + q] = s * (ur * vpi + ui * vpr) + c * vqi;
+                }
+            }
+        }
+        if (!rotated) break;
+    }
+    for (size_t j = 0; j < n; j++) {
+        double nrm = 0.0;
+        for (size_t i = 0; i < m; i++) {
+            double r = Ur[i * n + j], im = Ui[i * n + j];
+            nrm += r * r + im * im;
+        }
+        nrm = sqrt(nrm);
+        S[j] = nrm;
+        if (nrm > 1e-15) {
+            for (size_t i = 0; i < m; i++) {
+                Ur[i * n + j] /= nrm;
+                Ui[i * n + j] /= nrm;
+            }
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        size_t mi = i;
+        for (size_t j = i + 1; j < n; j++) {
+            if (S[j] > S[mi]) mi = j;
+        }
+        if (mi != i) {
+            double ts = S[i]; S[i] = S[mi]; S[mi] = ts;
+            for (size_t r = 0; r < m; r++) {
+                double tr = Ur[r * n + i]; Ur[r * n + i] = Ur[r * n + mi]; Ur[r * n + mi] = tr;
+                double ti = Ui[r * n + i]; Ui[r * n + i] = Ui[r * n + mi]; Ui[r * n + mi] = ti;
+            }
+            for (size_t r = 0; r < n; r++) {
+                double tr = Vr[r * n + i]; Vr[r * n + i] = Vr[r * n + mi]; Vr[r * n + mi] = tr;
+                double ti = Vi[r * n + i]; Vi[r * n + i] = Vi[r * n + mi]; Vi[r * n + mi] = ti;
+            }
+        }
+    }
+}
+
+WRes w_c64_svd(WVal arg) {
+    WRes da = w_deref(arg);
+    if (!da.ok) return da;
+    if (da.val.tag != W_TUPLE || da.val.as.tup->len != 4) return w_fail("c64Svd expects 4-tuple");
+    WVal *it = da.val.as.tup->items;
+    WRes r0 = w_deref(it[0]), r1 = w_deref(it[1]), r2 = w_deref(it[2]), r3 = w_deref(it[3]);
+    if (!r0.ok || !r1.ok || !r2.ok || !r3.ok) return w_fail("c64Svd arg error");
+    if (r0.val.tag != W_F64ARR || r1.val.tag != W_F64ARR || r2.val.tag != W_INT || r3.val.tag != W_INT ||
+        r2.val.as.i < 0 || r3.val.as.i < 0)
+        return w_fail("c64Svd type error");
+    size_t m = (size_t)r2.val.as.i, n = (size_t)r3.val.as.i;
+    if (r0.val.as.f64arr->len != m * n || r1.val.as.f64arr->len != m * n)
+        return w_fail("c64Svd size mismatch");
+    size_t k = m < n ? m : n;
+    WVal Ur = w_f64arr_alloc(m * k), Ui = w_f64arr_alloc(m * k);
+    WVal S = w_f64arr_alloc(k);
+    WVal Vhr = w_f64arr_alloc(k * n), Vhi = w_f64arr_alloc(k * n);
+    if (k > 0) {
+        const double *Ar = r0.val.as.f64arr->data, *Ai = r1.val.as.f64arr->data;
+        if (m >= n) {
+            double *Vr = (double *)w_xmalloc(n * n * sizeof(double));
+            double *Vi = (double *)w_xmalloc(n * n * sizeof(double));
+            w_c64_svd_tall_raw(Ar, Ai, m, n, Ur.as.f64arr->data, Ui.as.f64arr->data, S.as.f64arr->data, Vr, Vi);
+            for (size_t i = 0; i < n; i++) {
+                for (size_t j = 0; j < n; j++) {
+                    Vhr.as.f64arr->data[i * n + j] = Vr[j * n + i];
+                    Vhi.as.f64arr->data[i * n + j] = -Vi[j * n + i];
+                }
+            }
+            free(Vr); free(Vi);
+        } else {
+            double *Ahr = (double *)w_xmalloc(n * m * sizeof(double));
+            double *Ahi = (double *)w_xmalloc(n * m * sizeof(double));
+            for (size_t i = 0; i < m; i++) {
+                for (size_t j = 0; j < n; j++) {
+                    Ahr[j * m + i] = Ar[i * n + j];
+                    Ahi[j * m + i] = -Ai[i * n + j];
+                }
+            }
+            double *Tr = (double *)w_xmalloc(n * m * sizeof(double));
+            double *Ti = (double *)w_xmalloc(n * m * sizeof(double));
+            w_c64_svd_tall_raw(Ahr, Ahi, n, m, Tr, Ti, S.as.f64arr->data, Ur.as.f64arr->data, Ui.as.f64arr->data);
+            for (size_t i = 0; i < m; i++) {
+                for (size_t j = 0; j < n; j++) {
+                    Vhr.as.f64arr->data[i * n + j] = Tr[j * m + i];
+                    Vhi.as.f64arr->data[i * n + j] = -Ti[j * m + i];
+                }
+            }
+            free(Ahr); free(Ahi); free(Tr); free(Ti);
+        }
+    }
+    WVal items[5] = { Ur, Ui, S, Vhr, Vhi };
+    return w_ok(w_tuple_new(5, items));
+}
+
+/* -------------------------------------------------------------------------
+ * Pure-C99 Zero-Dependency Arbitrary-Precision BigFloat (`W_BIGFLOAT`)
+ *
+ * Normalized binary floating point:
+ *   value = sign * (sum_{i=0}^{nlimbs-1} limbs[i] * 2^{32*i}) * 2^{exp - 32*nlimbs}
+ * with limbs[nlimbs-1] >= 0x80000000U when sign != 0 (so 2^{exp-1} <= |v| < 2^{exp}).
+ * ------------------------------------------------------------------------- */
+
+typedef struct {
+    int sign;
+    int64_t exp;
+    uint32_t prec;
+    uint32_t nlimbs;
+    uint32_t *limbs;
+} WBF;
+
+static inline uint32_t w_bf_clamp_prec(int64_t p) {
+    if (p < 64) return 64U;
+    if (p > 4096) return 4096U;
+    return (uint32_t)p;
+}
+
+static inline uint32_t w_clz32(uint32_t x) {
+    uint32_t n = 0;
+    if ((x & 0xFFFF0000U) == 0U) { n += 16; x <<= 16; }
+    if ((x & 0xFF000000U) == 0U) { n += 8;  x <<= 8; }
+    if ((x & 0xF0000000U) == 0U) { n += 4;  x <<= 4; }
+    if ((x & 0xC0000000U) == 0U) { n += 2;  x <<= 2; }
+    if ((x & 0x80000000U) == 0U) { n += 1; }
+    return n;
+}
+
+static WBF w_bf_zero(uint32_t prec) {
+    WBF r;
+    r.sign = 0;
+    r.exp = 0;
+    r.prec = prec;
+    r.nlimbs = (prec + 31U) / 32U;
+    r.limbs = (uint32_t *)w_xmalloc(r.nlimbs * sizeof(uint32_t));
+    memset(r.limbs, 0, r.nlimbs * sizeof(uint32_t));
+    return r;
+}
+
+static void w_bf_free(WBF *a) {
+    if (a->limbs) { free(a->limbs); a->limbs = NULL; }
+    a->sign = 0; a->exp = 0; a->nlimbs = 0;
+}
+
+static WBF w_bf_clone(const WBF *a) {
+    WBF r;
+    r.sign = a->sign; r.exp = a->exp; r.prec = a->prec; r.nlimbs = a->nlimbs;
+    r.limbs = (uint32_t *)w_xmalloc(r.nlimbs * sizeof(uint32_t));
+    memcpy(r.limbs, a->limbs, r.nlimbs * sizeof(uint32_t));
+    return r;
+}
+
+static WBF w_bf_from_wval_ptr(const WBigFloat *src) {
+    WBF r;
+    r.sign = src->sign; r.exp = src->exp; r.prec = src->prec; r.nlimbs = src->nlimbs;
+    r.limbs = (uint32_t *)w_xmalloc(r.nlimbs * sizeof(uint32_t));
+    memcpy(r.limbs, src->limbs, r.nlimbs * sizeof(uint32_t));
+    return r;
+}
+
+static WVal w_bf_box_move(WBF *src) {
+    WBigFloat *bf = (WBigFloat *)w_slab_alloc_obj(sizeof(WBigFloat), W_OBJ_BIGFLOAT, false);
+    bf->sign = src->sign;
+    bf->exp = src->exp;
+    bf->prec = src->prec;
+    bf->nlimbs = src->nlimbs;
+    bf->limbs = src->limbs;
+    src->limbs = NULL;
+    WVal v;
+    v.tag = W_BIGFLOAT;
+    v.as.bf = bf;
+    return v;
+}
+
+static WBF w_bf_resize(const WBF *a, uint32_t prec) {
+    if (a->sign == 0) return w_bf_zero(prec);
+    WBF r = w_bf_zero(prec);
+    r.sign = a->sign;
+    r.exp = a->exp;
+    uint32_t n = r.nlimbs, na = a->nlimbs;
+    uint32_t copy = n < na ? n : na;
+    for (uint32_t k = 0; k < copy; k++) {
+        r.limbs[n - 1U - k] = a->limbs[na - 1U - k];
+    }
+    if (na > n && (a->limbs[na - 1U - n] & 0x80000000U)) {
+        uint64_t carry = 1ULL;
+        for (uint32_t i = 0; i < n && carry; i++) {
+            uint64_t s = (uint64_t)r.limbs[i] + carry;
+            r.limbs[i] = (uint32_t)s;
+            carry = s >> 32;
+        }
+        if (carry) {
+            for (uint32_t i = 0; i + 1U < n; i++) {
+                r.limbs[i] = (r.limbs[i] >> 1) | (r.limbs[i + 1U] << 31);
+            }
+            r.limbs[n - 1U] = 0x80000000U | (r.limbs[n - 1U] >> 1);
+            r.exp += 1;
+        }
+    }
+    return r;
+}
+
+static WBF w_bf_make_i64(int64_t v, uint32_t prec) {
+    WBF r = w_bf_zero(prec);
+    if (v == 0) return r;
+    uint64_t u;
+    if (v < 0) {
+        r.sign = -1;
+        u = (uint64_t)(-(v + 1)) + 1ULL;
+    } else {
+        r.sign = 1;
+        u = (uint64_t)v;
+    }
+    uint32_t hi = (uint32_t)(u >> 32), lo = (uint32_t)u;
+    uint32_t n = r.nlimbs;
+    if (hi != 0U) {
+        uint32_t lz = w_clz32(hi);
+        r.exp = 64 - (int64_t)lz;
+        uint64_t sh = u << lz;
+        r.limbs[n - 1U] = (uint32_t)(sh >> 32);
+        if (n >= 2U) r.limbs[n - 2U] = (uint32_t)sh;
+    } else {
+        uint32_t lz = w_clz32(lo);
+        r.exp = 32 - (int64_t)lz;
+        r.limbs[n - 1U] = lo << lz;
+    }
+    return r;
+}
+
+static WBF w_bf_make_f64(double d, uint32_t prec) {
+    WBF r = w_bf_zero(prec);
+    if (d == 0.0 || isnan(d) || isinf(d)) return r;
+    r.sign = (d < 0.0) ? -1 : 1;
+    int e = 0;
+    double m = frexp(fabs(d), &e);
+    r.exp = (int64_t)e;
+    m *= 4294967296.0; /* 2^32 */
+    uint32_t top = (uint32_t)m;
+    m -= (double)top;
+    m *= 4294967296.0;
+    uint32_t nxt = (uint32_t)m;
+    uint32_t n = r.nlimbs;
+    r.limbs[n - 1U] = top;
+    if (n >= 2U) r.limbs[n - 2U] = nxt;
+    return r;
+}
+
+static double w_bf_as_f64(const WBF *a) {
+    if (a->sign == 0) return 0.0;
+    if (a->exp > 1024) return (a->sign < 0) ? -HUGE_VAL : HUGE_VAL;
+    if (a->exp < -1075) return 0.0;
+    uint32_t n = a->nlimbs;
+    double m = (double)a->limbs[n - 1U] * ldexp(1.0, -32);
+    if (n >= 2U) m += (double)a->limbs[n - 2U] * ldexp(1.0, -64);
+    if (n >= 3U) m += (double)a->limbs[n - 3U] * ldexp(1.0, -96);
+    double v = ldexp(m, (int)a->exp);
+    return (a->sign < 0) ? -v : v;
+}
+
+static int w_bf_cmp_abs_limbs(int sa, int64_t ea, const uint32_t *la, uint32_t na,
+                              int sb, int64_t eb, const uint32_t *lb, uint32_t nb) {
+    if (sa == 0 && sb == 0) return 0;
+    if (sa == 0) return -1;
+    if (sb == 0) return 1;
+    if (ea != eb) return (ea < eb) ? -1 : 1;
+    uint32_t mx = na > nb ? na : nb;
+    for (uint32_t k = 0; k < mx; k++) {
+        uint32_t va = (k < na) ? la[na - 1U - k] : 0U;
+        uint32_t vb = (k < nb) ? lb[nb - 1U - k] : 0U;
+        if (va != vb) return (va < vb) ? -1 : 1;
+    }
+    return 0;
+}
+
+static int w_bf_cmp_abs(const WBF *a, const WBF *b) {
+    return w_bf_cmp_abs_limbs(a->sign, a->exp, a->limbs, a->nlimbs,
+                              b->sign, b->exp, b->limbs, b->nlimbs);
+}
+
+static int w_bf_cmp_bf(const WBF *a, const WBF *b) {
+    if (a->sign != b->sign) return (a->sign < b->sign) ? -1 : 1;
+    if (a->sign == 0) return 0;
+    int c = w_bf_cmp_abs(a, b);
+    return (a->sign > 0) ? c : -c;
+}
+
+static int w_bf_cmp_raw_ptr(const WBigFloat *a, const WBigFloat *b) {
+    if (a->sign != b->sign) return (a->sign < b->sign) ? -1 : 1;
+    if (a->sign == 0) return 0;
+    int c = w_bf_cmp_abs_limbs(a->sign, a->exp, a->limbs, a->nlimbs,
+                               b->sign, b->exp, b->limbs, b->nlimbs);
+    return (a->sign > 0) ? c : -c;
+}
+
+/* Helper: copy top-aligned shifted right by `shift_bits` into `dst[0..wlen-1]` (dst zero-initialized) */
+static void w_bf_copy_shifted(uint32_t *dst, uint32_t wlen, const uint32_t *src, uint32_t slen, uint64_t shift_bits) {
+    uint64_t total_bits = (uint64_t)wlen * 32ULL;
+    if (shift_bits >= total_bits) return;
+    uint32_t wsh = (uint32_t)(shift_bits / 32ULL);
+    uint32_t bsh = (uint32_t)(shift_bits % 32ULL);
+    for (uint32_t k = 0; k < slen; k++) {
+        uint32_t v = src[slen - 1U - k];
+        if (k + wsh >= wlen) break;
+        uint32_t di = wlen - 1U - (k + wsh);
+        if (bsh == 0U) {
+            dst[di] |= v;
+        } else {
+            dst[di] |= (v >> bsh);
+            if (di > 0U) dst[di - 1U] |= (v << (32U - bsh));
+        }
+    }
+}
+
+static WBF w_bf_add_abs(const WBF *a, const WBF *b, uint32_t prec, int out_sign) {
+    /* Requires |a| >= |b| > 0 */
+    uint32_t n = (prec + 31U) / 32U;
+    int64_t diff = a->exp - b->exp;
+    uint32_t wlen = n + 2U;
+    if (diff >= (int64_t)wlen * 32LL) {
+        WBF r = w_bf_resize(a, prec);
+        r.sign = out_sign;
+        return r;
+    }
+    uint32_t *wa = (uint32_t *)w_xmalloc(wlen * sizeof(uint32_t));
+    uint32_t *wb = (uint32_t *)w_xmalloc(wlen * sizeof(uint32_t));
+    memset(wa, 0, wlen * sizeof(uint32_t));
+    memset(wb, 0, wlen * sizeof(uint32_t));
+    w_bf_copy_shifted(wa, wlen, a->limbs, a->nlimbs, 0ULL);
+    w_bf_copy_shifted(wb, wlen, b->limbs, b->nlimbs, (uint64_t)diff);
+    uint64_t carry = 0ULL;
+    for (uint32_t i = 0; i < wlen; i++) {
+        uint64_t s = (uint64_t)wa[i] + (uint64_t)wb[i] + carry;
+        wa[i] = (uint32_t)s;
+        carry = s >> 32;
+    }
+    int64_t exp = a->exp;
+    if (carry) {
+        for (uint32_t i = 0; i + 1U < wlen; i++) {
+            wa[i] = (wa[i] >> 1) | (wa[i + 1U] << 31);
+        }
+        wa[wlen - 1U] = 0x80000000U | (wa[wlen - 1U] >> 1);
+        exp += 1;
+    }
+    WBF r = w_bf_zero(prec);
+    r.sign = out_sign;
+    r.exp = exp;
+    for (uint32_t k = 0; k < n; k++) r.limbs[n - 1U - k] = wa[wlen - 1U - k];
+    if (wa[wlen - 1U - n] & 0x80000000U) {
+        uint64_t rc = 1ULL;
+        for (uint32_t i = 0; i < n && rc; i++) {
+            uint64_t s = (uint64_t)r.limbs[i] + rc;
+            r.limbs[i] = (uint32_t)s;
+            rc = s >> 32;
+        }
+        if (rc) {
+            for (uint32_t i = 0; i + 1U < n; i++) r.limbs[i] = (r.limbs[i] >> 1) | (r.limbs[i + 1U] << 31);
+            r.limbs[n - 1U] = 0x80000000U | (r.limbs[n - 1U] >> 1);
+            r.exp += 1;
+        }
+    }
+    free(wa); free(wb);
+    return r;
+}
+
+static WBF w_bf_sub_abs(const WBF *a, const WBF *b, uint32_t prec, int out_sign) {
+    /* Requires |a| > |b| > 0 */
+    uint32_t n = (prec + 31U) / 32U;
+    int64_t diff = a->exp - b->exp;
+    uint32_t mx = a->nlimbs > b->nlimbs ? a->nlimbs : b->nlimbs;
+    if (n > mx) mx = n;
+    uint32_t wlen = (diff < 64) ? (mx + 3U) : (n + 2U);
+    if (diff >= (int64_t)wlen * 32LL) {
+        WBF r = w_bf_resize(a, prec);
+        r.sign = out_sign;
+        return r;
+    }
+    uint32_t *wa = (uint32_t *)w_xmalloc(wlen * sizeof(uint32_t));
+    uint32_t *wb = (uint32_t *)w_xmalloc(wlen * sizeof(uint32_t));
+    memset(wa, 0, wlen * sizeof(uint32_t));
+    memset(wb, 0, wlen * sizeof(uint32_t));
+    w_bf_copy_shifted(wa, wlen, a->limbs, a->nlimbs, 0ULL);
+    w_bf_copy_shifted(wb, wlen, b->limbs, b->nlimbs, (uint64_t)diff);
+    int64_t borrow = 0;
+    for (uint32_t i = 0; i < wlen; i++) {
+        int64_t d = (int64_t)(uint64_t)wa[i] - (int64_t)(uint64_t)wb[i] - borrow;
+        if (d < 0) {
+            d += (int64_t)(1ULL << 32);
+            borrow = 1;
+        } else {
+            borrow = 0;
+        }
+        wa[i] = (uint32_t)(uint64_t)d;
+    }
+    int64_t hi = (int64_t)wlen - 1;
+    while (hi >= 0 && wa[hi] == 0U) hi--;
+    if (hi < 0) {
+        free(wa); free(wb);
+        return w_bf_zero(prec);
+    }
+    uint32_t lz = w_clz32(wa[hi]);
+    uint32_t wsh = (uint32_t)((int64_t)(wlen - 1U) - hi);
+    uint64_t total_sh = (uint64_t)wsh * 32ULL + (uint64_t)lz;
+    /* Left-shift wa by wsh limbs then lz bits */
+    if (wsh > 0U) {
+        for (int64_t i = (int64_t)wlen - 1; i >= (int64_t)wsh; i--) wa[i] = wa[i - (int64_t)wsh];
+        for (uint32_t i = 0; i < wsh; i++) wa[i] = 0U;
+    }
+    if (lz > 0U) {
+        for (uint32_t i = wlen - 1U; i > 0U; i--) {
+            wa[i] = (wa[i] << lz) | (wa[i - 1U] >> (32U - lz));
+        }
+        wa[0] <<= lz;
+    }
+    WBF r = w_bf_zero(prec);
+    r.sign = out_sign;
+    r.exp = a->exp - (int64_t)total_sh;
+    for (uint32_t k = 0; k < n; k++) r.limbs[n - 1U - k] = wa[wlen - 1U - k];
+    if (wlen > n && (wa[wlen - 1U - n] & 0x80000000U)) {
+        uint64_t rc = 1ULL;
+        for (uint32_t i = 0; i < n && rc; i++) {
+            uint64_t s = (uint64_t)r.limbs[i] + rc;
+            r.limbs[i] = (uint32_t)s;
+            rc = s >> 32;
+        }
+        if (rc) {
+            for (uint32_t i = 0; i + 1U < n; i++) r.limbs[i] = (r.limbs[i] >> 1) | (r.limbs[i + 1U] << 31);
+            r.limbs[n - 1U] = 0x80000000U | (r.limbs[n - 1U] >> 1);
+            r.exp += 1;
+        }
+    }
+    free(wa); free(wb);
+    return r;
+}
+
+static WBF w_bf_add_raw(const WBF *a, const WBF *b, uint32_t prec) {
+    if (a->sign == 0) return w_bf_resize(b, prec);
+    if (b->sign == 0) return w_bf_resize(a, prec);
+    int c = w_bf_cmp_abs(a, b);
+    if (a->sign == b->sign) {
+        return (c >= 0) ? w_bf_add_abs(a, b, prec, a->sign) : w_bf_add_abs(b, a, prec, a->sign);
+    } else {
+        if (c == 0) return w_bf_zero(prec);
+        return (c > 0) ? w_bf_sub_abs(a, b, prec, a->sign) : w_bf_sub_abs(b, a, prec, b->sign);
+    }
+}
+
+static WBF w_bf_sub_raw(const WBF *a, const WBF *b, uint32_t prec) {
+    WBF nb = *b;
+    nb.sign = -b->sign;
+    return w_bf_add_raw(a, &nb, prec);
+}
+
+static WBF w_bf_mul_raw(const WBF *a, const WBF *b, uint32_t prec) {
+    if (a->sign == 0 || b->sign == 0) return w_bf_zero(prec);
+    uint32_t na = a->nlimbs, nb = b->nlimbs, plen = na + nb;
+    uint32_t *prod = (uint32_t *)w_xmalloc(plen * sizeof(uint32_t));
+    memset(prod, 0, plen * sizeof(uint32_t));
+    for (uint32_t i = 0; i < na; i++) {
+        uint64_t ai = (uint64_t)a->limbs[i];
+        uint64_t carry = 0ULL;
+        for (uint32_t j = 0; j < nb; j++) {
+            uint64_t t = ai * (uint64_t)b->limbs[j] + (uint64_t)prod[i + j] + carry;
+            prod[i + j] = (uint32_t)t;
+            carry = t >> 32;
+        }
+        prod[i + nb] = (uint32_t)carry;
+    }
+    int64_t exp = a->exp + b->exp;
+    if ((prod[plen - 1U] & 0x80000000U) == 0U) {
+        for (uint32_t i = plen - 1U; i > 0U; i--) {
+            prod[i] = (prod[i] << 1) | (prod[i - 1U] >> 31);
+        }
+        prod[0] <<= 1;
+        exp -= 1;
+    }
+    WBF r = w_bf_zero(prec);
+    r.sign = a->sign * b->sign;
+    r.exp = exp;
+    uint32_t n = r.nlimbs;
+    uint32_t copy = n < plen ? n : plen;
+    for (uint32_t k = 0; k < copy; k++) r.limbs[n - 1U - k] = prod[plen - 1U - k];
+    if (plen > n && (prod[plen - 1U - n] & 0x80000000U)) {
+        uint64_t rc = 1ULL;
+        for (uint32_t i = 0; i < n && rc; i++) {
+            uint64_t s = (uint64_t)r.limbs[i] + rc;
+            r.limbs[i] = (uint32_t)s;
+            rc = s >> 32;
+        }
+        if (rc) {
+            for (uint32_t i = 0; i + 1U < n; i++) r.limbs[i] = (r.limbs[i] >> 1) | (r.limbs[i + 1U] << 31);
+            r.limbs[n - 1U] = 0x80000000U | (r.limbs[n - 1U] >> 1);
+            r.exp += 1;
+        }
+    }
+    free(prod);
+    return r;
+}
+
+static WBF w_bf_mul_u32(const WBF *a, uint32_t m, uint32_t prec) {
+    if (a->sign == 0 || m == 0U) return w_bf_zero(prec);
+    WBF bm = w_bf_make_i64((int64_t)m, 64U);
+    WBF r = w_bf_mul_raw(a, &bm, prec);
+    w_bf_free(&bm);
+    return r;
+}
+
+static WBF w_bf_div_raw(const WBF *a, const WBF *b, uint32_t prec) {
+    if (a->sign == 0) return w_bf_zero(prec);
+    uint32_t wprec = prec + 64U;
+    /* Normalize |b| to mb in [0.5, 1.0) so Newton seed never overflows/underflows double */
+    WBF mb = w_bf_resize(b, wprec);
+    mb.sign = 1;
+    int64_t bexp = mb.exp;
+    mb.exp = 0;
+    double mb_d = w_bf_as_f64(&mb);
+    WBF x = w_bf_make_f64(1.0 / mb_d, wprec);
+    WBF two = w_bf_make_i64(2, wprec);
+    uint32_t cur = 48U;
+    while (cur < wprec) {
+        WBF bx = w_bf_mul_raw(&mb, &x, wprec);
+        WBF diff = w_bf_sub_raw(&two, &bx, wprec);
+        WBF nx = w_bf_mul_raw(&x, &diff, wprec);
+        w_bf_free(&bx); w_bf_free(&diff); w_bf_free(&x);
+        x = nx;
+        cur *= 2U;
+    }
+    x.exp -= bexp;
+    x.sign = b->sign;
+    WBF q = w_bf_mul_raw(a, &x, prec);
+    w_bf_free(&mb); w_bf_free(&x); w_bf_free(&two);
+    return q;
+}
+
+static WBF w_bf_div_u32(const WBF *a, uint32_t d, uint32_t prec) {
+    if (a->sign == 0) return w_bf_zero(prec);
+    WBF bd = w_bf_make_i64((int64_t)d, 64U);
+    WBF r = w_bf_div_raw(a, &bd, prec);
+    w_bf_free(&bd);
+    return r;
+}
+
+static WBF w_bf_sqrt_raw(const WBF *a, uint32_t prec) {
+    if (a->sign == 0) return w_bf_zero(prec);
+    uint32_t wprec = prec + 64U;
+    /* Write a = m * 2^{2k} with m in [0.5, 2.0) */
+    WBF m = w_bf_resize(a, wprec);
+    m.sign = 1;
+    int64_t k = (a->exp >= 0) ? (a->exp / 2) : ((a->exp - 1) / 2);
+    m.exp = a->exp - 2 * k;
+    double md = w_bf_as_f64(&m);
+    WBF x = w_bf_make_f64(1.0 / sqrt(md), wprec); /* x approx 1/sqrt(m) */
+    WBF three = w_bf_make_i64(3, wprec);
+    uint32_t cur = 48U;
+    while (cur < wprec) {
+        WBF x2 = w_bf_mul_raw(&x, &x, wprec);
+        WBF mx2 = w_bf_mul_raw(&m, &x2, wprec);
+        WBF d = w_bf_sub_raw(&three, &mx2, wprec);
+        WBF nx = w_bf_mul_raw(&x, &d, wprec);
+        nx.exp -= 1; /* divide by 2 */
+        w_bf_free(&x2); w_bf_free(&mx2); w_bf_free(&d); w_bf_free(&x);
+        x = nx;
+        cur *= 2U;
+    }
+    WBF r = w_bf_mul_raw(&m, &x, prec);
+    r.exp += k;
+    w_bf_free(&m); w_bf_free(&x); w_bf_free(&three);
+    return r;
+}
+
+static WBF w_bf_atan_inv_u32(uint32_t q, uint32_t wprec) {
+    /* arctan(1/q) = sum_{k=0} (-1)^k / ((2k+1) * q^{2k+1}) */
+    WBF one = w_bf_make_i64(1, wprec);
+    WBF q2 = w_bf_make_i64((int64_t)q * (int64_t)q, wprec);
+    WBF inv_q2 = w_bf_div_raw(&one, &q2, wprec);
+    WBF pwr = w_bf_div_u32(&one, q, wprec);
+    WBF sum = w_bf_clone(&pwr);
+    uint32_t k = 1U;
+    while (pwr.sign != 0 && pwr.exp > -(int64_t)wprec - 16) {
+        WBF np = w_bf_mul_raw(&pwr, &inv_q2, wprec);
+        w_bf_free(&pwr);
+        pwr = np;
+        WBF term = w_bf_div_u32(&pwr, 2U * k + 1U, wprec);
+        if (k & 1U) term.sign = -term.sign;
+        WBF ns = w_bf_add_raw(&sum, &term, wprec);
+        w_bf_free(&term); w_bf_free(&sum);
+        sum = ns;
+        k++;
+    }
+    w_bf_free(&one); w_bf_free(&q2); w_bf_free(&inv_q2); w_bf_free(&pwr);
+    return sum;
+}
+
+static WBF w_bf_pi_raw(uint32_t prec) {
+    uint32_t wprec = prec + 64U;
+    WBF a5 = w_bf_atan_inv_u32(5U, wprec);
+    WBF a239 = w_bf_atan_inv_u32(239U, wprec);
+    a5.exp += 4;   /* * 16 */
+    a239.exp += 2; /* * 4 */
+    WBF pi = w_bf_sub_raw(&a5, &a239, prec);
+    w_bf_free(&a5); w_bf_free(&a239);
+    return pi;
+}
+
+static WBF w_bf_ln2_raw(uint32_t wprec) {
+    /* ln(2) = 2 * atanh(1/3) = 2 * sum_{k=0} 1 / ((2k+1) * 3 * 9^k) */
+    WBF one = w_bf_make_i64(1, wprec);
+    WBF inv9 = w_bf_div_u32(&one, 9U, wprec);
+    WBF pwr = w_bf_div_u32(&one, 3U, wprec);
+    WBF sum = w_bf_clone(&pwr);
+    uint32_t k = 1U;
+    while (pwr.sign != 0 && pwr.exp > -(int64_t)wprec - 16) {
+        WBF np = w_bf_mul_raw(&pwr, &inv9, wprec);
+        w_bf_free(&pwr);
+        pwr = np;
+        WBF term = w_bf_div_u32(&pwr, 2U * k + 1U, wprec);
+        WBF ns = w_bf_add_raw(&sum, &term, wprec);
+        w_bf_free(&term); w_bf_free(&sum);
+        sum = ns;
+        k++;
+    }
+    sum.exp += 1;
+    w_bf_free(&one); w_bf_free(&inv9); w_bf_free(&pwr);
+    return sum;
+}
+
+static WBF w_bf_exp_raw(const WBF *x, uint32_t prec) {
+    if (x->sign == 0) return w_bf_make_i64(1, prec);
+    uint32_t wprec = prec + 64U;
+    WBF ln2 = w_bf_ln2_raw(wprec);
+    double xd = w_bf_as_f64(x);
+    int64_t k = (int64_t)llround(xd / 0.69314718055994530942);
+    WBF bk = w_bf_make_i64(k, wprec);
+    WBF kln2 = w_bf_mul_raw(&bk, &ln2, wprec);
+    WBF r = w_bf_sub_raw(x, &kln2, wprec);
+    w_bf_free(&ln2); w_bf_free(&bk); w_bf_free(&kln2);
+    const int s = 10;
+    if (r.sign != 0) r.exp -= s;
+    WBF sum = w_bf_make_i64(1, wprec);
+    WBF term = w_bf_make_i64(1, wprec);
+    uint32_t m = 1U;
+    while (term.sign != 0 && term.exp > -(int64_t)wprec - 16) {
+        WBF t1 = w_bf_mul_raw(&term, &r, wprec);
+        WBF t2 = w_bf_div_u32(&t1, m, wprec);
+        w_bf_free(&t1); w_bf_free(&term);
+        term = t2;
+        WBF ns = w_bf_add_raw(&sum, &term, wprec);
+        w_bf_free(&sum);
+        sum = ns;
+        m++;
+    }
+    w_bf_free(&term); w_bf_free(&r);
+    for (int i = 0; i < s; i++) {
+        WBF sq = w_bf_mul_raw(&sum, &sum, wprec);
+        w_bf_free(&sum);
+        sum = sq;
+    }
+    sum.exp += k;
+    WBF out = w_bf_resize(&sum, prec);
+    w_bf_free(&sum);
+    return out;
+}
+
+static WBF w_bf_log_raw(const WBF *x, uint32_t prec) {
+    /* Requires x > 0 */
+    uint32_t wprec = prec + 64U;
+    WBF m = w_bf_resize(x, wprec);
+    int64_t e = m.exp;
+    m.exp = 0; /* m in [0.5, 1.0) */
+    for (int i = 0; i < 4; i++) {
+        WBF sm = w_bf_sqrt_raw(&m, wprec);
+        w_bf_free(&m);
+        m = sm;
+    }
+    WBF one = w_bf_make_i64(1, wprec);
+    WBF num = w_bf_sub_raw(&m, &one, wprec);
+    WBF den = w_bf_add_raw(&m, &one, wprec);
+    WBF u = w_bf_div_raw(&num, &den, wprec);
+    WBF u2 = w_bf_mul_raw(&u, &u, wprec);
+    WBF pwr = w_bf_clone(&u);
+    WBF sum = w_bf_clone(&u);
+    uint32_t k = 1U;
+    while (pwr.sign != 0 && pwr.exp > -(int64_t)wprec - 16) {
+        WBF np = w_bf_mul_raw(&pwr, &u2, wprec);
+        w_bf_free(&pwr);
+        pwr = np;
+        WBF term = w_bf_div_u32(&pwr, 2U * k + 1U, wprec);
+        WBF ns = w_bf_add_raw(&sum, &term, wprec);
+        w_bf_free(&term); w_bf_free(&sum);
+        sum = ns;
+        k++;
+    }
+    if (sum.sign != 0) sum.exp += 5; /* * 2 * 16 */
+    WBF ln2 = w_bf_ln2_raw(wprec);
+    WBF be = w_bf_make_i64(e, wprec);
+    WBF eln2 = w_bf_mul_raw(&be, &ln2, wprec);
+    WBF res = w_bf_add_raw(&sum, &eln2, prec);
+    w_bf_free(&m); w_bf_free(&one); w_bf_free(&num); w_bf_free(&den);
+    w_bf_free(&u); w_bf_free(&u2); w_bf_free(&pwr); w_bf_free(&sum);
+    w_bf_free(&ln2); w_bf_free(&be); w_bf_free(&eln2);
+    return res;
+}
+
+static void w_bf_sincos_raw(const WBF *x, uint32_t prec, WBF *out_s, WBF *out_c) {
+    uint32_t wprec = prec + 64U;
+    WBF pi = w_bf_pi_raw(wprec);
+    WBF twopi = w_bf_clone(&pi);
+    twopi.exp += 1;
+    WBF qf = w_bf_div_raw(x, &twopi, wprec);
+    double qd = w_bf_as_f64(&qf);
+    int64_t k = (int64_t)llround(qd);
+    WBF bk = w_bf_make_i64(k, wprec);
+    WBF k2pi = w_bf_mul_raw(&bk, &twopi, wprec);
+    WBF r = w_bf_sub_raw(x, &k2pi, wprec);
+    w_bf_free(&pi); w_bf_free(&twopi); w_bf_free(&qf); w_bf_free(&bk); w_bf_free(&k2pi);
+    const int halvings = 10;
+    if (r.sign != 0) r.exp -= halvings;
+    WBF r2 = w_bf_mul_raw(&r, &r, wprec);
+    /* sin(r) = sum (-1)^m r^{2m+1}/(2m+1)! ; cos(r) = sum (-1)^m r^{2m}/(2m)! */
+    WBF sv = w_bf_clone(&r), st = w_bf_clone(&r);
+    WBF cv = w_bf_make_i64(1, wprec), ct = w_bf_make_i64(1, wprec);
+    uint32_t m = 1U;
+    while ((st.sign != 0 && st.exp > -(int64_t)wprec - 16) ||
+           (ct.sign != 0 && ct.exp > -(int64_t)wprec - 16)) {
+        WBF t1 = w_bf_mul_raw(&st, &r2, wprec);
+        WBF t2 = w_bf_div_u32(&t1, (2U * m) * (2U * m + 1U), wprec);
+        t2.sign = -t2.sign;
+        w_bf_free(&t1); w_bf_free(&st);
+        st = t2;
+        WBF ns = w_bf_add_raw(&sv, &st, wprec);
+        w_bf_free(&sv); sv = ns;
+
+        WBF c1 = w_bf_mul_raw(&ct, &r2, wprec);
+        WBF c2 = w_bf_div_u32(&c1, (2U * m - 1U) * (2U * m), wprec);
+        c2.sign = -c2.sign;
+        w_bf_free(&c1); w_bf_free(&ct);
+        ct = c2;
+        WBF nc = w_bf_add_raw(&cv, &ct, wprec);
+        w_bf_free(&cv); cv = nc;
+        m++;
+    }
+    w_bf_free(&r); w_bf_free(&r2); w_bf_free(&st); w_bf_free(&ct);
+    WBF one = w_bf_make_i64(1, wprec);
+    for (int i = 0; i < halvings; i++) {
+        WBF s2 = w_bf_mul_raw(&sv, &cv, wprec);
+        if (s2.sign != 0) s2.exp += 1;
+        WBF c2a = w_bf_mul_raw(&cv, &cv, wprec);
+        if (c2a.sign != 0) c2a.exp += 1;
+        WBF c2 = w_bf_sub_raw(&c2a, &one, wprec);
+        w_bf_free(&c2a); w_bf_free(&sv); w_bf_free(&cv);
+        sv = s2; cv = c2;
+    }
+    w_bf_free(&one);
+    if (out_s) *out_s = w_bf_resize(&sv, prec);
+    if (out_c) *out_c = w_bf_resize(&cv, prec);
+    w_bf_free(&sv); w_bf_free(&cv);
+}
+
+static WBF w_bf_pow10(int64_t e10, uint32_t wprec) {
+    WBF res = w_bf_make_i64(1, wprec);
+    int neg = e10 < 0;
+    uint64_t k = neg ? (uint64_t)(-e10) : (uint64_t)e10;
+    WBF base = w_bf_make_i64(10, wprec);
+    while (k > 0ULL) {
+        if (k & 1ULL) {
+            WBF nr = w_bf_mul_raw(&res, &base, wprec);
+            w_bf_free(&res); res = nr;
+        }
+        k >>= 1;
+        if (k > 0ULL) {
+            WBF nb = w_bf_mul_raw(&base, &base, wprec);
+            w_bf_free(&base); base = nb;
+        }
+    }
+    w_bf_free(&base);
+    if (neg) {
+        WBF one = w_bf_make_i64(1, wprec);
+        WBF inv = w_bf_div_raw(&one, &res, wprec);
+        w_bf_free(&one); w_bf_free(&res);
+        return inv;
+    }
+    return res;
+}
+
+static WBF w_bf_parse_cstr(const char *s, uint32_t prec, bool *ok_out) {
+    *ok_out = false;
+    while (*s && isspace((unsigned char)*s)) s++;
+    int sign = 1;
+    if (*s == '-') { sign = -1; s++; }
+    else if (*s == '+') { s++; }
+    uint32_t wprec = prec + 64U;
+    WBF acc = w_bf_zero(wprec);
+    int64_t frac_digits = 0;
+    bool seen_dot = false, seen_digit = false;
+    uint32_t chunk = 0U, chunk_pow = 1U;
+    while (*s) {
+        if (*s >= '0' && *s <= '9') {
+            seen_digit = true;
+            chunk = chunk * 10U + (uint32_t)(*s - '0');
+            chunk_pow *= 10U;
+            if (seen_dot) frac_digits++;
+            if (chunk_pow == 1000000000U) {
+                WBF t = w_bf_mul_u32(&acc, chunk_pow, wprec);
+                WBF c = w_bf_make_i64((int64_t)chunk, wprec);
+                WBF ns = w_bf_add_raw(&t, &c, wprec);
+                w_bf_free(&t); w_bf_free(&c); w_bf_free(&acc);
+                acc = ns;
+                chunk = 0U; chunk_pow = 1U;
+            }
+            s++;
+        } else if (*s == '.' && !seen_dot) {
+            seen_dot = true; s++;
+        } else {
+            break;
+        }
+    }
+    if (!seen_digit) { w_bf_free(&acc); return w_bf_zero(prec); }
+    if (chunk_pow > 1U) {
+        WBF t = w_bf_mul_u32(&acc, chunk_pow, wprec);
+        WBF c = w_bf_make_i64((int64_t)chunk, wprec);
+        WBF ns = w_bf_add_raw(&t, &c, wprec);
+        w_bf_free(&t); w_bf_free(&c); w_bf_free(&acc);
+        acc = ns;
+    }
+    int64_t exp10 = 0;
+    if (*s == 'e' || *s == 'E') {
+        s++;
+        int esign = 1;
+        if (*s == '-') { esign = -1; s++; }
+        else if (*s == '+') { s++; }
+        while (*s >= '0' && *s <= '9') {
+            exp10 = exp10 * 10 + (int64_t)(*s - '0');
+            s++;
+        }
+        exp10 *= esign;
+    }
+    exp10 -= frac_digits;
+    if (acc.sign != 0 && exp10 != 0) {
+        WBF p10 = w_bf_pow10(exp10, wprec);
+        WBF scaled = w_bf_mul_raw(&acc, &p10, wprec);
+        w_bf_free(&p10); w_bf_free(&acc);
+        acc = scaled;
+    }
+    if (acc.sign != 0) acc.sign = sign;
+    WBF out = w_bf_resize(&acc, prec);
+    w_bf_free(&acc);
+    *ok_out = true;
+    return out;
+}
+
+static char *w_bf_format_cstr(const WBigFloat *a, int digits) {
+    if (digits < 1) digits = 1;
+    if (digits > 1200) digits = 1200;
+    if (a->sign == 0) {
+        char *z = (char *)w_xmalloc(2);
+        z[0] = '0'; z[1] = '\0';
+        return z;
+    }
+    uint32_t wprec = a->prec + 96U;
+    WBF x = w_bf_from_wval_ptr(a);
+    int neg = x.sign < 0;
+    x.sign = 1;
+    int64_t e10 = (int64_t)floor((double)(x.exp - 1) * 0.30102999566398119521);
+    WBF scale = w_bf_pow10(-e10, wprec);
+    WBF y = w_bf_mul_raw(&x, &scale, wprec);
+    w_bf_free(&x); w_bf_free(&scale);
+    WBF one = w_bf_make_i64(1, wprec);
+    WBF ten = w_bf_make_i64(10, wprec);
+    while (w_bf_cmp_bf(&y, &ten) >= 0) {
+        WBF ny = w_bf_div_u32(&y, 10U, wprec);
+        w_bf_free(&y); y = ny; e10++;
+    }
+    while (y.sign != 0 && w_bf_cmp_bf(&y, &one) < 0) {
+        WBF ny = w_bf_mul_u32(&y, 10U, wprec);
+        w_bf_free(&y); y = ny; e10--;
+    }
+    char *digs = (char *)w_xmalloc((size_t)digits + 4U);
+    for (int i = 0; i <= digits; i++) {
+        int d = (int)floor(w_bf_as_f64(&y));
+        if (d < 0) d = 0;
+        if (d > 9) d = 9;
+        digs[i] = (char)('0' + d);
+        WBF bd = w_bf_make_i64(d, wprec);
+        WBF rem = w_bf_sub_raw(&y, &bd, wprec);
+        w_bf_free(&bd); w_bf_free(&y);
+        y = w_bf_mul_u32(&rem, 10U, wprec);
+        w_bf_free(&rem);
+    }
+    w_bf_free(&y); w_bf_free(&one); w_bf_free(&ten);
+    /* Round last digit */
+    if (digs[digits] >= '5') {
+        int i = digits - 1;
+        while (i >= 0 && digs[i] == '9') { digs[i] = '0'; i--; }
+        if (i >= 0) digs[i]++;
+        else {
+            memmove(digs + 1, digs, (size_t)digits);
+            digs[0] = '1';
+            e10++;
+        }
+    }
+    digs[digits] = '\0';
+    int len = digits;
+    while (len > 1 && digs[len - 1] == '0') len--;
+    digs[len] = '\0';
+    char *out = (char *)w_xmalloc((size_t)digits + 64U);
+    char *p = out;
+    if (neg) *p++ = '-';
+    if (e10 >= -4 && e10 < 12 && e10 < digits) {
+        if (e10 >= 0) {
+            int ip = (int)e10 + 1;
+            for (int i = 0; i < ip; i++) *p++ = (i < len) ? digs[i] : '0';
+            if (len > ip) {
+                *p++ = '.';
+                for (int i = ip; i < len; i++) *p++ = digs[i];
+            }
+        } else {
+            *p++ = '0'; *p++ = '.';
+            for (int i = 0; i < (int)(-e10 - 1); i++) *p++ = '0';
+            for (int i = 0; i < len; i++) *p++ = digs[i];
+        }
+        *p = '\0';
+    } else {
+        *p++ = digs[0];
+        if (len > 1) {
+            *p++ = '.';
+            for (int i = 1; i < len; i++) *p++ = digs[i];
+        }
+        snprintf(p, 32, "e%lld", (long long)e10);
+    }
+    free(digs);
+    return out;
+}
+
+static bool w_val_to_bf(WVal v, uint32_t prec, WBF *out) {
+    if (v.tag == W_BIGFLOAT) {
+        WBF tmp = w_bf_from_wval_ptr(v.as.bf);
+        *out = (tmp.prec == prec) ? tmp : w_bf_resize(&tmp, prec);
+        if (tmp.prec != prec) w_bf_free(&tmp);
+        return true;
+    }
+    if (v.tag == W_INT) { *out = w_bf_make_i64(v.as.i, prec); return true; }
+    if (v.tag == W_FLOAT) { *out = w_bf_make_f64(v.as.f, prec); return true; }
+    return false;
+}
+
+static uint32_t w_bf_pair_prec(WVal a, WVal b) {
+    uint32_t pa = (a.tag == W_BIGFLOAT) ? a.as.bf->prec : 256U;
+    uint32_t pb = (b.tag == W_BIGFLOAT) ? b.as.bf->prec : 256U;
+    return pa > pb ? pa : pb;
+}
+
+WRes w_bf_from_int(WVal x, WVal prec) {
+    WRes dx = w_deref(x), dp = w_deref(prec);
+    if (!dx.ok) return dx;
+    if (!dp.ok) return dp;
+    if (dx.val.tag != W_INT || dp.val.tag != W_INT) return w_fail("bfFromInt type error");
+    WBF r = w_bf_make_i64(dx.val.as.i, w_bf_clamp_prec(dp.val.as.i));
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_from_float(WVal x, WVal prec) {
+    WRes dx = w_deref(x), dp = w_deref(prec);
+    if (!dx.ok) return dx;
+    if (!dp.ok) return dp;
+    if (dp.val.tag != W_INT) return w_fail("bfFromFloat prec error");
+    uint32_t p = w_bf_clamp_prec(dp.val.as.i);
+    if (dx.val.tag == W_FLOAT) {
+        WBF r = w_bf_make_f64(dx.val.as.f, p);
+        return w_ok(w_bf_box_move(&r));
+    }
+    if (dx.val.tag == W_INT) {
+        WBF r = w_bf_make_i64(dx.val.as.i, p);
+        return w_ok(w_bf_box_move(&r));
+    }
+    if (dx.val.tag == W_BIGFLOAT) {
+        WBF tmp = w_bf_from_wval_ptr(dx.val.as.bf);
+        WBF r = w_bf_resize(&tmp, p);
+        w_bf_free(&tmp);
+        return w_ok(w_bf_box_move(&r));
+    }
+    return w_fail("bfFromFloat type error");
+}
+
+WRes w_bf_from_str(WVal s, WVal prec) {
+    WRes ds = w_deref(s), dp = w_deref(prec);
+    if (!ds.ok) return ds;
+    if (!dp.ok) return dp;
+    if (ds.val.tag != W_STR || dp.val.tag != W_INT) return w_fail("bfFromStr type error");
+    bool ok = false;
+    WBF r = w_bf_parse_cstr(ds.val.as.str->data, w_bf_clamp_prec(dp.val.as.i), &ok);
+    if (!ok) { w_bf_free(&r); return w_fail("bfFromStr parse error"); }
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_to_float(WVal x) {
+    WRes dx = w_deref(x);
+    if (!dx.ok) return dx;
+    if (dx.val.tag == W_FLOAT) return w_ok(dx.val);
+    if (dx.val.tag == W_INT) return w_ok(w_float((double)dx.val.as.i));
+    if (dx.val.tag != W_BIGFLOAT) return w_fail("bfToFloat type error");
+    WBF b = w_bf_from_wval_ptr(dx.val.as.bf);
+    double d = w_bf_as_f64(&b);
+    w_bf_free(&b);
+    return w_ok(w_float(d));
+}
+
+WRes w_bf_to_str(WVal x, WVal digits) {
+    WRes dx = w_deref(x), dd = w_deref(digits);
+    if (!dx.ok) return dx;
+    if (!dd.ok) return dd;
+    if (dx.val.tag != W_BIGFLOAT || dd.val.tag != W_INT) return w_fail("bfToStr type error");
+    char *s = w_bf_format_cstr(dx.val.as.bf, (int)dd.val.as.i);
+    WVal out = w_str_cstr(s);
+    free(s);
+    return w_ok(out);
+}
+
+WRes w_bf_prec(WVal x) {
+    WRes dx = w_deref(x);
+    if (!dx.ok) return dx;
+    if (dx.val.tag != W_BIGFLOAT) return w_fail("bfPrec type error");
+    return w_ok(w_int((int64_t)dx.val.as.bf->prec));
+}
+
+WRes w_bf_add(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    uint32_t p = w_bf_pair_prec(da.val, db.val);
+    WBF ba, bb;
+    if (!w_val_to_bf(da.val, p, &ba)) return w_fail("bfAdd type error");
+    if (!w_val_to_bf(db.val, p, &bb)) { w_bf_free(&ba); return w_fail("bfAdd type error"); }
+    WBF r = w_bf_add_raw(&ba, &bb, p);
+    w_bf_free(&ba); w_bf_free(&bb);
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_sub(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    uint32_t p = w_bf_pair_prec(da.val, db.val);
+    WBF ba, bb;
+    if (!w_val_to_bf(da.val, p, &ba)) return w_fail("bfSub type error");
+    if (!w_val_to_bf(db.val, p, &bb)) { w_bf_free(&ba); return w_fail("bfSub type error"); }
+    WBF r = w_bf_sub_raw(&ba, &bb, p);
+    w_bf_free(&ba); w_bf_free(&bb);
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_mul(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    uint32_t p = w_bf_pair_prec(da.val, db.val);
+    WBF ba, bb;
+    if (!w_val_to_bf(da.val, p, &ba)) return w_fail("bfMul type error");
+    if (!w_val_to_bf(db.val, p, &bb)) { w_bf_free(&ba); return w_fail("bfMul type error"); }
+    WBF r = w_bf_mul_raw(&ba, &bb, p);
+    w_bf_free(&ba); w_bf_free(&bb);
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_div(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    uint32_t p = w_bf_pair_prec(da.val, db.val);
+    WBF ba, bb;
+    if (!w_val_to_bf(da.val, p, &ba)) return w_fail("bfDiv type error");
+    if (!w_val_to_bf(db.val, p, &bb)) { w_bf_free(&ba); return w_fail("bfDiv type error"); }
+    if (bb.sign == 0) { w_bf_free(&ba); w_bf_free(&bb); return w_fail("bfDiv division by zero"); }
+    WBF r = w_bf_div_raw(&ba, &bb, p);
+    w_bf_free(&ba); w_bf_free(&bb);
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_neg(WVal a) {
+    WRes da = w_deref(a);
+    if (!da.ok) return da;
+    if (da.val.tag != W_BIGFLOAT) return w_fail("bfNeg type error");
+    WBF r = w_bf_from_wval_ptr(da.val.as.bf);
+    r.sign = -r.sign;
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_abs(WVal a) {
+    WRes da = w_deref(a);
+    if (!da.ok) return da;
+    if (da.val.tag != W_BIGFLOAT) return w_fail("bfAbs type error");
+    WBF r = w_bf_from_wval_ptr(da.val.as.bf);
+    if (r.sign < 0) r.sign = 1;
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_cmp(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    uint32_t p = w_bf_pair_prec(da.val, db.val);
+    WBF ba, bb;
+    if (!w_val_to_bf(da.val, p, &ba)) return w_fail("bfCmp type error");
+    if (!w_val_to_bf(db.val, p, &bb)) { w_bf_free(&ba); return w_fail("bfCmp type error"); }
+    int c = w_bf_cmp_bf(&ba, &bb);
+    w_bf_free(&ba); w_bf_free(&bb);
+    return w_ok(w_int((int64_t)c));
+}
+
+WRes w_bf_sqrt(WVal a) {
+    WRes da = w_deref(a);
+    if (!da.ok) return da;
+    if (da.val.tag != W_BIGFLOAT) return w_fail("bfSqrt type error");
+    WBF ba = w_bf_from_wval_ptr(da.val.as.bf);
+    if (ba.sign < 0) { w_bf_free(&ba); return w_fail("bfSqrt domain error"); }
+    WBF r = w_bf_sqrt_raw(&ba, ba.prec);
+    w_bf_free(&ba);
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_exp(WVal a) {
+    WRes da = w_deref(a);
+    if (!da.ok) return da;
+    if (da.val.tag != W_BIGFLOAT) return w_fail("bfExp type error");
+    WBF ba = w_bf_from_wval_ptr(da.val.as.bf);
+    WBF r = w_bf_exp_raw(&ba, ba.prec);
+    w_bf_free(&ba);
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_log(WVal a) {
+    WRes da = w_deref(a);
+    if (!da.ok) return da;
+    if (da.val.tag != W_BIGFLOAT) return w_fail("bfLog type error");
+    WBF ba = w_bf_from_wval_ptr(da.val.as.bf);
+    if (ba.sign <= 0) { w_bf_free(&ba); return w_fail("bfLog domain error"); }
+    WBF r = w_bf_log_raw(&ba, ba.prec);
+    w_bf_free(&ba);
+    return w_ok(w_bf_box_move(&r));
+}
+
+WRes w_bf_sin(WVal a) {
+    WRes da = w_deref(a);
+    if (!da.ok) return da;
+    if (da.val.tag != W_BIGFLOAT) return w_fail("bfSin type error");
+    WBF ba = w_bf_from_wval_ptr(da.val.as.bf);
+    WBF sv;
+    w_bf_sincos_raw(&ba, ba.prec, &sv, NULL);
+    w_bf_free(&ba);
+    return w_ok(w_bf_box_move(&sv));
+}
+
+WRes w_bf_cos(WVal a) {
+    WRes da = w_deref(a);
+    if (!da.ok) return da;
+    if (da.val.tag != W_BIGFLOAT) return w_fail("bfCos type error");
+    WBF ba = w_bf_from_wval_ptr(da.val.as.bf);
+    WBF cv;
+    w_bf_sincos_raw(&ba, ba.prec, NULL, &cv);
+    w_bf_free(&ba);
+    return w_ok(w_bf_box_move(&cv));
+}
+
+WRes w_bf_pow(WVal a, WVal b) {
+    WRes da = w_deref(a), db = w_deref(b);
+    if (!da.ok) return da;
+    if (!db.ok) return db;
+    uint32_t p = w_bf_pair_prec(da.val, db.val);
+    WBF ba, bb;
+    if (!w_val_to_bf(da.val, p, &ba)) return w_fail("bfPow type error");
+    if (!w_val_to_bf(db.val, p, &bb)) { w_bf_free(&ba); return w_fail("bfPow type error"); }
+    if (db.val.tag == W_INT) {
+        int64_t k = db.val.as.i;
+        int neg = k < 0;
+        uint64_t uk = neg ? (uint64_t)(-k) : (uint64_t)k;
+        uint32_t wp = p + 32U;
+        WBF res = w_bf_make_i64(1, wp);
+        WBF base = w_bf_resize(&ba, wp);
+        while (uk > 0ULL) {
+            if (uk & 1ULL) { WBF nr = w_bf_mul_raw(&res, &base, wp); w_bf_free(&res); res = nr; }
+            uk >>= 1;
+            if (uk > 0ULL) { WBF nb = w_bf_mul_raw(&base, &base, wp); w_bf_free(&base); base = nb; }
+        }
+        w_bf_free(&base);
+        if (neg) {
+            WBF one = w_bf_make_i64(1, wp);
+            WBF inv = w_bf_div_raw(&one, &res, wp);
+            w_bf_free(&one); w_bf_free(&res); res = inv;
+        }
+        WBF out = w_bf_resize(&res, p);
+        w_bf_free(&res); w_bf_free(&ba); w_bf_free(&bb);
+        return w_ok(w_bf_box_move(&out));
+    }
+    if (ba.sign <= 0) { w_bf_free(&ba); w_bf_free(&bb); return w_fail("bfPow domain error"); }
+    uint32_t wp = p + 64U;
+    WBF la = w_bf_log_raw(&ba, wp);
+    WBF prod = w_bf_mul_raw(&bb, &la, wp);
+    WBF out = w_bf_exp_raw(&prod, p);
+    w_bf_free(&la); w_bf_free(&prod); w_bf_free(&ba); w_bf_free(&bb);
+    return w_ok(w_bf_box_move(&out));
+}
+
+WRes w_bf_pi(WVal prec) {
+    WRes dp = w_deref(prec);
+    if (!dp.ok) return dp;
+    if (dp.val.tag != W_INT) return w_fail("bfPi type error");
+    WBF r = w_bf_pi_raw(w_bf_clamp_prec(dp.val.as.i));
+    return w_ok(w_bf_box_move(&r));
+}
+
+/* Arbitrary-precision symmetric Jacobi eigensolver (with relative threshold for tiny eigenvalues!) */
+WRes w_bf_sym_eig(WVal a_list, WVal n_val, WVal prec_val) {
+    WRes da = w_deref(a_list), dn = w_deref(n_val), dp = w_deref(prec_val);
+    if (!da.ok) return da;
+    if (!dn.ok) return dn;
+    if (!dp.ok) return dp;
+    if (da.val.tag != W_LIST || dn.val.tag != W_INT || dp.val.tag != W_INT || dn.val.as.i < 0)
+        return w_fail("bfSymEig type error");
+    size_t n = (size_t)dn.val.as.i;
+    uint32_t prec = w_bf_clamp_prec(dp.val.as.i);
+    uint32_t wp = prec + 32U;
+    if (da.val.as.list->len != n * n) return w_fail("bfSymEig size mismatch");
+    WBF *A = n ? (WBF *)w_xmalloc(n * n * sizeof(WBF)) : NULL;
+    WBF *V = n ? (WBF *)w_xmalloc(n * n * sizeof(WBF)) : NULL;
+    for (size_t i = 0; i < n * n; i++) {
+        WVal item = w_list_get_unchecked(da.val.as.list, i);
+        WRes di = w_deref(item);
+        if (!di.ok || !w_val_to_bf(di.val, wp, &A[i])) {
+            for (size_t k = 0; k < i; k++) w_bf_free(&A[k]);
+            free(A); free(V);
+            return w_fail("bfSymEig element type error");
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = i + 1; j < n; j++) {
+            WBF s = w_bf_add_raw(&A[i * n + j], &A[j * n + i], wp);
+            if (s.sign != 0) s.exp -= 1;
+            w_bf_free(&A[i * n + j]); w_bf_free(&A[j * n + i]);
+            A[i * n + j] = s;
+            A[j * n + i] = w_bf_clone(&s);
+        }
+        for (size_t j = 0; j < n; j++) {
+            V[i * n + j] = (i == j) ? w_bf_make_i64(1, wp) : w_bf_zero(wp);
+        }
+    }
+    WBF one = w_bf_make_i64(1, wp);
+    int64_t rel_bits = (int64_t)prec - 16;
+    for (int sweep = 0; sweep < 120; sweep++) {
+        int rotated = 0;
+        for (size_t p = 0; p < n; p++) {
+            for (size_t q = p + 1; q < n; q++) {
+                WBF *apq = &A[p * n + q];
+                if (apq->sign == 0) continue;
+                int64_t diag_exp = A[p * n + p].sign ? A[p * n + p].exp : -(int64_t)wp;
+                int64_t q_exp = A[q * n + q].sign ? A[q * n + q].exp : -(int64_t)wp;
+                if (q_exp > diag_exp) diag_exp = q_exp;
+                if (apq->exp < diag_exp - rel_bits) continue;
+                rotated = 1;
+                /* tau = (Aqq - App) / (2 * Apq) */
+                WBF diff = w_bf_sub_raw(&A[q * n + q], &A[p * n + p], wp);
+                WBF two_apq = w_bf_clone(apq);
+                two_apq.exp += 1;
+                WBF tau = w_bf_div_raw(&diff, &two_apq, wp);
+                w_bf_free(&diff); w_bf_free(&two_apq);
+                WBF tau2 = w_bf_mul_raw(&tau, &tau, wp);
+                WBF one_t2 = w_bf_add_raw(&one, &tau2, wp);
+                WBF root = w_bf_sqrt_raw(&one_t2, wp);
+                w_bf_free(&tau2); w_bf_free(&one_t2);
+                WBF abs_tau = w_bf_clone(&tau);
+                if (abs_tau.sign < 0) abs_tau.sign = 1;
+                WBF denom = w_bf_add_raw(&abs_tau, &root, wp);
+                WBF t = w_bf_div_raw(&one, &denom, wp);
+                if (tau.sign < 0) t.sign = -t.sign;
+                w_bf_free(&tau); w_bf_free(&abs_tau); w_bf_free(&root); w_bf_free(&denom);
+                WBF t2 = w_bf_mul_raw(&t, &t, wp);
+                WBF one_pt2 = w_bf_add_raw(&one, &t2, wp);
+                WBF sq = w_bf_sqrt_raw(&one_pt2, wp);
+                WBF c = w_bf_div_raw(&one, &sq, wp);
+                WBF s = w_bf_mul_raw(&t, &c, wp);
+                w_bf_free(&t2); w_bf_free(&one_pt2); w_bf_free(&sq);
+                /* Update diagonal & zero (p,q) */
+                WBF tapq = w_bf_mul_raw(&t, apq, wp);
+                WBF npp = w_bf_sub_raw(&A[p * n + p], &tapq, wp);
+                WBF nqq = w_bf_add_raw(&A[q * n + q], &tapq, wp);
+                w_bf_free(&tapq); w_bf_free(&t);
+                w_bf_free(&A[p * n + p]); A[p * n + p] = npp;
+                w_bf_free(&A[q * n + q]); A[q * n + q] = nqq;
+                w_bf_free(&A[p * n + q]); A[p * n + q] = w_bf_zero(wp);
+                w_bf_free(&A[q * n + p]); A[q * n + p] = w_bf_zero(wp);
+                for (size_t r = 0; r < n; r++) {
+                    if (r == p || r == q) continue;
+                    WBF carp = w_bf_mul_raw(&c, &A[r * n + p], wp);
+                    WBF sarq = w_bf_mul_raw(&s, &A[r * n + q], wp);
+                    WBF sarp = w_bf_mul_raw(&s, &A[r * n + p], wp);
+                    WBF carq = w_bf_mul_raw(&c, &A[r * n + q], wp);
+                    WBF np = w_bf_sub_raw(&carp, &sarq, wp);
+                    WBF nq = w_bf_add_raw(&sarp, &carq, wp);
+                    w_bf_free(&carp); w_bf_free(&sarq); w_bf_free(&sarp); w_bf_free(&carq);
+                    w_bf_free(&A[r * n + p]); w_bf_free(&A[p * n + r]);
+                    w_bf_free(&A[r * n + q]); w_bf_free(&A[q * n + r]);
+                    A[r * n + p] = np; A[p * n + r] = w_bf_clone(&np);
+                    A[r * n + q] = nq; A[q * n + r] = w_bf_clone(&nq);
+                }
+                for (size_t r = 0; r < n; r++) {
+                    WBF cvp = w_bf_mul_raw(&c, &V[r * n + p], wp);
+                    WBF svq = w_bf_mul_raw(&s, &V[r * n + q], wp);
+                    WBF svp = w_bf_mul_raw(&s, &V[r * n + p], wp);
+                    WBF cvq = w_bf_mul_raw(&c, &V[r * n + q], wp);
+                    WBF np = w_bf_sub_raw(&cvp, &svq, wp);
+                    WBF nq = w_bf_add_raw(&svp, &cvq, wp);
+                    w_bf_free(&cvp); w_bf_free(&svq); w_bf_free(&svp); w_bf_free(&cvq);
+                    w_bf_free(&V[r * n + p]); V[r * n + p] = np;
+                    w_bf_free(&V[r * n + q]); V[r * n + q] = nq;
+                }
+                w_bf_free(&c); w_bf_free(&s);
+            }
+        }
+        if (!rotated) break;
+    }
+    w_bf_free(&one);
+    /* Extract and sort eigenvalues ascending */
+    WBF *W = n ? (WBF *)w_xmalloc(n * sizeof(WBF)) : NULL;
+    for (size_t i = 0; i < n; i++) W[i] = w_bf_resize(&A[i * n + i], prec);
+    for (size_t i = 0; i < n; i++) {
+        size_t mi = i;
+        for (size_t j = i + 1; j < n; j++) {
+            if (w_bf_cmp_bf(&W[j], &W[mi]) < 0) mi = j;
+        }
+        if (mi != i) {
+            WBF tw = W[i]; W[i] = W[mi]; W[mi] = tw;
+            for (size_t r = 0; r < n; r++) {
+                WBF tv = V[r * n + i]; V[r * n + i] = V[r * n + mi]; V[r * n + mi] = tv;
+            }
+        }
+    }
+    WVal *w_items = n ? (WVal *)w_xmalloc(n * sizeof(WVal)) : NULL;
+    WVal *v_items = n ? (WVal *)w_xmalloc(n * n * sizeof(WVal)) : NULL;
+    for (size_t i = 0; i < n; i++) w_items[i] = w_bf_box_move(&W[i]);
+    for (size_t i = 0; i < n * n; i++) {
+        WBF rv = w_bf_resize(&V[i], prec);
+        v_items[i] = w_bf_box_move(&rv);
+        w_bf_free(&V[i]);
+        w_bf_free(&A[i]);
+    }
+    WVal vals_list = w_list_new(n, w_items);
+    WVal vecs_list = w_list_new(n * n, v_items);
+    free(w_items); free(v_items); free(W); free(A); free(V);
+    return w_ok(w_pair(vals_list, vecs_list));
+}
+
+WRes w_bf_solve(WVal arg) {
+    WRes da = w_deref(arg);
+    if (!da.ok) return da;
+    if (da.val.tag != W_TUPLE || da.val.as.tup->len != 4) return w_fail("bfSolve expects 4-tuple");
+    WVal *it = da.val.as.tup->items;
+    WRes r0 = w_deref(it[0]), r1 = w_deref(it[1]), r2 = w_deref(it[2]), r3 = w_deref(it[3]);
+    if (!r0.ok || !r1.ok || !r2.ok || !r3.ok) return w_fail("bfSolve arg error");
+    if (r0.val.tag != W_LIST || r1.val.tag != W_LIST || r2.val.tag != W_INT || r3.val.tag != W_INT || r2.val.as.i < 0)
+        return w_fail("bfSolve type error");
+    size_t n = (size_t)r2.val.as.i;
+    uint32_t prec = w_bf_clamp_prec(r3.val.as.i);
+    uint32_t wp = prec + 32U;
+    if (r0.val.as.list->len != n * n || r1.val.as.list->len != n) return w_fail("bfSolve size mismatch");
+    WBF *A = n ? (WBF *)w_xmalloc(n * n * sizeof(WBF)) : NULL;
+    WBF *B = n ? (WBF *)w_xmalloc(n * sizeof(WBF)) : NULL;
+    for (size_t i = 0; i < n * n; i++) {
+        WRes di = w_deref(w_list_get_unchecked(r0.val.as.list, i));
+        if (!di.ok || !w_val_to_bf(di.val, wp, &A[i])) return w_fail("bfSolve A elem error");
+    }
+    for (size_t i = 0; i < n; i++) {
+        WRes di = w_deref(w_list_get_unchecked(r1.val.as.list, i));
+        if (!di.ok || !w_val_to_bf(di.val, wp, &B[i])) return w_fail("bfSolve b elem error");
+    }
+    bool ok = true;
+    for (size_t k = 0; k < n; k++) {
+        size_t piv = k;
+        for (size_t i = k + 1; i < n; i++) {
+            if (w_bf_cmp_abs(&A[i * n + k], &A[piv * n + k]) > 0) piv = i;
+        }
+        if (A[piv * n + k].sign == 0) { ok = false; break; }
+        if (piv != k) {
+            for (size_t j = k; j < n; j++) {
+                WBF t = A[k * n + j]; A[k * n + j] = A[piv * n + j]; A[piv * n + j] = t;
+            }
+            WBF tb = B[k]; B[k] = B[piv]; B[piv] = tb;
+        }
+        for (size_t i = k + 1; i < n; i++) {
+            WBF fac = w_bf_div_raw(&A[i * n + k], &A[k * n + k], wp);
+            for (size_t j = k + 1; j < n; j++) {
+                WBF p = w_bf_mul_raw(&fac, &A[k * n + j], wp);
+                WBF d = w_bf_sub_raw(&A[i * n + j], &p, wp);
+                w_bf_free(&p); w_bf_free(&A[i * n + j]);
+                A[i * n + j] = d;
+            }
+            WBF pb = w_bf_mul_raw(&fac, &B[k], wp);
+            WBF db = w_bf_sub_raw(&B[i], &pb, wp);
+            w_bf_free(&pb); w_bf_free(&B[i]); B[i] = db;
+            w_bf_free(&fac);
+        }
+    }
+    WVal sol_list = w_list_new(0, NULL);
+    if (ok && n > 0) {
+        WBF *X = (WBF *)w_xmalloc(n * sizeof(WBF));
+        for (size_t ii = 0; ii < n; ii++) {
+            size_t i = n - 1 - ii;
+            WBF s = w_bf_clone(&B[i]);
+            for (size_t j = i + 1; j < n; j++) {
+                WBF p = w_bf_mul_raw(&A[i * n + j], &X[j], wp);
+                WBF ns = w_bf_sub_raw(&s, &p, wp);
+                w_bf_free(&p); w_bf_free(&s); s = ns;
+            }
+            X[i] = w_bf_div_raw(&s, &A[i * n + i], wp);
+            w_bf_free(&s);
+        }
+        WVal *items = (WVal *)w_xmalloc(n * sizeof(WVal));
+        for (size_t i = 0; i < n; i++) {
+            WBF rx = w_bf_resize(&X[i], prec);
+            items[i] = w_bf_box_move(&rx);
+            w_bf_free(&X[i]);
+        }
+        sol_list = w_list_new(n, items);
+        free(items); free(X);
+    }
+    for (size_t i = 0; i < n * n; i++) w_bf_free(&A[i]);
+    for (size_t i = 0; i < n; i++) w_bf_free(&B[i]);
+    free(A); free(B);
+    return w_ok(w_pair(w_bool(ok), sol_list));
 }
 
 /* -------------------------------------------------------------------------

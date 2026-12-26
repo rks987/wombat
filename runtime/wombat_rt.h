@@ -36,7 +36,8 @@ typedef enum {
     W_REGION,
     W_STREAM,
     W_TYPE,
-    W_F64ARR
+    W_F64ARR,
+    W_BIGFLOAT
 } WTag;
 
 typedef enum {
@@ -58,6 +59,7 @@ typedef struct WVariant WVariant;
 typedef struct WClosure WClosure;
 typedef struct WStream WStream;
 typedef struct WF64Arr WF64Arr;
+typedef struct WBigFloat WBigFloat;
 
 typedef struct {
     uint32_t slot_id;
@@ -87,6 +89,7 @@ struct WVal {
         WStream *stream;
         const char *type_name;
         WF64Arr *f64arr;
+        WBigFloat *bf;
     } as;
 };
 
@@ -185,6 +188,14 @@ struct WF64Arr {
     double *data;
 };
 
+struct WBigFloat {
+    int sign;
+    int64_t exp;
+    uint32_t prec;
+    uint32_t nlimbs;
+    uint32_t *limbs;
+};
+
 /* --- Result Helpers --- */
 static inline WRes w_ok(WVal v) {
     WRes r;
@@ -259,7 +270,8 @@ typedef enum {
     W_OBJ_VARIANT = 9,
     W_OBJ_CLOSURE = 10,
     W_OBJ_STREAM = 11,
-    W_OBJ_F64ARR = 12
+    W_OBJ_F64ARR = 12,
+    W_OBJ_BIGFLOAT = 13
 } WObjKind;
 
 #define W_RC_MASK            ((uint64_t)0x00FFFFFFULL)
@@ -381,6 +393,7 @@ WRes w_eq_or_fail(WVal a, WVal b);
 WRes w_cmp_op(const char *op, WVal a, WVal b, bool as_bool);
 WRes w_add(WVal a, WVal b);
 WRes w_sub(WVal a, WVal b);
+WRes w_neg(WVal a);
 WRes w_sub_nat(WVal a, WVal b);
 WRes w_assert_nat(WVal v);
 WRes w_mul(WVal a, WVal b);
@@ -571,6 +584,35 @@ WRes w_f64_cholesky(WVal a, WVal n_val);
 WRes w_f64_qr(WVal a, WVal m_val, WVal n_val);
 WRes w_f64_sym_eig(WVal a, WVal n_val);
 WRes w_f64_svd(WVal a, WVal m_val, WVal n_val);
+
+/* --- Complex Dense C99 Linear Algebra Kernels (paired Float64Arrays re, im) --- */
+WRes w_c64_gemm(WVal arg);
+WRes w_c64_herm_eig(WVal arg);
+WRes w_c64_svd(WVal arg);
+
+/* --- Pure-C99 Arbitrary-Precision BigFloat Arithmetic & Eigensolver --- */
+WRes w_bf_from_int(WVal x, WVal prec);
+WRes w_bf_from_float(WVal x, WVal prec);
+WRes w_bf_from_str(WVal s, WVal prec);
+WRes w_bf_to_float(WVal x);
+WRes w_bf_to_str(WVal x, WVal digits);
+WRes w_bf_prec(WVal x);
+WRes w_bf_add(WVal a, WVal b);
+WRes w_bf_sub(WVal a, WVal b);
+WRes w_bf_mul(WVal a, WVal b);
+WRes w_bf_div(WVal a, WVal b);
+WRes w_bf_neg(WVal a);
+WRes w_bf_abs(WVal a);
+WRes w_bf_cmp(WVal a, WVal b);
+WRes w_bf_sqrt(WVal a);
+WRes w_bf_exp(WVal a);
+WRes w_bf_log(WVal a);
+WRes w_bf_sin(WVal a);
+WRes w_bf_cos(WVal a);
+WRes w_bf_pow(WVal a, WVal b);
+WRes w_bf_pi(WVal prec);
+WRes w_bf_sym_eig(WVal a_list, WVal n_val, WVal prec_val);
+WRes w_bf_solve(WVal arg);
 
 WRes w_bit_and(WVal a, WVal b);
 WRes w_bit_or(WVal a, WVal b);

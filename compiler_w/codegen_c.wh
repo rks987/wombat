@@ -17,6 +17,8 @@
 
 `OP_ADD = "{(75)[\"+\"](75)}";
 `OP_SUB = "{(75)[\"-\"](76)}";
+`OP_NEG = "{[\"-\"](82)}";
+`OP_NEG_OV1 = "{[\"-\"](82)}#ov1";
 `OP_MUL = "{(80)[\"×\"](80)}";
 `OP_DIV = "{(80)[\"/\"](81)}";
 `OP_POW = "{(85)[\"^\"](84)}";
@@ -62,7 +64,7 @@
   "Enabled%", "WF%", "SF%", "Unique%", "NamedValue", "DisjointUnion",
   "Total", "Totalise", "Relation", "Equivalence", "Equality", "Eq%", "Neq%",
   "Decidable", "Distinguishable", "StructureHom", "StructureIso", "NewTypeData",
-  "Magma", "Semigroup", "Monoid", "CommutativeMonoid", "Group", "AbelianGroup",
+  "Magma", "Semigroup", "Monoid", "MonoidWithInv", "CommutativeMonoid", "Group", "AbelianGroup",
   "TotalOrder", "Combinable",
   "yield", "yieldFrom", "take", "takeStream", "delete", "isAlive", "withRegion", "regionNew",
   "emptyMap", "mapFromList", "emptyFinSet", "finSetFromList",
@@ -84,6 +86,11 @@
   "f64Sum", "f64Add", "f64Sub", "f64Scale", "f64Dot", "f64Norm", "f64Axpy",
   "f64Transpose", "f64Gemm", "f64Gemv", "f64LuSolve", "f64Det", "f64Inv",
   "f64Cholesky", "f64Qr", "f64SymEig", "f64Svd",
+  "c64Gemm", "c64HermEig", "c64Svd",
+  "bfFromInt", "bfFromFloat", "bfFromStr", "bfToFloat", "bfToStr", "bfPrec",
+  "bfAdd", "bfSub", "bfMul", "bfDiv", "bfNeg", "bfAbs", "bfCmp",
+  "bfSqrt", "bfExp", "bfLog", "bfSin", "bfCos", "bfPow", "bfPi",
+  "bfSymEig", "bfSolve",
   "bitAnd", "bitOr", "bitXor", "bitShl", "bitShr", "bitPopcount",
   "valTag", "tupleToList", "structFields", "combineClosures"
 ]);
@@ -231,6 +238,31 @@
   ("f64Qr", mkBi("w_f64_qr", 3)),
   ("f64SymEig", mkBi("w_f64_sym_eig", 2)),
   ("f64Svd", mkBi("w_f64_svd", 3)),
+  ("c64Gemm", mkBi("w_c64_gemm", 1)),
+  ("c64HermEig", mkBi("w_c64_herm_eig", 1)),
+  ("c64Svd", mkBi("w_c64_svd", 1)),
+  ("bfFromInt", mkBi("w_bf_from_int", 2)),
+  ("bfFromFloat", mkBi("w_bf_from_float", 2)),
+  ("bfFromStr", mkBi("w_bf_from_str", 2)),
+  ("bfToFloat", mkBi("w_bf_to_float", 1)),
+  ("bfToStr", mkBi("w_bf_to_str", 2)),
+  ("bfPrec", mkBi("w_bf_prec", 1)),
+  ("bfAdd", mkBi("w_bf_add", 2)),
+  ("bfSub", mkBi("w_bf_sub", 2)),
+  ("bfMul", mkBi("w_bf_mul", 2)),
+  ("bfDiv", mkBi("w_bf_div", 2)),
+  ("bfNeg", mkBi("w_bf_neg", 1)),
+  ("bfAbs", mkBi("w_bf_abs", 1)),
+  ("bfCmp", mkBi("w_bf_cmp", 2)),
+  ("bfSqrt", mkBi("w_bf_sqrt", 1)),
+  ("bfExp", mkBi("w_bf_exp", 1)),
+  ("bfLog", mkBi("w_bf_log", 1)),
+  ("bfSin", mkBi("w_bf_sin", 1)),
+  ("bfCos", mkBi("w_bf_cos", 1)),
+  ("bfPow", mkBi("w_bf_pow", 2)),
+  ("bfPi", mkBi("w_bf_pi", 1)),
+  ("bfSymEig", mkBi("w_bf_sym_eig", 3)),
+  ("bfSolve", mkBi("w_bf_solve", 1)),
   ("bitAnd", mkBi("w_bit_and", 2)),
   ("bitOr", mkBi("w_bit_or", 2)),
   ("bitXor", mkBi("w_bit_xor", 2)),
@@ -258,6 +290,7 @@
   ("{(85)[\"^\"](84)}", "sciwPow"),
   ("{(85)[\"^\"](84)}#ov1", "sciwPow"),
   ("{[\"-\"](82)}", "sciwNeg"),
+  ("{[\"-\"](82)}#ov1", "sciwNeg"),
   ("{(95)[\"ᵀ\"]}", "tensorTranspose"),
   ("{(95)[\"†\"]}", "sciwReverse"),
   ("{[\"⋆\"](90)}", "sciwHodge"),
@@ -2153,6 +2186,21 @@
           (`r, `c3) = ctxTmp(c2, "add");
           `c4 = ctxEmitFailErr(c3, "WRes " + r + " = w_add(" + lv + ", " + rv + "); ", r);
           (r + ".val", c4)
+        })(unit)
+     } ~
+     { : ({ : isOp(callNode, OP_NEG) = Bool.true; Bool.true } ~
+          { : isOp(callNode, OP_NEG_OV1) = Bool.true; Bool.true } ~
+          { : Bool.false })(unit) = Bool.true;
+       (`av, `c1) = callEE(param, ctx0, "", Bool.false, Bool.false);
+       ({ : globalsRef.get.has("sciwNeg") = Bool.true;
+          (`r, `c2) = ctxTmp(c1, "sng");
+          `c3 = ctxEmitFailErr(c2, "WRes " + r + " = w_call(" + globalsRef.get.get("sciwNeg") + ", " + av + "); ", r);
+          (r + ".val", c3)
+        } ~
+        { :
+          (`r, `c2) = ctxTmp(c1, "ng");
+          `c3 = ctxEmitFailErr(c2, "WRes " + r + " = w_neg(" + av + "); ", r);
+          (r + ".val", c3)
         })(unit)
      } ~
      { : isOp(callNode, OP_POW) = Bool.true; globalsRef.get.has("sciwPow") = Bool.true;

@@ -64,6 +64,13 @@
     )
   };
 
+  # Partial additive inverse on Nat (specializing `MonoidWithInv.inv`: `$ + $out = zero`):
+  # succeeds only on `zero` (yielding `zero`), failing on `succ k` so `-3` picks up
+  # `Int`'s total negation (`-3 : Int`) and fails cleanly in any `Nat` context.
+  `negNat : Nat => Nat = { Nat`a => Nat :
+    a | { : $ = zero ; zero }
+  };
+
   `leNat% : Nat * Nat =>> Prop = { Nat`m * Nat`n =>> Prop :
     ∃%{ Nat`k =>> Prop : addNat(m, k) =% n }
   };
